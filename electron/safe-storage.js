@@ -92,3 +92,4 @@ class SafeStorageWrapper {
 module.exports = {
   SafeStorageWrapper,
 };
+

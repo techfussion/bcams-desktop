@@ -5,3 +5,4 @@ export class SafeStorageWrapper {
   encrypt(plaintext: string): string;
   decrypt(ciphertextHex: string): string;
 }
+

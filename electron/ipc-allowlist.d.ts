@@ -4,3 +4,4 @@ export function registerSecureIpcHandler(
   handler: (event: any, data: any) => any,
   logger?: any
 ): void;
+

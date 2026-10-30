@@ -59,3 +59,4 @@ function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLog
 module.exports = {
   registerSecureIpcHandler,
 };
+

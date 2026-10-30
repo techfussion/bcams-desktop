@@ -7,3 +7,4 @@ export function createRedactingLogger(baseLogger?: any): {
   debug: (...args: any[]) => void;
   redact: (input: any) => string;
 };
+

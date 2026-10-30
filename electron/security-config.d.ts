@@ -28,3 +28,4 @@ export function validateIpcPayload(
 ): { valid: boolean; data?: any; error?: string };
 export function isNavigationAllowed(url: string | null | undefined): boolean;
 export function shouldAllowWindowOpen(url: string | null | undefined): boolean;
+

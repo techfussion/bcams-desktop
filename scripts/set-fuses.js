@@ -34,3 +34,4 @@ module.exports = async function setFuses(context) {
 
   console.log('[Fuses] All security fuses successfully flipped.');
 };
+
