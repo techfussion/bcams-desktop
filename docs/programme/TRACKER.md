@@ -49,7 +49,7 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 | CR1b | Prove CR1 over HTTP against real database and fix 8 hardening items | Verify (backend) | CR1 | All 8 hardening items green, real DB tests, 113/113 test suites passing | Awaiting human acceptance |
 | C1.9 | OpenAPI, seeds, backend end-to-end (reconciled & re-frozen in C1.9b) | Build (backend) | C1.0 to C1.8, CR1, CR1b, C1.5b | OpenAPI v1 re-frozen, route reconciliation 218/218/218 green, full cross-product matrix (1,744 combinations) green, all Docker suites green | Awaiting human acceptance |
 | C2.1 | Electron hardening and upgrade | Build (desktop) | C0.2 | Electron v44 upgrade, app:// protocol, CSP, fuses, IPC guard, safeStorage, redacting logger, deep link; 16/16 test suites (178 tests) green | Awaiting human acceptance |
-| C2.2 | Shared core package | Build (desktop) | C1.0 (protocol drafts) | Simulation harness green | Not started |
+| C2.2 | Shared core package | Build (desktop) | C1.0 (protocol drafts) | Framework-agnostic @bcams/core, ports, RFC 8785 canonical hashing, previous-hash chain, dual-estimator clock, crash-safe outbox, backoff sync engine, simulation harness & 10 scenarios green; 26/26 suites (222 tests) green | Awaiting human acceptance |
 | C2.3 | Local data layer in main process | Build (desktop) | C2.1, C2.2 | Crash-durability tests green | Not started |
 | C2.4 | Real client and authentication UX | Build (desktop) | C1.9, C2.1 | No mock in production bundle | Not started |
 | C2.5 | Device enrollment and device modes | Build (desktop) | C2.3, C2.4 | Mode enforced in main process | Not started |

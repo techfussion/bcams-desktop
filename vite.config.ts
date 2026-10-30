@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@bcams/core': path.resolve(__dirname, './packages/core/src'),
     },
   },
   base: './',

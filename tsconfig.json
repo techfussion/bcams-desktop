@@ -18,7 +18,9 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@bcams/core": ["./packages/core/src"],
+      "@bcams/core/*": ["./packages/core/src/*"]
     }
   },
   "include": ["src"]
