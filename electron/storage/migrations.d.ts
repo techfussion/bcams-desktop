@@ -9,3 +9,4 @@ export declare function getCurrentVersion(db: any): number;
 export declare function createPreMigrationBackup(dbPath: string, currentVersion: number): string;
 export declare function restoreFromBackup(dbPath: string, backupPath: string): void;
 export declare function runMigrations(db: any, dbPath: string): void;
+

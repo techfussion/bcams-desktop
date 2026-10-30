@@ -23,3 +23,4 @@ const child = spawn(electronBin, [vitestMjs, ...finalArgs], {
 child.on('exit', (code) => {
   process.exit(code !== null ? code : 0);
 });
+

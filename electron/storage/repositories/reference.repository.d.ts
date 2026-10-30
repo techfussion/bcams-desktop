@@ -11,3 +11,4 @@ export declare function getTombstones(
   db: any,
   collectionName: string
 ): Array<{ collection_name: string; item_id: string; deleted_at: string }>;
+

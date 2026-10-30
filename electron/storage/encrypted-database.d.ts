@@ -25,3 +25,4 @@ export declare class EncryptedDatabase {
   getRawDb(): any;
   exportUnsyncedEventsEncrypted(exportPath: string, passkey: string): EncryptedExportResult;
 }
+

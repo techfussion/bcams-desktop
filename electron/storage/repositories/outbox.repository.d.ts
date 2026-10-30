@@ -42,3 +42,4 @@ export declare function updateHashChainState(
   sequenceNumber: number,
   hash: string
 ): void;
+

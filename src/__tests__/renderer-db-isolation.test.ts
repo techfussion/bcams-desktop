@@ -74,3 +74,4 @@ describe('Renderer Database Isolation & Security Boundaries (C2.3 / SR-031 / SR-
     }
   });
 });
+

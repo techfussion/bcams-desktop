@@ -12,3 +12,4 @@ export declare class DbKeyManager {
   isAvailable(): boolean;
   getOrCreateKey(): string;
 }
+

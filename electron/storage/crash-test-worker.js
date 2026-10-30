@@ -36,3 +36,4 @@ while (true) {
   db.prepare('COMMIT').run();
   counter++;
 }
+

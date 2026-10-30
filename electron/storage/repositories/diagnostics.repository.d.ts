@@ -16,3 +16,4 @@ export declare function logDiagnostic(
 ): void;
 
 export declare function getRecentDiagnostics(db: any, limit?: number): DiagnosticRecord[];
+

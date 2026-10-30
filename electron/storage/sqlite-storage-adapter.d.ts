@@ -17,3 +17,4 @@ export declare class SqliteStorageAdapter implements StoragePort {
   list<T = any>(table: string, filter?: (item: T) => boolean): Promise<T[]>;
   transaction<R>(fn: (tx: StorageTransaction) => Promise<R>): Promise<R>;
 }
+

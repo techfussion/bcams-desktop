@@ -29,3 +29,4 @@ export declare function authenticateOffline(
   username: string,
   password: string
 ): Promise<AuthResult>;
+
