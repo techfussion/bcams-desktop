@@ -45,3 +45,4 @@ describe('RFC 8785 Canonical JSON & Hashing', () => {
     expect(GENESIS_HASH).toBe('0'.repeat(64));
   });
 });
+

@@ -58,3 +58,4 @@ export function canonicalJson(data: unknown): string {
 
   throw new TypeError(`Cannot canonicalize unsupported type: ${type}`);
 }
+

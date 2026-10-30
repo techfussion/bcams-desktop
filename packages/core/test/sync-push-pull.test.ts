@@ -145,3 +145,4 @@ describe('Sync Engine — Push, Pull & Backoff', () => {
     expect(savedCursor).toBe('502');
   });
 });
+

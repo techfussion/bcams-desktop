@@ -136,3 +136,4 @@ describe('Event Envelope, Signing & Hash Chain', () => {
     expect(canonical.eventId).toBe('evt-1');
   });
 });
+

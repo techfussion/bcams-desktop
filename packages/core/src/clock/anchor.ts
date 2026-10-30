@@ -37,3 +37,4 @@ export async function verifyTimeAnchor(
   const canonicalPayload = canonicalJson(getCanonicalAnchorPayload(anchor));
   return cryptoPort.verifyP256(canonicalPayload, anchor.serverSignature, pinnedKey);
 }
+

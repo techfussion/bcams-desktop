@@ -71,3 +71,4 @@ describe('Conflict Policy & Session Derivation (Requirement 6)', () => {
     expect(state?.attendanceCount).toBe(0);
   });
 });
+

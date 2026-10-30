@@ -16,3 +16,4 @@ export async function computeCanonicalHash(
   const canonical = canonicalJson(data);
   return cryptoPort.sha256Hex(canonical);
 }
+

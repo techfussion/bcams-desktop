@@ -257,3 +257,4 @@ describe('Deterministic Simulation Harness Scenarios', () => {
     expect(item?.error).toContain('Simulated sequence gap');
   });
 });
+

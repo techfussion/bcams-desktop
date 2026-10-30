@@ -187,3 +187,4 @@ export class OutboxStateMachine {
     return this.storage.list<OutboxItem>(OUTBOX_TABLE);
   }
 }
+

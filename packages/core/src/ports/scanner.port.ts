@@ -28,3 +28,4 @@ export interface ScannerPort {
   getStatus(): Promise<ScannerStatus>;
   captureProbe(): Promise<ScannerProbe>;
 }
+

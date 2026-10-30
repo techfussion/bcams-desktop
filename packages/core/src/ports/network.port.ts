@@ -22,3 +22,4 @@ export interface NetworkResponse<T = any> {
 export interface NetworkPort {
   send<T = any>(request: NetworkRequest): Promise<NetworkResponse<T>>;
 }
+

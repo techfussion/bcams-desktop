@@ -99,3 +99,4 @@ export interface EventEnvelope {
   probe?: EncryptedProbe | null;
   probeMinutiae?: string;
 }
+

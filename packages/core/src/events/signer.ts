@@ -49,3 +49,4 @@ export async function verifyEventSignature(
   const canonicalPayload = canonicalJson(getCanonicalEventPayload(envelope));
   return cryptoPort.verifyP256(canonicalPayload, envelope.signature, publicKeyPemOrJwk);
 }
+

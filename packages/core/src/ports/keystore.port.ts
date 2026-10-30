@@ -17,3 +17,4 @@ export interface KeyStorePort {
   /** Returns pinned central server public key for lease and time-anchor verification */
   getServerPinnedPublicKey(): Promise<string>;
 }
+

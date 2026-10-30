@@ -23,3 +23,4 @@ export interface OutboxItem {
   createdAt: string;
   updatedAt: string;
 }
+

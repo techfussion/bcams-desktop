@@ -35,3 +35,4 @@ export class PolicyCache {
     return this.storage.list<PolicyRecord>(POLICIES_TABLE);
   }
 }
+

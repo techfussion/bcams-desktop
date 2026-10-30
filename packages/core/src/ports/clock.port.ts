@@ -18,3 +18,4 @@ export interface ClockPort {
   /** Returns unique OS boot ID representing the current system boot session */
   getBootId(): string;
 }
+
