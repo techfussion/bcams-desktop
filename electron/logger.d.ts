@@ -1,0 +1,9 @@
+export function redactSensitiveData(input: any): string;
+
+export function createRedactingLogger(baseLogger?: any): {
+  info: (...args: any[]) => void;
+  warn: (...args: any[]) => void;
+  error: (...args: any[]) => void;
+  debug: (...args: any[]) => void;
+  redact: (input: any) => string;
+};

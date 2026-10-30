@@ -31,6 +31,12 @@ export interface SystemTimeInfo {
   uptimeSeconds: number;
 }
 
+export interface DeepLinkPayload {
+  route: string;
+  token: string;
+  email?: string;
+}
+
 export interface BcamsDesktopBridge {
   // App & System
   getVersion: () => Promise<string>;
@@ -52,6 +58,14 @@ export interface BcamsDesktopBridge {
 
   // Device Telemetry
   getDeviceInfo: () => Promise<DeviceTelemetryInfo>;
+
+  // Secure Storage (safeStorage)
+  isStorageAvailable: () => Promise<boolean>;
+  encryptString: (plaintext: string) => Promise<string>;
+  decryptString: (ciphertextHex: string) => Promise<string>;
+
+  // Authentication & Deep-Link Payload (C2.4)
+  getDeepLinkPayload: () => Promise<DeepLinkPayload | null>;
 }
 
 declare global {

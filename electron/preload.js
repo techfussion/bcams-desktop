@@ -2,7 +2,11 @@
  * BCAMS Desktop — Preload Script (Controlled IPC Bridge)
  * 
  * Exposes a narrow, typed API to the renderer via contextBridge.
- * No arbitrary Node.js access — only specific channels.
+ * Strict security boundary:
+ * - contextIsolation = true
+ * - sandbox = true
+ * - No generic ipcRenderer.invoke / send passthrough
+ * - All exposed methods invoke strictly allowlisted channels
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -12,7 +16,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   getPlatform: () => ipcRenderer.invoke('app:getPlatform'),
   getSystemTime: () => ipcRenderer.invoke('app:getSystemTime'),
 
-  // Window
+  // Window Controls
   minimize: () => ipcRenderer.invoke('window:minimize'),
   maximize: () => ipcRenderer.invoke('window:maximize'),
   close: () => ipcRenderer.invoke('window:close'),
@@ -27,4 +31,12 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
 
   // Device Telemetry
   getDeviceInfo: () => ipcRenderer.invoke('device:getInfo'),
+
+  // Secure Storage (safeStorage)
+  isStorageAvailable: () => ipcRenderer.invoke('storage:isAvailable'),
+  encryptString: (plaintext) => ipcRenderer.invoke('storage:encryptString', plaintext),
+  decryptString: (ciphertextHex) => ipcRenderer.invoke('storage:decryptString', ciphertextHex),
+
+  // Authentication & Deep-Link Payload (C2.4)
+  getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
 });

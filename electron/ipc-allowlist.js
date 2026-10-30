@@ -1,0 +1,61 @@
+/**
+ * BCAMS Desktop — Secure IPC Dispatcher & Guard
+ * 
+ * Enforces channel allowlisting, sender origin verification, payload schema
+ * validation, and redacted error handling for all Electron IPC handlers.
+ * 
+ * Satisfies: SR-032, SR-036, Locked Decision L7.
+ */
+
+const {
+  ALLOWED_IPC_CHANNELS,
+  validateIpcSender,
+  validateIpcPayload,
+} = require('./security-config');
+const { createRedactingLogger, redactSensitiveData } = require('./logger');
+
+const defaultLogger = createRedactingLogger();
+
+/**
+ * Registers an IPC handle with comprehensive origin and schema verification.
+ * 
+ * @param {import('electron').IpcMain} ipcMain
+ * @param {string} channel
+ * @param {(event: import('electron').IpcMainInvokeEvent, validatedData: any) => Promise<any> | any} handler
+ * @param {object} [logger]
+ */
+function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLogger) {
+  if (!ALLOWED_IPC_CHANNELS.has(channel)) {
+    throw new Error(`Cannot register unallowlisted IPC channel: ${channel}`);
+  }
+
+  ipcMain.handle(channel, async (event, ...args) => {
+    // 1. Sender Origin Verification
+    const senderUrl = event.senderFrame?.url || (event.sender && event.sender.getURL ? event.sender.getURL() : '');
+    if (!validateIpcSender(senderUrl)) {
+      logger.warn(`IPC Access Denied on channel '${channel}' from untrusted origin: ${senderUrl}`);
+      throw new Error(`Forbidden: untrusted sender frame origin`);
+    }
+
+    // 2. Payload Schema Validation
+    const validation = validateIpcPayload(channel, args);
+    if (!validation.valid) {
+      logger.warn(`IPC Schema Violation on channel '${channel}': ${validation.error}`);
+      throw new Error(`Bad Request: ${validation.error}`);
+    }
+
+    // 3. Execution & Sanitized Error Logging
+    try {
+      return await handler(event, validation.data);
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const sanitizedMessage = redactSensitiveData(rawMessage);
+      logger.error(`IPC Execution Error on channel '${channel}': ${sanitizedMessage}`);
+      throw new Error(sanitizedMessage);
+    }
+  });
+}
+
+module.exports = {
+  registerSecureIpcHandler,
+};

@@ -7,6 +7,7 @@ import type {
   ScannerHardwareStatus,
   DeviceTelemetryInfo,
   SystemTimeInfo,
+  DeepLinkPayload,
 } from '@/types/electron';
 import type { CaptureResult, DeviceTransport } from '@/types';
 
@@ -120,4 +121,32 @@ export const getDeviceTelemetry = async (): Promise<DeviceTelemetryInfo> => {
     arch: 'x64',
     hostname: 'bcams-web-client',
   };
+};
+
+export const isSafeStorageAvailable = async (): Promise<boolean> => {
+  if (isElectron() && window.bcamsDesktop?.isStorageAvailable) {
+    return window.bcamsDesktop.isStorageAvailable();
+  }
+  return false;
+};
+
+export const encryptSecureString = async (plaintext: string): Promise<string> => {
+  if (isElectron() && window.bcamsDesktop?.encryptString) {
+    return window.bcamsDesktop.encryptString(plaintext);
+  }
+  throw new Error('Native safeStorage is only available in BCAMS Desktop application');
+};
+
+export const decryptSecureString = async (ciphertextHex: string): Promise<string> => {
+  if (isElectron() && window.bcamsDesktop?.decryptString) {
+    return window.bcamsDesktop.decryptString(ciphertextHex);
+  }
+  throw new Error('Native safeStorage is only available in BCAMS Desktop application');
+};
+
+export const getIncomingDeepLink = async (): Promise<DeepLinkPayload | null> => {
+  if (isElectron() && window.bcamsDesktop?.getDeepLinkPayload) {
+    return window.bcamsDesktop.getDeepLinkPayload();
+  }
+  return null;
 };
