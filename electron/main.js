@@ -29,9 +29,40 @@ const { registerSecureIpcHandler } = require('./ipc-allowlist');
 const { SafeStorageWrapper } = require('./safe-storage');
 const { parseDeepLink } = require('./deep-link');
 const { createRedactingLogger } = require('./logger');
+const {
+  DbKeyManager,
+  EncryptedDatabase,
+  SqliteStorageAdapter,
+  repositories: {
+    outbox: outboxRepo,
+    reference: referenceRepo,
+    credentials: credentialsRepo,
+    diagnostics: diagnosticsRepo,
+  },
+} = require('./storage');
 
 const logger = createRedactingLogger(console);
 const safeStorageWrapper = new SafeStorageWrapper();
+
+let encDb = null;
+let storageAdapter = null;
+
+function initEncryptedDatabase() {
+  try {
+    const userDataPath = app.getPath('userData');
+    const dbDir = path.join(userDataPath, 'storage');
+    const dbPath = path.join(dbDir, 'bcams-data.db');
+    const keyPath = path.join(dbDir, 'keys', 'db.key.enc');
+
+    const dbKeyManager = new DbKeyManager(keyPath, safeStorageWrapper);
+    encDb = new EncryptedDatabase(dbPath, dbKeyManager);
+    encDb.open();
+    storageAdapter = new SqliteStorageAdapter(encDb);
+    logger.info('Encrypted SQLite database successfully initialized in WAL mode');
+  } catch (err) {
+    logger.error(`Failed to initialize encrypted database: ${err.message}`);
+  }
+}
 
 // 1. Remove development switches in production
 if (app.isPackaged || process.env.NODE_ENV === 'production') {
@@ -318,6 +349,43 @@ registerSecureIpcHandler(ipcMain, 'auth:getDeepLinkPayload', () => {
   return payload;
 }, logger);
 
+// 6b. Encrypted Database & Local Persistence Handlers (C2.3)
+registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
+  if (!encDb) throw new Error('Database not initialized');
+  return outboxRepo.getOutboxDiagnostics(encDb.getRawDb());
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'db:getReferenceData', (_, data) => {
+  if (!encDb) throw new Error('Database not initialized');
+  if (data.itemId) {
+    return referenceRepo.getReferenceItem(encDb.getRawDb(), data.collection, data.itemId);
+  }
+  return referenceRepo.getReferenceItems(encDb.getRawDb(), data.collection);
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'db:verifyOfflineCredentials', async (_, data) => {
+  if (!encDb) throw new Error('Database not initialized');
+  const result = await credentialsRepo.authenticateOffline(encDb.getRawDb(), data.username, data.password);
+  return {
+    success: result.success,
+    isLocked: result.isLocked,
+    remainingMs: result.remainingMs,
+  };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'db:getDiagnostics', (_, data) => {
+  if (!encDb) throw new Error('Database not initialized');
+  return diagnosticsRepo.getRecentDiagnostics(encDb.getRawDb(), data.limit);
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', (_, data) => {
+  if (!encDb) throw new Error('Database not initialized');
+  const userDataPath = app.getPath('userData');
+  const defaultExportPath = path.join(userDataPath, 'exports', `unsynced-events-${Date.now()}.bcams-enc`);
+  const exportPath = data.exportPath || defaultExportPath;
+  return encDb.exportUnsyncedEventsEncrypted(exportPath, data.passkey);
+}, logger);
+
 // 7. App Initialization & Security Setup
 app.whenReady().then(() => {
   // Protocol handler for app:// scheme (serving renderer assets securely)
@@ -371,6 +439,9 @@ app.whenReady().then(() => {
     return permission === 'geolocation' && isNavigationAllowed(url);
   });
 
+  // Initialize Encrypted SQLite Database in Main Process (C2.3)
+  initEncryptedDatabase();
+
   createWindow();
 
   app.on('activate', () => {
@@ -378,6 +449,15 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
+});
+
+app.on('will-quit', () => {
+  if (encDb) {
+    try {
+      encDb.close();
+      logger.info('Encrypted SQLite database closed cleanly');
+    } catch {}
+  }
 });
 
 app.on('window-all-closed', () => {

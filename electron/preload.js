@@ -39,4 +39,13 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
 
   // Authentication & Deep-Link Payload (C2.4)
   getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
+
+  // Local Data & Repositories (C2.3) — Typed IPC endpoints, zero raw SQL
+  db: {
+    getOutboxStatus: () => ipcRenderer.invoke('db:getOutboxStatus'),
+    getReferenceData: (collection, itemId) => ipcRenderer.invoke('db:getReferenceData', collection, itemId),
+    verifyOfflineCredentials: (username, password) => ipcRenderer.invoke('db:verifyOfflineCredentials', username, password),
+    getDiagnostics: (limit) => ipcRenderer.invoke('db:getDiagnostics', limit),
+    exportUnsyncedEvents: (passkey, exportPath) => ipcRenderer.invoke('db:exportUnsyncedEvents', passkey, exportPath),
+  },
 });

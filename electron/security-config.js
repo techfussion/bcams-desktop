@@ -69,6 +69,11 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'storage:encryptString',
   'storage:decryptString',
   'auth:getDeepLinkPayload',
+  'db:getOutboxStatus',
+  'db:getReferenceData',
+  'db:verifyOfflineCredentials',
+  'db:getDiagnostics',
+  'db:exportUnsyncedEvents',
 ]);
 
 const VALID_TRANSPORTS = new Set(['usb', 'bluetooth', 'none']);
@@ -108,6 +113,48 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid ciphertextHex: must be non-empty even-length hexadecimal string.' };
       }
       return { valid: true, data: { ciphertextHex } };
+    },
+  },
+  'db:getReferenceData': {
+    validate: (args) => {
+      const collection = args && args[0];
+      if (typeof collection !== 'string' || collection.length === 0 || collection.length > 50) {
+        return { valid: false, error: 'Invalid collection: must be non-empty string under 50 chars.' };
+      }
+      const itemId = args[1] !== undefined ? String(args[1]) : undefined;
+      return { valid: true, data: { collection, itemId } };
+    },
+  },
+  'db:verifyOfflineCredentials': {
+    validate: (args) => {
+      const username = args && args[0];
+      const password = args && args[1];
+      if (typeof username !== 'string' || username.length === 0 || username.length > 100) {
+        return { valid: false, error: 'Invalid username: must be 1-100 characters.' };
+      }
+      if (typeof password !== 'string' || password.length === 0 || password.length > 256) {
+        return { valid: false, error: 'Invalid password: must be 1-256 characters.' };
+      }
+      return { valid: true, data: { username, password } };
+    },
+  },
+  'db:getDiagnostics': {
+    validate: (args) => {
+      const limit = args && args[0] !== undefined ? Number(args[0]) : 50;
+      if (isNaN(limit) || limit < 1 || limit > 500) {
+        return { valid: false, error: 'Invalid limit: must be integer between 1 and 500.' };
+      }
+      return { valid: true, data: { limit } };
+    },
+  },
+  'db:exportUnsyncedEvents': {
+    validate: (args) => {
+      const passkey = args && args[0];
+      if (typeof passkey !== 'string' || passkey.length < 8 || passkey.length > 256) {
+        return { valid: false, error: 'Invalid passkey: must be string between 8 and 256 characters.' };
+      }
+      const exportPath = args && args[1] !== undefined ? String(args[1]) : undefined;
+      return { valid: true, data: { passkey, exportPath } };
     },
   },
 };

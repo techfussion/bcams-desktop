@@ -1,0 +1,27 @@
+import type { DbKeyManager } from './db-key-manager';
+
+export interface EncryptedDatabaseOptions {
+  autoQuarantine?: boolean;
+}
+
+export interface EncryptedExportResult {
+  exportedCount: number;
+  exportPath: string;
+}
+
+export declare class EncryptedDatabase {
+  readonly dbFilePath: string;
+  readonly keyManager: DbKeyManager | { getOrCreateKey: () => string };
+  readonly options: EncryptedDatabaseOptions;
+
+  constructor(
+    dbFilePath: string,
+    keyManager: DbKeyManager | { getOrCreateKey: () => string },
+    options?: EncryptedDatabaseOptions
+  );
+
+  open(): void;
+  close(): void;
+  getRawDb(): any;
+  exportUnsyncedEventsEncrypted(exportPath: string, passkey: string): EncryptedExportResult;
+}
