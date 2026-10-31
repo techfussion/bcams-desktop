@@ -5,6 +5,8 @@
  * backed by the main process's encrypted SQLite database.
  */
 
+const { AsyncMutex } = require('./async-mutex');
+
 class StorageTransactionImpl {
   /**
    * @param {import('better-sqlite3-multiple-ciphers').Database} db
@@ -81,29 +83,6 @@ class StorageTransactionImpl {
   }
 }
 
-class AsyncMutex {
-  constructor() {
-    this._queue = Promise.resolve();
-  }
-
-  async runExclusive(fn) {
-    let release;
-    const waitPromise = new Promise((resolve) => {
-      release = resolve;
-    });
-
-    const currentQueue = this._queue;
-    this._queue = this._queue.then(() => waitPromise);
-
-    await currentQueue;
-    try {
-      return await fn();
-    } finally {
-      release();
-    }
-  }
-}
-
 class SqliteStorageAdapter {
   /**
    * @param {import('./encrypted-database').EncryptedDatabase|any} encDb
@@ -113,7 +92,17 @@ class SqliteStorageAdapter {
       throw new Error('SqliteStorageAdapter requires an EncryptedDatabase or raw Database instance');
     }
     this.encDb = encDb;
-    this._mutex = new AsyncMutex();
+    // Single serializer across all writers on the connection (Item 5 / L1 / L2)
+    this._mutex = (encDb && typeof encDb.getMutex === 'function')
+      ? encDb.getMutex()
+      : (encDb._mutex || new AsyncMutex());
+  }
+
+  /**
+   * @returns {AsyncMutex}
+   */
+  getMutex() {
+    return this._mutex;
   }
 
   /**

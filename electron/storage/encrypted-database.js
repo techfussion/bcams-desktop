@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3-multiple-ciphers');
 const { DatabaseLockedError } = require('./db-key-manager');
 const { runMigrations } = require('./migrations');
+const { AsyncMutex } = require('./async-mutex');
 
 class EncryptedDatabase {
   /**
@@ -39,6 +40,38 @@ class EncryptedDatabase {
       ...options,
     };
     this.rawDb = null;
+    this.writeMutex = new AsyncMutex();
+  }
+
+  /**
+   * Returns the shared connection write mutex (Item 5 / L1).
+   * @returns {AsyncMutex}
+   */
+  getMutex() {
+    return this.writeMutex;
+  }
+
+  /**
+   * Executes an asynchronous write transaction serialized across all writers on this connection.
+   * @template R
+   * @param {(rawDb: import('better-sqlite3-multiple-ciphers').Database) => Promise<R> | R} fn
+   * @returns {Promise<R>}
+   */
+  async transaction(fn) {
+    return this.writeMutex.runExclusive(async () => {
+      if (!this.rawDb) throw new Error('Database not open');
+      this.rawDb.prepare('BEGIN IMMEDIATE').run();
+      try {
+        const result = await fn(this.rawDb);
+        this.rawDb.prepare('COMMIT').run();
+        return result;
+      } catch (err) {
+        try {
+          this.rawDb.prepare('ROLLBACK').run();
+        } catch {}
+        throw err;
+      }
+    });
   }
 
   /**
@@ -104,22 +137,48 @@ class EncryptedDatabase {
 
   /**
    * Checks if the file on disk has an invalid header.
+   * Differentiates a physically damaged page 1 (quarantined) from a wrong key (locked fail-closed).
    * @private
    * @returns {boolean}
    */
   _isHeaderCorrupted() {
     if (!fs.existsSync(this.dbFilePath)) return false;
     try {
+      const stats = fs.statSync(this.dbFilePath);
+      // SQLite database must be at least 1 page (4096 bytes). A truncated file (< 4096 bytes) is damaged.
+      if (stats.size < 4096) {
+        return true;
+      }
+
       const fd = fs.openSync(this.dbFilePath, 'r');
-      const buf = Buffer.alloc(32);
-      fs.readSync(fd, buf, 0, 32, 0);
+      const buf = Buffer.alloc(64);
+      fs.readSync(fd, buf, 0, 64, 0);
       fs.closeSync(fd);
+
+      // 1. Check for explicit corruption markers or plain ASCII garbage
       const str = buf.toString('utf8');
       if (str.startsWith('CORRUPTED') || str.startsWith('GARBAGE')) {
         return true;
       }
-    } catch {}
-    return false;
+
+      // 2. Check for zero-filled or flat/constant byte patterns (indicating zeroed/wiped header)
+      let allZero = true;
+      let allSame = true;
+      const firstByte = buf[0];
+      for (let i = 0; i < 32; i++) {
+        if (buf[i] !== 0) allZero = false;
+        if (buf[i] !== firstByte) allSame = false;
+      }
+      if (allZero || allSame) {
+        return true;
+      }
+
+      // 3. Intact encrypted database: SQLCipher page 1 has a 16-byte random salt with valid entropy.
+      // HMAC failures during open with a different valid key do NOT constitute on-disk corruption.
+      return false;
+    } catch {
+      return true;
+    }
   }
 
   /**

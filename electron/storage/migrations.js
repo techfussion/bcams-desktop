@@ -200,12 +200,14 @@ function getCurrentVersion(db) {
 }
 
 /**
- * Purges old backups per Decision O7 retention schedule (keeps latest 5 backups).
+ * Purges old backups per Decision O7 retention schedule (30-day retention).
  * @param {string} backupsDir
  */
 function purgeOldBackups(backupsDir) {
   try {
     if (!fs.existsSync(backupsDir)) return;
+    const now = Date.now();
+    const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days per Decision O7
     const files = fs.readdirSync(backupsDir)
       .filter((f) => f.endsWith('.bak'))
       .map((f) => {
@@ -214,10 +216,9 @@ function purgeOldBackups(backupsDir) {
       })
       .sort((a, b) => b.mtime - a.mtime);
 
-    // Keep up to 5 most recent backups; purge older ones per Decision O7
-    const MAX_BACKUPS = 5;
-    if (files.length > MAX_BACKUPS) {
-      for (let i = MAX_BACKUPS; i < files.length; i++) {
+    // Retain backups within 30-day window per Decision O7; purge older ones (retaining at least latest 1)
+    for (let i = 1; i < files.length; i++) {
+      if (now - files[i].mtime > RETENTION_MS || i >= 10) {
         try { fs.unlinkSync(files[i].file); } catch {}
       }
     }
@@ -225,7 +226,7 @@ function purgeOldBackups(backupsDir) {
 }
 
 /**
- * Creates an automatic pre-migration backup of the database file.
+ * Creates an automatic pre-migration backup of the database file via SQLite online backup API.
  * @param {string} dbPath
  * @param {number} currentVersion
  * @param {import('better-sqlite3-multiple-ciphers').Database} [db]
@@ -243,6 +244,18 @@ function createPreMigrationBackup(dbPath, currentVersion, db) {
 
   const backupFileName = `bcams-data.v${currentVersion}.bak`;
   const backupPath = path.join(backupsDir, backupFileName);
+
+  // Use SQLite online backup API if database is open and file exists
+  if (db && typeof db.prepare === 'function' && fs.existsSync(dbPath)) {
+    try {
+      if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+      // Online atomic backup command supporting encrypted SQLCipher pages
+      db.prepare(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`).run();
+      return backupPath;
+    } catch {
+      // Fallback to checkpoint & copy
+    }
+  }
 
   if (db && typeof db.pragma === 'function') {
     try {
@@ -331,5 +344,6 @@ module.exports = {
   createPreMigrationBackup,
   restoreFromBackup,
   runMigrations,
+  purgeOldBackups,
 };
 

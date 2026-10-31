@@ -11,6 +11,7 @@ export declare class StorageTransactionImpl implements StorageTransaction {
 
 export declare class SqliteStorageAdapter implements StoragePort {
   constructor(encDb: EncryptedDatabase | any);
+  getMutex(): any;
   get<T = any>(table: string, key: string): Promise<T | null>;
   put<T = any>(table: string, key: string, value: T): Promise<void>;
   delete(table: string, key: string): Promise<void>;

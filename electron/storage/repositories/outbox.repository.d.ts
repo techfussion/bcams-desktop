@@ -48,4 +48,17 @@ export declare function rebaselineHashChain(
   serverLastSequence: number,
   serverLastHash: string
 ): void;
+export declare function appendOutboxEventTransaction(
+  dbOrEncDb: any,
+  params: {
+    deviceId: string;
+    eventType: string;
+    aggregateId?: string | null;
+    payload: any;
+    signer: (payload: string) => Promise<string> | string;
+    id?: string;
+    createdAt?: string;
+  },
+  customMutex?: any
+): Promise<OutboxRecord>;
 

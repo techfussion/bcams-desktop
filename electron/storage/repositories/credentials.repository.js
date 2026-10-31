@@ -84,8 +84,8 @@ async function authenticateOffline(db, username, password) {
     };
   }
 
-  // 3. Failed attempt: increment and check lockout
-  const state = computeFailedAttemptState(cred.failed_attempts, now);
+  // 3. Failed attempt: increment and check lockout monotonically
+  const state = computeFailedAttemptState(cred.failed_attempts, now, cred.locked_until);
   db.prepare(`
     UPDATE offline_credentials
     SET failed_attempts = ?, locked_until = ?, updated_at = ?

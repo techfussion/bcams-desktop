@@ -28,6 +28,8 @@ export declare class EncryptedDatabase {
   open(): void;
   close(): void;
   getRawDb(): any;
+  getMutex(): any;
+  transaction<R>(fn: (rawDb: any) => Promise<R> | R): Promise<R>;
   exportUnsyncedEventsEncrypted(exportPath: string, passkey: string): EncryptedExportResult;
   importUnsyncedEventsEncrypted(importFilePath: string, passkey: string): { importedCount: number };
 }

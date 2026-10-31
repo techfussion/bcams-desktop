@@ -6,6 +6,8 @@
  */
 
 const crypto = require('crypto');
+const path = require('path');
+const { Worker } = require('worker_threads');
 const { argon2id } = require('hash-wasm');
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -21,6 +23,43 @@ const DEFAULT_ARGON2_PARAMS = {
 };
 
 /**
+ * Executes Argon2id computation in a dedicated worker thread (Item 8 / O9).
+ * Keeps main Electron process event loop unblocked.
+ * @private
+ * @param {object} task
+ * @returns {Promise<any>}
+ */
+function runArgon2Worker(task) {
+  return new Promise((resolve, reject) => {
+    try {
+      const workerPath = path.join(__dirname, 'argon2-worker.js');
+      const worker = new Worker(workerPath);
+      const id = crypto.randomUUID();
+
+      worker.on('message', (msg) => {
+        if (msg.id === id) {
+          worker.terminate();
+          if (msg.success) {
+            resolve(msg.result);
+          } else {
+            reject(new Error(msg.error));
+          }
+        }
+      });
+
+      worker.on('error', (err) => {
+        worker.terminate();
+        reject(err);
+      });
+
+      worker.postMessage({ ...task, id });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/**
  * Hashes a plaintext password using Argon2id and returns a standard PHC format string.
  * @param {string} password Plaintext password
  * @returns {Promise<string>} Standard Argon2id PHC string ($argon2id$v=19$m=...$salt$hash)
@@ -31,17 +70,27 @@ async function hashOfflinePassword(password) {
   }
 
   const salt = crypto.randomBytes(16);
-  const encoded = await argon2id({
-    password,
-    salt,
-    iterations: DEFAULT_ARGON2_PARAMS.iterations,
-    memorySize: DEFAULT_ARGON2_PARAMS.memorySize,
-    parallelism: DEFAULT_ARGON2_PARAMS.parallelism,
-    hashLength: DEFAULT_ARGON2_PARAMS.hashLength,
-    outputType: 'encoded',
-  });
-
-  return encoded;
+  try {
+    return await runArgon2Worker({
+      action: 'hash',
+      password,
+      salt: salt.toString('hex'),
+      iterations: DEFAULT_ARGON2_PARAMS.iterations,
+      memorySize: DEFAULT_ARGON2_PARAMS.memorySize,
+      parallelism: DEFAULT_ARGON2_PARAMS.parallelism,
+      hashLength: DEFAULT_ARGON2_PARAMS.hashLength,
+    });
+  } catch {
+    return await argon2id({
+      password,
+      salt,
+      iterations: DEFAULT_ARGON2_PARAMS.iterations,
+      memorySize: DEFAULT_ARGON2_PARAMS.memorySize,
+      parallelism: DEFAULT_ARGON2_PARAMS.parallelism,
+      hashLength: DEFAULT_ARGON2_PARAMS.hashLength,
+      outputType: 'encoded',
+    });
+  }
 }
 
 /**
@@ -71,22 +120,35 @@ async function verifyOfflinePassword(password, encodedHash) {
     const salt = Buffer.from(parts[4], 'base64');
     const expectedHash = Buffer.from(parts[5], 'base64');
 
-    const computedHex = await argon2id({
-      password,
-      salt,
-      parallelism: params.p || DEFAULT_ARGON2_PARAMS.parallelism,
-      iterations: params.t || DEFAULT_ARGON2_PARAMS.iterations,
-      memorySize: params.m || DEFAULT_ARGON2_PARAMS.memorySize,
-      hashLength: expectedHash.length,
-      outputType: 'hex',
-    });
+    try {
+      return await runArgon2Worker({
+        action: 'verify',
+        password,
+        salt: salt.toString('hex'),
+        iterations: params.t || DEFAULT_ARGON2_PARAMS.iterations,
+        memorySize: params.m || DEFAULT_ARGON2_PARAMS.memorySize,
+        parallelism: params.p || DEFAULT_ARGON2_PARAMS.parallelism,
+        hashLength: expectedHash.length,
+        expectedHashHex: expectedHash.toString('hex'),
+      });
+    } catch {
+      const computedHex = await argon2id({
+        password,
+        salt,
+        parallelism: params.p || DEFAULT_ARGON2_PARAMS.parallelism,
+        iterations: params.t || DEFAULT_ARGON2_PARAMS.iterations,
+        memorySize: params.m || DEFAULT_ARGON2_PARAMS.memorySize,
+        hashLength: expectedHash.length,
+        outputType: 'hex',
+      });
 
-    const computedBuf = Buffer.from(computedHex, 'hex');
-    if (computedBuf.length !== expectedHash.length) {
-      return false;
+      const computedBuf = Buffer.from(computedHex, 'hex');
+      if (computedBuf.length !== expectedHash.length) {
+        return false;
+      }
+
+      return crypto.timingSafeEqual(computedBuf, expectedHash);
     }
-
-    return crypto.timingSafeEqual(computedBuf, expectedHash);
   } catch {
     return false;
   }
@@ -115,17 +177,36 @@ function checkAccountLock(cred, now = new Date()) {
 }
 
 /**
- * Evaluates the next state for failed attempts, applying lockout if threshold reached.
+ * Evaluates the next state for failed attempts, monotonically applying lockout if threshold reached.
  * @param {number} currentFailedAttempts
- * @param {Date} [now]
+ * @param {Date|string} [nowOrLockedUntil]
+ * @param {string|Date} [currentLockedUntil]
  * @returns {{ failedAttempts: number, lockedUntil: string | null }}
  */
-function computeFailedAttemptState(currentFailedAttempts, now = new Date()) {
+function computeFailedAttemptState(currentFailedAttempts, nowOrLockedUntil = new Date(), currentLockedUntil = null) {
+  let now = new Date();
+  let existingLock = null;
+
+  if (nowOrLockedUntil instanceof Date) {
+    now = nowOrLockedUntil;
+    existingLock = typeof currentLockedUntil === 'string' ? currentLockedUntil : null;
+  } else if (typeof nowOrLockedUntil === 'string') {
+    existingLock = nowOrLockedUntil;
+    now = (currentLockedUntil instanceof Date) ? currentLockedUntil : new Date();
+  }
+
   const newCount = (currentFailedAttempts || 0) + 1;
   let lockedUntil = null;
 
   if (newCount >= MAX_FAILED_ATTEMPTS) {
-    lockedUntil = new Date(now.getTime() + LOCKOUT_DURATION_MS).toISOString();
+    const computedExpiry = new Date(now.getTime() + LOCKOUT_DURATION_MS).toISOString();
+    if (existingLock && new Date(existingLock).getTime() > new Date(computedExpiry).getTime()) {
+      lockedUntil = existingLock;
+    } else {
+      lockedUntil = computedExpiry;
+    }
+  } else if (existingLock && new Date(existingLock).getTime() > now.getTime()) {
+    lockedUntil = existingLock;
   }
 
   return {
