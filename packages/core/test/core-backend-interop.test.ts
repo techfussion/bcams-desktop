@@ -10,7 +10,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import * as crypto from 'crypto';
-import { canonicalJson as coreCanonicalJson, computeCanonicalHash } from '../src/canonical';
+import * as fs from 'fs';
+import * as path from 'path';
+import { canonicalJson as coreCanonicalJson, computeCanonicalHash, rawP1363ToDer, derToRawP1363 } from '../src/canonical';
 import { getCanonicalEventPayload } from '../src/events/signer';
 import { SyncEventType, EventEnvelope } from '../src/events/types';
 import type { CryptoPort } from '../src/ports/crypto.port';
@@ -174,5 +176,67 @@ describe('Core <-> Backend Interoperability (Requirement 7)', () => {
     verify.end();
     const backendResult = verify.verify(devicePublicKeyPem, validSignature, 'base64');
     expect(backendResult).toBe(false);
+  });
+
+  describe('Identical Interop Fixture & IEEE P1363 / ASN.1 DER Verification (Item 10)', () => {
+    const fixturePath = path.resolve(__dirname, 'fixtures', 'interop-events.fixture.json');
+    const EXPECTED_FIXTURE_SHA256 = '58a305c5720b3e399a828b219cb8a8fb2dcfa13894f9ad3a6fc1a3c6e22033fc';
+
+    it('proves interop-events.fixture.json matches expected SHA-256 hash bit-for-bit', () => {
+      expect(fs.existsSync(fixturePath)).toBe(true);
+      const fileBytes = fs.readFileSync(fixturePath);
+      const computedHash = crypto.createHash('sha256').update(fileBytes).digest('hex');
+      expect(computedHash).toBe(EXPECTED_FIXTURE_SHA256);
+    });
+
+    it('validates canonical hashes and digital signatures against interop fixture', async () => {
+      const fixtureContent = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+      const pubKey = fixtureContent.devicePublicKeyPem;
+
+      for (const item of fixtureContent.events) {
+        // 1. Verify canonical serialization matches fixture
+        const coreCanonical = coreCanonicalJson(item.rawEvent);
+        expect(coreCanonical).toBe(item.canonicalJson);
+
+        // 2. Verify hash matches fixture
+        const hash = await cryptoPort.sha256Hex(coreCanonical);
+        expect(hash).toBe(item.expectedHash);
+
+        // 3. Verify digital signature using cryptoPort
+        const isValid = await cryptoPort.verifyP256(coreCanonical, item.signatureBase64Der, pubKey);
+        expect(isValid).toBe(true);
+      }
+    });
+
+    it('proves raw IEEE P1363 (r || s) converts to ASN.1 DER (0x30) and round-trips losslessly', () => {
+      // Create sample 64-byte IEEE P1363 signature (32 bytes r, 32 bytes s)
+      const rawP1363 = Buffer.alloc(64);
+      // r with MSB set (0x85) requiring 0x00 padding byte in DER
+      rawP1363[0] = 0x85;
+      rawP1363[1] = 0x22;
+      rawP1363[31] = 0x33;
+      // s with MSB clear (0x12)
+      rawP1363[32] = 0x12;
+      rawP1363[33] = 0x44;
+      rawP1363[63] = 0x55;
+
+      // 1. Convert IEEE P1363 to ASN.1 DER
+      const der = rawP1363ToDer(rawP1363);
+
+      // ASN.1 SEQUENCE identifier must be 0x30
+      expect(der[0]).toBe(0x30);
+      // Total length byte
+      expect(der[1]).toBe(der.length - 2);
+
+      // First integer (r) has 0x00 prefix due to MSB >= 0x80
+      expect(der[2]).toBe(0x02); // INTEGER tag
+      expect(der[3]).toBe(33);   // 32 bytes + 1 padding byte = 33
+      expect(der[4]).toBe(0x00); // padding byte
+      expect(der[5]).toBe(0x85);
+
+      // 2. Round-trip back to IEEE P1363
+      const recoveredP1363 = derToRawP1363(der);
+      expect(Buffer.compare(Buffer.from(rawP1363), Buffer.from(recoveredP1363))).toBe(0);
+    });
   });
 });

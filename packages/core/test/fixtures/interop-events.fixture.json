@@ -1,0 +1,42 @@
+{
+  "description": "Cross-repo interoperability test vectors between bcams-desktop and bcams-be",
+  "algorithm": "ECDSA-P256-SHA256",
+  "encoding": "ASN.1-DER-BASE64",
+  "canonicalScheme": "RFC 8785 (JCS)",
+  "devicePublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb6T2lhaSTntDOjFqCAvcSrN8oqDT\nZxVE8GaB2N8rEz/cn60E67nr0FeqTDRvdQUI/6fedlmiJvIT2wqutbhDhA==\n-----END PUBLIC KEY-----\n",
+  "devicePrivateKeyPem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgvEr52mufMw/KZvzr\nEQ6+9+T4RCOEk5Ws68zXCG+i9EChRANCAARvpPaWFpJOe0M6MWoIC9xKs3yioNNn\nFUTwZoHY3ysTP9yfrQTruevQV6pMNG91BQj/p952WaIm8hPbCq61uEOE\n-----END PRIVATE KEY-----\n",
+  "events": [
+    {
+      "rawEvent": {
+        "eventId": "0192e20b-0001-7000-8000-000000000001",
+        "eventType": "ATTENDANCE_CAPTURE",
+        "deviceSequenceNumber": 1,
+        "previousEventHash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "claimedTime": "2026-10-31T12:00:00.000Z",
+        "monotonicMs": 100000,
+        "bootId": "boot-fixture-alpha",
+        "studentId": "student-fixture-01",
+        "sessionId": "session-fixture-01"
+      },
+      "canonicalJson": "{\"bootId\":\"boot-fixture-alpha\",\"claimedTime\":\"2026-10-31T12:00:00.000Z\",\"deviceSequenceNumber\":1,\"eventId\":\"0192e20b-0001-7000-8000-000000000001\",\"eventType\":\"ATTENDANCE_CAPTURE\",\"monotonicMs\":100000,\"previousEventHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sessionId\":\"session-fixture-01\",\"studentId\":\"student-fixture-01\"}",
+      "expectedHash": "c70ca9233cbb831ef619688ac6427e363a4299404543fbb79deed2f4986f9fbd",
+      "signatureBase64Der": "MEYCIQCbSG7Mh9PzBXJp6GX7CWuuscOQi98uLTf/18GzQF9jOAIhAJmgWu6/RvnfTqfNEGCJsIKkiSF0ui3reP3HGv7mM/Pk"
+    },
+    {
+      "rawEvent": {
+        "eventId": "0192e20b-0002-7000-8000-000000000002",
+        "eventType": "ATTENDANCE_CAPTURE",
+        "deviceSequenceNumber": 2,
+        "previousEventHash": "c70ca9233cbb831ef619688ac6427e363a4299404543fbb79deed2f4986f9fbd",
+        "claimedTime": "2026-10-31T12:05:00.000Z",
+        "monotonicMs": 400000,
+        "bootId": "boot-fixture-alpha",
+        "studentId": "student-fixture-02",
+        "sessionId": "session-fixture-01"
+      },
+      "canonicalJson": "{\"bootId\":\"boot-fixture-alpha\",\"claimedTime\":\"2026-10-31T12:05:00.000Z\",\"deviceSequenceNumber\":2,\"eventId\":\"0192e20b-0002-7000-8000-000000000002\",\"eventType\":\"ATTENDANCE_CAPTURE\",\"monotonicMs\":400000,\"previousEventHash\":\"c70ca9233cbb831ef619688ac6427e363a4299404543fbb79deed2f4986f9fbd\",\"sessionId\":\"session-fixture-01\",\"studentId\":\"student-fixture-02\"}",
+      "expectedHash": "7c12a07973b348b77f3f23228421d7eb7985e6dbf53cbbefe8a0f6150d95acf3",
+      "signatureBase64Der": "MEYCIQDhNiLiTKujMXcapLvlwI1RAaYMImgJ2AfQ/0r2eHK9MQIhALetwtQc5rLqb646sGbDHkNwrrt4LjMwWm0b8e5sihue"
+    }
+  ]
+}
