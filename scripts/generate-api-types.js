@@ -25,7 +25,7 @@ const seen = new Set();
 let duplicates = 0;
 
 for (const [pathUrl, pathItem] of Object.entries(spec.paths)) {
-  for (const [method, op] of Object.entries(pathItem)) {
+  for (const [, op] of Object.entries(pathItem)) {
     if (op && typeof op === 'object' && op.operationId) {
       if (seen.has(op.operationId)) {
         duplicates++;

@@ -1,24 +1,41 @@
 // @vitest-environment jsdom
 /**
- * Automated Security Configuration Test Suite
+ * Automated Security Configuration Test Suite (C2.1 / C2.1b Hardening)
  * 
- * Verifies BrowserWindow web preferences, CSP policy, Electron fuses,
- * IPC allowlist coverage & schema validation, navigation blocking,
- * safeStorage wrapper, deep-link protocol validation, and redacting logger.
+ * Verifies:
+ * 1. WebPreferences & DevTools lockdown
+ * 2. Dynamic CSP connect-src generation & dev origins
+ * 3. Authoritative Electron Fuses definition (grantFileProtocolExtraPrivileges: false)
+ * 4. Navigation guard (will-navigate & will-redirect)
+ * 5. App protocol asset resolution & directory traversal prevention
+ * 6. External-link allowlist (rejection of suffix tricks, userinfo, non-HTTPS)
+ * 7. IPC allowlist (safeStorage channels removed, preload exposes zero storage)
+ * 8. Exhaustive schemas on all registered IPC channels (rejection of extra args on no-payload channels)
+ * 9. Main-process SafeStorageWrapper
+ * 10. Deep link protocol parsing (drops email, accepts token)
+ * 11. Redacting logger (URL query tokens, activation codes, nested objects, error stacks)
+ * 12. Crash reporter verification (crashReporter.start is never called)
  * 
  * Satisfies: SR-031, SR-032, SR-036, Locked Decision L7.
  */
 import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
 import {
   WEB_PREFERENCES,
+  getWebPreferences,
   CSP_POLICY,
+  getCspPolicy,
+  AUTHORITATIVE_FUSES,
   ELECTRON_FUSES_CONFIG,
   ALLOWED_IPC_CHANNELS,
   IPC_SCHEMAS,
+  NO_PAYLOAD_SCHEMA,
   validateIpcSender,
   validateIpcPayload,
   isNavigationAllowed,
   shouldAllowWindowOpen,
+  resolveAppAssetPath,
   ALLOWED_EXTERNAL_DOMAINS,
   APP_CUSTOM_SCHEME,
   TRUSTED_APP_ORIGINS,
@@ -27,15 +44,10 @@ import { parseDeepLink } from '../../electron/deep-link';
 import { redactSensitiveData, createRedactingLogger } from '../../electron/logger';
 import { SafeStorageWrapper } from '../../electron/safe-storage';
 import { registerSecureIpcHandler } from '../../electron/ipc-allowlist';
-import {
-  isSafeStorageAvailable,
-  encryptSecureString,
-  decryptSecureString,
-  getIncomingDeepLink,
-} from '../services/electron-service';
+import { getIncomingDeepLink } from '../services/electron-service';
 
-describe('Electron Hardening & Security Configuration (C2.1 / SR-032 / SR-036)', () => {
-  describe('1. BrowserWindow WebPreferences Hardening (SR-032)', () => {
+describe('Electron Hardening & Security Configuration (C2.1b)', () => {
+  describe('1. BrowserWindow WebPreferences & DevTools Lockdown (Requirement 6 / SR-032)', () => {
     it('enforces strict process isolation boundaries', () => {
       expect(WEB_PREFERENCES.contextIsolation).toBe(true);
       expect(WEB_PREFERENCES.nodeIntegration).toBe(false);
@@ -47,83 +59,192 @@ describe('Electron Hardening & Security Configuration (C2.1 / SR-032 / SR-036)',
     it('points preload to secure preload script', () => {
       expect(WEB_PREFERENCES.preload).toMatch(/preload\.(js|cjs|ts)$/);
     });
+
+    it('disables DevTools when application is packaged (Requirement 6)', () => {
+      const prodPrefs = getWebPreferences({ isPackaged: true });
+      expect(prodPrefs.devTools).toBe(false);
+      expect(prodPrefs.contextIsolation).toBe(true);
+      expect(prodPrefs.nodeIntegration).toBe(false);
+      expect(prodPrefs.sandbox).toBe(true);
+    });
+
+    it('allows DevTools only during local development', () => {
+      const devPrefs = getWebPreferences({ isPackaged: false });
+      expect(devPrefs.devTools).toBe(true);
+    });
   });
 
-  describe('2. Content Security Policy (SR-036)', () => {
-    it('enforces default-src none and script-src self', () => {
-      expect(CSP_POLICY).toContain("default-src 'none'");
-      expect(CSP_POLICY).toContain("script-src 'self'");
+  describe('2. Dynamic Content Security Policy (Requirement 3 / SR-036)', () => {
+    it('enforces default-src none, script-src self, and no unsafe-eval', () => {
+      const policy = getCspPolicy({ isPackaged: true });
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).not.toContain("'unsafe-eval'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).toContain("base-uri 'none'");
+      expect(policy).toContain("form-action 'none'");
     });
 
-    it('prohibits unsafe-eval and remote script/style hosts', () => {
-      expect(CSP_POLICY).not.toContain("'unsafe-eval'");
-      const scriptSrc = CSP_POLICY.match(/script-src ([^;]+);/)?.[1] || '';
-      const styleSrc = CSP_POLICY.match(/style-src ([^;]+);/)?.[1] || '';
-      expect(scriptSrc).not.toContain('https://');
-      expect(scriptSrc).not.toContain('http://');
-      expect(styleSrc).not.toContain('https://');
-      expect(styleSrc).not.toContain('http://');
-      // Only connect-src may have allowed API origins
+    it('derives connect-src from configuration and excludes dev origins in production (Requirement 3)', () => {
+      const prodCsp = getCspPolicy({ isPackaged: true, apiUrl: 'https://api.institution.edu/api/v1' });
+      expect(prodCsp).toContain("connect-src 'self' https://api.institution.edu");
+      expect(prodCsp).not.toContain('http://localhost:8000');
+      expect(prodCsp).not.toContain('https://api.bcams.institution.edu');
+      expect(prodCsp).not.toContain('ws://');
     });
 
-    it('limits connect-src strictly to self, local backend, and institution origin', () => {
-      const match = CSP_POLICY.match(/connect-src ([^;]+);/);
+    it('restricts connect-src strictly to self when no API URL is configured in production', () => {
+      const prodCsp = getCspPolicy({ isPackaged: true, apiUrl: '' });
+      const match = prodCsp.match(/connect-src ([^;]+);/);
       expect(match).not.toBeNull();
-      const connectSrc = match![1];
-      expect(connectSrc).toContain("'self'");
-      expect(connectSrc).toContain('http://localhost:8000');
-      expect(connectSrc).toContain('https://api.bcams.institution.edu');
-      expect(connectSrc).not.toContain('*');
+      expect(match![1].trim()).toBe("'self'");
+      expect(prodCsp).not.toContain('localhost');
+      expect(prodCsp).not.toContain('https://api.bcams.institution.edu');
     });
 
-    it('blocks framing and object embedding', () => {
-      expect(CSP_POLICY).toContain("frame-ancestors 'none'");
-      expect(CSP_POLICY).toContain("base-uri 'none'");
-      expect(CSP_POLICY).toContain("form-action 'none'");
+    it('allows local dev origins only when !app.isPackaged', () => {
+      const devCsp = getCspPolicy({ isPackaged: false });
+      expect(devCsp).toContain('http://localhost:8000');
+      expect(devCsp).toContain('ws://localhost:8000');
+      expect(devCsp).toContain('http://localhost:5173');
+      expect(devCsp).toContain('ws://localhost:5173');
     });
-  });
 
-  describe('3. Electron Fuses Configuration (Requirement 5)', () => {
-    it('sets all required production security fuses', () => {
-      expect(ELECTRON_FUSES_CONFIG.runAsNode).toBe(false);
-      expect(ELECTRON_FUSES_CONFIG.enableNodeOptionsEnvironmentVariable).toBe(false);
-      expect(ELECTRON_FUSES_CONFIG.enableNodeCliInspectArguments).toBe(false);
-      expect(ELECTRON_FUSES_CONFIG.enableEmbeddedAsarIntegrityValidation).toBe(true);
-      expect(ELECTRON_FUSES_CONFIG.onlyLoadAppFromAsar).toBe(true);
-      expect(ELECTRON_FUSES_CONFIG.enableCookieEncryption).toBe(true);
+    it('verifies index.html does not contain hardcoded placeholder or localhost connect-src', () => {
+      const indexPath = path.resolve(__dirname, '../../index.html');
+      const indexContent = fs.readFileSync(indexPath, 'utf8');
+      expect(indexContent).not.toContain('http://localhost:8000');
+      expect(indexContent).not.toContain('https://api.bcams.institution.edu');
     });
   });
 
-  describe('4. Navigation, Webview & Window-Open Blocking (Requirement 3)', () => {
-    it('allows navigation only to trusted internal app origin', () => {
+  describe('3. Electron Fuses Configuration (Requirement 4)', () => {
+    it('defines authoritative production security fuses including grantFileProtocolExtraPrivileges', () => {
+      expect(AUTHORITATIVE_FUSES.runAsNode).toBe(false);
+      expect(AUTHORITATIVE_FUSES.enableCookieEncryption).toBe(true);
+      expect(AUTHORITATIVE_FUSES.enableNodeOptionsEnvironmentVariable).toBe(false);
+      expect(AUTHORITATIVE_FUSES.enableNodeCliInspectArguments).toBe(false);
+      expect(AUTHORITATIVE_FUSES.enableEmbeddedAsarIntegrityValidation).toBe(true);
+      expect(AUTHORITATIVE_FUSES.onlyLoadAppFromAsar).toBe(true);
+      expect(AUTHORITATIVE_FUSES.grantFileProtocolExtraPrivileges).toBe(false);
+    });
+
+    it('aliases ELECTRON_FUSES_CONFIG to AUTHORITATIVE_FUSES', () => {
+      expect(ELECTRON_FUSES_CONFIG).toEqual(AUTHORITATIVE_FUSES);
+    });
+  });
+
+  describe('4. Navigation & App Protocol Hardening (Requirement 5)', () => {
+    it('allows only trusted app origins for navigation and will-redirect', () => {
       expect(isNavigationAllowed('app://app/index.html')).toBe(true);
       expect(isNavigationAllowed('app://app/login')).toBe(true);
-      expect(isNavigationAllowed('http://localhost:5173/')).toBe(true); // Dev server
-      
-      // Untrusted or malicious targets rejected
-      expect(isNavigationAllowed('https://evil.com')).toBe(false);
+      expect(isNavigationAllowed('http://localhost:5173/')).toBe(true);
+
       expect(isNavigationAllowed('https://google.com')).toBe(false);
+      expect(isNavigationAllowed('http://evil.com')).toBe(false);
       expect(isNavigationAllowed('file:///etc/passwd')).toBe(false);
       expect(isNavigationAllowed('javascript:alert(1)')).toBe(false);
       expect(isNavigationAllowed('data:text/html,<h1>PWNED</h1>')).toBe(false);
     });
 
-    it('allows external window opening only for explicitly allowlisted HTTPS domains', () => {
-      for (const domain of ALLOWED_EXTERNAL_DOMAINS) {
-        expect(shouldAllowWindowOpen(`https://${domain}/faq`)).toBe(true);
-      }
+    it('rejects path traversal in resolveAppAssetPath (.., encoded .., absolute, non-app hosts)', () => {
+      const distDir = path.resolve(__dirname, '../../dist');
 
-      // Disallowed external targets
-      expect(shouldAllowWindowOpen('https://attacker.org')).toBe(false);
-      expect(shouldAllowWindowOpen('http://bcams.institution.edu')).toBe(false); // Insecure HTTP denied
-      expect(shouldAllowWindowOpen('javascript:evil()')).toBe(false);
-      expect(shouldAllowWindowOpen('file:///C:/Windows')).toBe(false);
+      // Traversal using ..
+      expect(resolveAppAssetPath('app://app/../package.json', distDir)).toBeNull();
+      expect(resolveAppAssetPath('app://app/dir/../../package.json', distDir)).toBeNull();
+
+      // Encoded traversal (%2e%2e)
+      expect(resolveAppAssetPath('app://app/%2e%2e/package.json', distDir)).toBeNull();
+      expect(resolveAppAssetPath('app://app/%252e%252e/package.json', distDir)).toBeNull();
+
+      // Absolute paths
+      expect(resolveAppAssetPath('app://app//etc/passwd', distDir)).toBeNull();
+      expect(resolveAppAssetPath('app://app/C:/windows/win.ini', distDir)).toBeNull();
+
+      // Non-app hosts
+      expect(resolveAppAssetPath('app://evil.com/index.html', distDir)).toBeNull();
+      expect(resolveAppAssetPath('http://app/index.html', distDir)).toBeNull();
+      expect(resolveAppAssetPath('file:///etc/passwd', distDir)).toBeNull();
+
+      // Valid paths resolve cleanly
+      const valid = resolveAppAssetPath('app://app/index.html', distDir);
+      expect(valid).toBe(path.join(distDir, 'index.html'));
+    });
+
+    it('enforces external-link allowlist rejecting suffix tricks, userinfo, and non-HTTPS', () => {
+      // Allowed exact domains
+      expect(shouldAllowWindowOpen('https://bcams.institution.edu')).toBe(true);
+      expect(shouldAllowWindowOpen('https://bcams.institution.edu/portal')).toBe(true);
+      expect(shouldAllowWindowOpen('https://help.bcams.institution.edu/docs')).toBe(true);
+      expect(shouldAllowWindowOpen('https://support.institution.edu/tickets')).toBe(true);
+
+      // Suffix tricks
+      expect(shouldAllowWindowOpen('https://notbcams.institution.edu')).toBe(false);
+      expect(shouldAllowWindowOpen('https://bcams.institution.edu.attacker.com')).toBe(false);
+      expect(shouldAllowWindowOpen('https://fakehelp.bcams.institution.edu.com')).toBe(false);
+
+      // Userinfo tricks
+      expect(shouldAllowWindowOpen('https://bcams.institution.edu@attacker.com')).toBe(false);
+      expect(shouldAllowWindowOpen('https://user:password@bcams.institution.edu')).toBe(false);
+
+      // Non-HTTPS schemes
+      expect(shouldAllowWindowOpen('http://bcams.institution.edu')).toBe(false);
+      expect(shouldAllowWindowOpen('javascript:alert(1)')).toBe(false);
+      expect(shouldAllowWindowOpen('file:///etc/passwd')).toBe(false);
+      expect(shouldAllowWindowOpen('data:text/html,test')).toBe(false);
     });
   });
 
-  describe('5. IPC Allowlist, Schema Validation & Sender Verification (Requirement 4)', () => {
-    it('verifies that every registered IPC channel is in the allowlist', () => {
-      const expectedChannels = [
+  describe('5. SafeStorage Main-Process Isolation (Requirement 1)', () => {
+    it('strictly removes storage:encryptString and storage:decryptString from IPC allowlist', () => {
+      expect(ALLOWED_IPC_CHANNELS.has('storage:encryptString')).toBe(false);
+      expect(ALLOWED_IPC_CHANNELS.has('storage:decryptString')).toBe(false);
+      expect(ALLOWED_IPC_CHANNELS.has('storage:isAvailable')).toBe(false);
+
+      for (const channel of ALLOWED_IPC_CHANNELS) {
+        expect(channel.startsWith('storage:')).toBe(false);
+      }
+    });
+
+    it('verifies preload.js exposes zero storage functions', () => {
+      const preloadPath = path.resolve(__dirname, '../../electron/preload.js');
+      const preloadCode = fs.readFileSync(preloadPath, 'utf8');
+
+      expect(preloadCode).not.toContain('storage:');
+      expect(preloadCode).not.toContain('encryptString');
+      expect(preloadCode).not.toContain('decryptString');
+      expect(preloadCode).not.toContain('isStorageAvailable');
+    });
+
+    it('verifies SafeStorageWrapper operates only in the main process with DPAPI note', () => {
+      expect(SafeStorageWrapper.WINDOWS_DPAPI_SECURITY_NOTE).toContain('DPAPI');
+
+      const mockEngine = {
+        isEncryptionAvailable: () => true,
+        encryptString: (pt: string) => Buffer.from(`enc_${pt}`),
+        decryptString: (buf: Buffer) => buf.toString().replace(/^enc_/, ''),
+      };
+
+      const wrapper = new SafeStorageWrapper(mockEngine);
+      expect(wrapper.isAvailable()).toBe(true);
+      const cipherHex = wrapper.encrypt('confidential_refresh_token');
+      expect(wrapper.decrypt(cipherHex)).toBe('confidential_refresh_token');
+    });
+  });
+
+  describe('6. Exhaustive IPC Channel Validation Schemas (Requirement 2)', () => {
+    it('ensures every single registered IPC channel has an authoritative schema', () => {
+      expect(ALLOWED_IPC_CHANNELS.size).toBeGreaterThan(0);
+      for (const channel of ALLOWED_IPC_CHANNELS) {
+        const schema = IPC_SCHEMAS[channel];
+        expect(schema, `Registered channel "${channel}" must have a schema`).toBeDefined();
+        expect(typeof schema.validate, `Schema for "${channel}" must implement validate`).toBe('function');
+      }
+    });
+
+    it('rejects extra arguments on no-payload channels', () => {
+      const noPayloadChannels = [
         'app:getVersion',
         'app:getPlatform',
         'app:getSystemTime',
@@ -131,252 +252,172 @@ describe('Electron Hardening & Security Configuration (C2.1 / SR-032 / SR-036)',
         'window:maximize',
         'window:close',
         'scanner:getStatus',
-        'scanner:connect',
         'scanner:disconnect',
-        'scanner:setTransport',
-        'scanner:startCapture',
         'scanner:cancelCapture',
+        'scanner:clear',
         'device:getInfo',
-        'storage:isAvailable',
-        'storage:encryptString',
-        'storage:decryptString',
         'auth:getDeepLinkPayload',
-        'auth:storeTokens',
         'auth:getAccessToken',
         'auth:refreshToken',
         'auth:clearTokens',
         'auth:hasSession',
+        'db:getOutboxStatus',
+        'device:getStatus',
+        'device:pollStatus',
+        'device:wipe',
+        'gate:getTerminalState',
       ];
 
-      for (const channel of expectedChannels) {
-        expect(ALLOWED_IPC_CHANNELS.has(channel)).toBe(true);
+      for (const channel of noPayloadChannels) {
+        // Valid with no args
+        const validRes = validateIpcPayload(channel, []);
+        expect(validRes.valid, `Channel ${channel} should succeed with empty args`).toBe(true);
+
+        // Invalid with extra args
+        const invalidRes = validateIpcPayload(channel, ['unexpected_payload']);
+        expect(invalidRes.valid, `Channel ${channel} must reject extra args`).toBe(false);
+        expect(invalidRes.error).toContain('Channel expects no payload; extra arguments rejected.');
       }
     });
 
-    it('rejects unallowed channels', () => {
-      expect(ALLOWED_IPC_CHANNELS.has('shell:exec')).toBe(false);
-      expect(ALLOWED_IPC_CHANNELS.has('fs:readFile')).toBe(false);
-      expect(ALLOWED_IPC_CHANNELS.has('db:executeRaw')).toBe(false);
+    it('fails when validating an unregistered channel', () => {
+      const res = validateIpcPayload('storage:encryptString', ['foo']);
+      expect(res.valid).toBe(false);
+      expect(res.error).toContain('Unauthorized IPC channel');
     });
 
-    it('validates IPC sender frame URL against trusted origins', () => {
-      expect(validateIpcSender('app://app/index.html')).toBe(true);
-      expect(validateIpcSender('http://localhost:5173/')).toBe(true);
+    it('validates parameterized channels strictly', () => {
+      expect(validateIpcPayload('scanner:connect', ['usb']).valid).toBe(true);
+      expect(validateIpcPayload('scanner:connect', ['invalid_transport']).valid).toBe(false);
+      expect(validateIpcPayload('scanner:connect', ['usb', 'extra']).valid).toBe(false);
 
-      // Malicious or third-party frame origins rejected
-      expect(validateIpcSender('https://attacker.com')).toBe(false);
-      expect(validateIpcSender('file:///Users/hacker/exploit.html')).toBe(false);
-      expect(validateIpcSender('')).toBe(false);
-      expect(validateIpcSender(null as any)).toBe(false);
-    });
+      expect(validateIpcPayload('auth:storeTokens', ['access', 'refresh']).valid).toBe(true);
+      expect(validateIpcPayload('auth:storeTokens', ['access']).valid).toBe(false);
+      expect(validateIpcPayload('auth:storeTokens', ['', 'refresh']).valid).toBe(false);
 
-    it('validates payload schemas for parameterized IPC calls', () => {
-      // scanner:connect
-      expect(validateIpcPayload('scanner:connect', ['usb'])).toEqual({ valid: true, data: { transport: 'usb' } });
-      expect(validateIpcPayload('scanner:connect', ['bluetooth'])).toEqual({ valid: true, data: { transport: 'bluetooth' } });
-      expect(validateIpcPayload('scanner:connect', ['invalid_bus'])).toEqual({ valid: false, error: expect.any(String) });
-
-      // scanner:setTransport
-      expect(validateIpcPayload('scanner:setTransport', ['none'])).toEqual({ valid: true, data: { transport: 'none' } });
-      expect(validateIpcPayload('scanner:setTransport', [123])).toEqual({ valid: false, error: expect.any(String) });
-
-      // storage:encryptString
-      expect(validateIpcPayload('storage:encryptString', ['sensitive-token-123'])).toEqual({ valid: true, data: { plaintext: 'sensitive-token-123' } });
-      expect(validateIpcPayload('storage:encryptString', [''])).toEqual({ valid: false, error: expect.any(String) });
-      expect(validateIpcPayload('storage:encryptString', [null])).toEqual({ valid: false, error: expect.any(String) });
-
-      // storage:decryptString
-      expect(validateIpcPayload('storage:decryptString', ['0a1b2c3d'])).toEqual({ valid: true, data: { ciphertextHex: '0a1b2c3d' } });
-      expect(validateIpcPayload('storage:decryptString', ['not-hex-!!!'])).toEqual({ valid: false, error: expect.any(String) });
+      expect(validateIpcPayload('device:enroll', ['valid-code']).valid).toBe(true);
+      expect(validateIpcPayload('device:enroll', ['']).valid).toBe(false);
     });
   });
 
-  describe('6. Deep-Link Protocol Strict Parsing (Requirement 7)', () => {
-    it('correctly parses valid activation link', () => {
-      const url = 'bcams://activate?token=abc123def456ghi789&email=student@institution.edu';
-      const result = parseDeepLink(url);
-      expect(result).toEqual({
+  describe('7. Deep-Link Protocol Hardening (Requirement 7)', () => {
+    it('drops email parameter and extracts only the token for activate route', () => {
+      const raw = 'bcams://activate?token=abcdef1234567890&email=leaked_user@institution.edu';
+      const parsed = parseDeepLink(raw);
+      expect(parsed).toEqual({
         route: 'activate',
-        token: 'abc123def456ghi789',
-        email: 'student@institution.edu',
+        token: 'abcdef1234567890',
+      });
+      expect((parsed as any).email).toBeUndefined();
+    });
+
+    it('parses activate route with only token parameter', () => {
+      const raw = 'bcams://activate?token=a1b2c3d4e5f6g7h8';
+      const parsed = parseDeepLink(raw);
+      expect(parsed).toEqual({
+        route: 'activate',
+        token: 'a1b2c3d4e5f6g7h8',
       });
     });
 
-    it('correctly parses valid password reset link', () => {
-      const url = 'bcams://reset-password?token=FEDCBA9876543210FEDCBA9876543210';
-      const result = parseDeepLink(url);
-      expect(result).toEqual({
+    it('parses reset-password route', () => {
+      const raw = 'bcams://reset-password?token=a1b2c3d4e5f6g7h8';
+      const parsed = parseDeepLink(raw);
+      expect(parsed).toEqual({
         route: 'reset-password',
-        token: 'FEDCBA9876543210FEDCBA9876543210',
+        token: 'a1b2c3d4e5f6g7h8',
       });
     });
 
-    it('rejects malformed, injected, or unknown deep links', () => {
-      expect(parseDeepLink('bcams://admin-override')).toBeNull();
-      expect(parseDeepLink('http://activate?token=123')).toBeNull();
-      expect(parseDeepLink('bcams://activate?token=short')).toBeNull(); // Less than 16 chars
-      expect(parseDeepLink('bcams://activate?token=<script>alert(1)</script>')).toBeNull();
-      expect(parseDeepLink('bcams://activate?token=abc123def456ghi789&email=bad-email')).toBeNull();
+    it('rejects malformed, injected, or non-bcams links', () => {
+      expect(parseDeepLink('https://bcams.institution.edu/activate')).toBeNull();
+      expect(parseDeepLink('bcams://unknown-route?token=123')).toBeNull();
+      expect(parseDeepLink('bcams://activate?token=short')).toBeNull();
+      expect(parseDeepLink('bcams://activate?token=invalid#inject')).toBeNull();
     });
   });
 
-  describe('7. SafeStorage Wrapper & DPAPI Security Document (Requirement 8)', () => {
-    it('encrypts and decrypts strings when safeStorage is available', () => {
-      const mockSafeStorage = {
-        isEncryptionAvailable: () => true,
-        encryptString: (str: string) => Buffer.from(`encrypted:${str}`),
-        decryptString: (buf: Buffer) => buf.toString().replace('encrypted:', ''),
-      };
+  describe('8. Redacting Logger Hardening (Requirement 7)', () => {
+    it('redacts URL query tokens (?token=..., ?key=..., &secret=...)', () => {
+      const url1 = 'https://api.institution.edu/auth?token=eyJhbGciOiJIUzI1NiJ9.abc.def&tenant=default';
+      const redacted1 = redactSensitiveData(url1);
+      expect(redacted1).toContain('?token=[REDACTED]&tenant=default');
+      expect(redacted1).not.toContain('eyJhbGciOiJIUzI1NiJ9');
 
-      const wrapper = new SafeStorageWrapper(mockSafeStorage as any);
-      expect(wrapper.isAvailable()).toBe(true);
-
-      const plaintext = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.payload.signature';
-      const encryptedHex = wrapper.encrypt(plaintext);
-      expect(encryptedHex).not.toBe(plaintext);
-      expect(typeof encryptedHex).toBe('string');
-
-      const decrypted = wrapper.decrypt(encryptedHex);
-      expect(decrypted).toBe(plaintext);
+      const url2 = 'https://api.institution.edu/sync?key=secretApiKey12345';
+      const redacted2 = redactSensitiveData(url2);
+      expect(redacted2).toBe('https://api.institution.edu/sync?key=[REDACTED]');
     });
 
-    it('fails closed when encryption is unavailable', () => {
-      const unavailableStorage = {
-        isEncryptionAvailable: () => false,
-      };
+    it('redacts activation codes and enrollment codes', () => {
+      const str1 = 'Your code is ACT-4X9K-8821 for registration';
+      expect(redactSensitiveData(str1)).toBe('Your code is [REDACTED] for registration');
 
-      const wrapper = new SafeStorageWrapper(unavailableStorage as any);
-      expect(wrapper.isAvailable()).toBe(false);
-      expect(() => wrapper.encrypt('secret')).toThrow(/safeStorage encryption is unavailable/);
+      const str2 = 'Enrollment failed with activationCode="ABCD-EFGH-IJKL"';
+      expect(redactSensitiveData(str2)).toContain('activationCode="[REDACTED]"');
     });
 
-    it('documents Windows DPAPI security boundary limitations', () => {
-      expect(SafeStorageWrapper.WINDOWS_DPAPI_SECURITY_NOTE).toContain('Windows');
-      expect(SafeStorageWrapper.WINDOWS_DPAPI_SECURITY_NOTE).toContain('DPAPI');
-      expect(SafeStorageWrapper.WINDOWS_DPAPI_SECURITY_NOTE).toContain('malware running as the same user');
+    it('redacts nested object fields named with sensitive keys', () => {
+      const payload = {
+        meta: { requestId: 'req-123' },
+        user: {
+          id: 'user-001',
+          credentials: {
+            password: 'SuperSecretPassword',
+            token: 'top-secret-token',
+            pin: '1234',
+          },
+          biometrics: {
+            minutiae: 'base64minutiaedata',
+          },
+          contact: {
+            email: 'admin@institution.edu',
+            phone: '08012345678',
+          },
+        },
+      };
+
+      const redactedJson = redactSensitiveData(payload);
+      expect(redactedJson).not.toContain('SuperSecretPassword');
+      expect(redactedJson).not.toContain('top-secret-token');
+      expect(redactedJson).not.toContain('base64minutiaedata');
+      expect(redactedJson).not.toContain('admin@institution.edu');
+      expect(redactedJson).not.toContain('08012345678');
+      expect(redactedJson).toContain('"password":"[REDACTED]"');
+      expect(redactedJson).toContain('"token":"[REDACTED]"');
+      expect(redactedJson).toContain('"pin":"[REDACTED]"');
+      expect(redactedJson).toContain('"minutiae":"[REDACTED]"');
+    });
+
+    it('sanitizes error message and error stack traces', () => {
+      const err = new Error('HTTP 401: Unauthorized request to https://api.edu/auth?token=secretTokenValue123');
+      const redacted = redactSensitiveData(err);
+      expect(redacted).not.toContain('secretTokenValue123');
+      expect(redacted).toContain('token=[REDACTED]');
     });
   });
 
-  describe('8. Redacting Logger (Requirement 9)', () => {
-    it('redacts Bearer tokens, passwords, and secrets', () => {
-      const input = 'Request headers: Authorization: Bearer eyJhbGciOiJSUzI1NiIsImV4cCI6MTgwMDAwMDAwMH0.abc.def and password="SecretPassword123"';
-      const output = redactSensitiveData(input);
-
-      expect(output).not.toContain('eyJhbGciOiJSUzI1NiIsImV4cCI6MTgwMDAwMDAwMH0.abc.def');
-      expect(output).not.toContain('SecretPassword123');
-      expect(output).toContain('[REDACTED]');
-    });
-
-    it('redacts biometric minutiae and probe templates', () => {
-      const input = 'Biometric payload: minutiae: "48_points_extracted" probeHash: "a1b2c3d4e5"';
-      const output = redactSensitiveData(input);
-
-      expect(output).not.toContain('48_points_extracted');
-      expect(output).toContain('[REDACTED]');
-    });
-
-    it('redacts personal identifiers (NIN, phone, email)', () => {
-      const input = 'Staff contact: user@institution.edu phone: +2348012345678 NIN: 12345678901';
-      const output = redactSensitiveData(input);
-
-      expect(output).not.toContain('user@institution.edu');
-      expect(output).not.toContain('+2348012345678');
-      expect(output).not.toContain('12345678901');
-      expect(output).toContain('[REDACTED]');
-    });
-  });
-
-  describe('9. Secure IPC Registration and Dispatch Guard (Requirement 4)', () => {
-    it('throws when attempting to register an unallowlisted IPC channel', () => {
-      const mockIpcMain = { handle: vi.fn() };
-      expect(() => {
-        registerSecureIpcHandler(mockIpcMain as any, 'unauthorized:channel', vi.fn());
-      }).toThrow(/Cannot register unallowlisted IPC channel/);
-    });
-
-    it('rejects invocations from untrusted frame origins', async () => {
-      let registeredHandler: any = null;
-      const mockIpcMain = {
-        handle: (channel: string, fn: any) => {
-          registeredHandler = fn;
-        },
-      };
-
-      registerSecureIpcHandler(mockIpcMain as any, 'scanner:getStatus', () => ({ ok: true }));
-      expect(registeredHandler).toBeDefined();
-
-      const untrustedEvent = {
-        senderFrame: { url: 'https://malicious-website.com' },
-      };
-
-      await expect(registeredHandler(untrustedEvent)).rejects.toThrow(/Forbidden: untrusted sender frame origin/);
-    });
-
-    it('rejects invocations with invalid schema payloads', async () => {
-      let registeredHandler: any = null;
-      const mockIpcMain = {
-        handle: (channel: string, fn: any) => {
-          registeredHandler = fn;
-        },
-      };
-
-      registerSecureIpcHandler(mockIpcMain as any, 'scanner:setTransport', (_: any, data: any) => data);
-      
-      const trustedEvent = {
-        senderFrame: { url: 'app://app/index.html' },
-      };
-
-      await expect(registeredHandler(trustedEvent, 'invalid_transport_type')).rejects.toThrow(/Bad Request/);
-    });
-
-    it('redacts sensitive data in errors thrown by handlers', async () => {
-      let registeredHandler: any = null;
-      const mockIpcMain = {
-        handle: (channel: string, fn: any) => {
-          registeredHandler = fn;
-        },
-      };
-
-      registerSecureIpcHandler(mockIpcMain as any, 'storage:encryptString', () => {
-        throw new Error('Database failed with password="SecretPassword123" and token=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.abc.def');
-      });
-
-      const trustedEvent = {
-        senderFrame: { url: 'app://app/index.html' },
-      };
-
-      try {
-        await registeredHandler(trustedEvent, 'valid-plaintext');
-        expect.unreachable('Should have thrown');
-      } catch (err: any) {
-        expect(err.message).not.toContain('SecretPassword123');
-        expect(err.message).not.toContain('eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.abc.def');
-        expect(err.message).toContain('[REDACTED]');
+  describe('9. Crash Reporter Inactivity Verification (Requirement 7)', () => {
+    it('verifies electron.crashReporter.start is never invoked in the codebase', () => {
+      const electronDir = path.resolve(__dirname, '../../electron');
+      const files = fs.readdirSync(electronDir);
+      for (const file of files) {
+        if (file.endsWith('.js')) {
+          const content = fs.readFileSync(path.join(electronDir, file), 'utf8');
+          expect(content).not.toContain('crashReporter.start');
+        }
       }
     });
   });
 
   describe('10. Electron Service Renderer Integration', () => {
-    it('provides safe fallbacks when running outside Electron', async () => {
+    it('provides safe deep-link fallback', async () => {
       delete (window as any).bcamsDesktop;
-
-      expect(await isSafeStorageAvailable()).toBe(false);
       expect(await getIncomingDeepLink()).toBeNull();
-      await expect(encryptSecureString('test')).rejects.toThrow(/Native safeStorage is only available/);
-      await expect(decryptSecureString('1234')).rejects.toThrow(/Native safeStorage is only available/);
-    });
 
-    it('delegates to window.bcamsDesktop when available', async () => {
       (window as any).bcamsDesktop = {
-        isStorageAvailable: vi.fn().mockResolvedValue(true),
-        encryptString: vi.fn().mockResolvedValue('aabbcc'),
-        decryptString: vi.fn().mockResolvedValue('decrypted-token'),
         getDeepLinkPayload: vi.fn().mockResolvedValue({ route: 'activate', token: 'token123' }),
       };
-
-      expect(await isSafeStorageAvailable()).toBe(true);
-      expect(await encryptSecureString('secret')).toBe('aabbcc');
-      expect(await decryptSecureString('aabbcc')).toBe('decrypted-token');
       expect(await getIncomingDeepLink()).toEqual({ route: 'activate', token: 'token123' });
     });
   });

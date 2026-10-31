@@ -79,9 +79,9 @@ class ZkAdapter {
 
     this.worker = new Worker(this.workerPath);
     this.worker.on('message', (message) => {
-      const { id, type, success, errorCode, errorMessage, ...rest } = message;
+      const { id, success, errorCode, errorMessage, ...rest } = message;
       if (id && this.pendingRequests.has(id)) {
-        const { resolve, reject } = this.pendingRequests.get(id);
+        const { resolve } = this.pendingRequests.get(id);
         this.pendingRequests.delete(id);
         if (success) {
           resolve(rest);

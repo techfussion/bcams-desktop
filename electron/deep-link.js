@@ -3,20 +3,24 @@
  * 
  * Strict parsing and origin validation for bcams:// deep links.
  * Used for account activation and password resets (C2.4).
+ * 
+ * SECURITY NOTICE:
+ * The email parameter is strictly dropped from activation deep links to prevent
+ * PII exposure in browser histories, logs, and query strings. Backend activation
+ * only requires the cryptographically secure invitation token.
  */
 
 const TOKEN_REGEX = /^[a-zA-Z0-9_-]{16,128}$/;
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 /**
  * Strictly parses a bcams:// deep-link URL.
  * 
  * Supported patterns:
- * - bcams://activate?token=<token>&email=<email>
+ * - bcams://activate?token=<token>
  * - bcams://reset-password?token=<token>
  * 
  * @param {string} rawUrl - Incoming deep-link URL
- * @returns {{ route: string, token: string, email?: string } | null} Parsed payload or null if invalid
+ * @returns {{ route: string, token: string } | null} Parsed payload or null if invalid
  */
 function parseDeepLink(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -31,15 +35,12 @@ function parseDeepLink(rawUrl) {
 
     if (route === 'activate') {
       const token = searchParams.get('token');
-      const email = searchParams.get('email');
 
       if (!token || !TOKEN_REGEX.test(token)) return null;
-      if (!email || !EMAIL_REGEX.test(email)) return null;
 
       return {
         route: 'activate',
         token,
-        email,
       };
     }
 
@@ -63,4 +64,3 @@ function parseDeepLink(rawUrl) {
 module.exports = {
   parseDeepLink,
 };
-

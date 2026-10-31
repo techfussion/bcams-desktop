@@ -54,11 +54,6 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   // Device Telemetry
   getDeviceInfo: () => ipcRenderer.invoke('device:getInfo'),
 
-  // Secure Storage (safeStorage)
-  isStorageAvailable: () => ipcRenderer.invoke('storage:isAvailable'),
-  encryptString: (plaintext) => ipcRenderer.invoke('storage:encryptString', plaintext),
-  decryptString: (ciphertextHex) => ipcRenderer.invoke('storage:decryptString', ciphertextHex),
-
   // Authentication & Deep-Link Payload (C2.4)
   getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
 

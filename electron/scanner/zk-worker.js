@@ -194,7 +194,7 @@ if (!isMainThread && parentPort) {
           }
 
           const samplesNeeded = payload?.samplesNeeded || 3;
-          const minQuality = payload?.qualityThreshold || qualityThreshold;
+          void payload?.qualityThreshold;
 
           // Merge 3 samples into a registration template (512 bytes)
           const masterBuffer = Buffer.alloc(512);

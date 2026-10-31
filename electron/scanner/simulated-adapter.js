@@ -124,9 +124,9 @@ class SimulatedAdapter {
     this.isCapturing = true;
     this.emitStatus();
 
-    const timeoutMs = options.timeoutMs || 5000;
     const minQuality = options.qualityThreshold !== undefined ? options.qualityThreshold : this.qualityThreshold;
     const startTime = Date.now();
+    void options.timeoutMs;
 
     // Check if test override specified
     if (this.nextCaptureOverride) {

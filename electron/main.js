@@ -16,14 +16,16 @@
 const { app, BrowserWindow, protocol, net, ipcMain, shell, session } = require('electron');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const {
   APP_CUSTOM_SCHEME,
-  WEB_PREFERENCES,
-  CSP_POLICY,
+  getWebPreferences,
+  getCspPolicy,
   isNavigationAllowed,
   shouldAllowWindowOpen,
+  resolveAppAssetPath,
 } = require('./security-config');
 const { registerSecureIpcHandler, setDeviceManager } = require('./ipc-allowlist');
 const { SafeStorageWrapper } = require('./safe-storage');
@@ -57,12 +59,12 @@ const logger = createRedactingLogger(console);
 const safeStorageWrapper = new SafeStorageWrapper();
 
 let encDb = null;
-let storageAdapter = null;
 let tokenManager = null;
 let deviceKeyManager = null;
 let deviceManager = null;
 let heartbeatInterval = null;
 let scannerPort = null;
+let scannerState = { connected: false, transport: 'none', model: 'Unknown', serialNumber: undefined };
 let templateCacheManager = null;
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -75,7 +77,12 @@ function initScannerSubsystem() {
     scannerPort = new ZkAdapter({ logger });
   }
 
+  if (typeof scannerPort.getStatus === 'function') {
+    scannerState = scannerPort.getStatus();
+  }
+
   scannerPort.onStatusChange((status) => {
+    scannerState = status;
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('scanner:statusChanged', status);
     }
@@ -115,7 +122,7 @@ function initEncryptedDatabase() {
     const dbKeyManager = new DbKeyManager(keyPath, safeStorageWrapper);
     encDb = new EncryptedDatabase(dbPath, dbKeyManager);
     encDb.open();
-    storageAdapter = new SqliteStorageAdapter(encDb);
+    new SqliteStorageAdapter(encDb);
 
     tokenManager = new TokenManager(tokenPath, safeStorageWrapper, {
       getMainWindow: () => mainWindow,
@@ -243,7 +250,7 @@ function createWindow() {
     minHeight: 700,
     title: 'BCAMS Desktop',
     icon: path.join(__dirname, '../public/icon.png'),
-    webPreferences: WEB_PREFERENCES,
+    webPreferences: getWebPreferences({ isPackaged: app.isPackaged }),
     show: false,
     titleBarStyle: 'default',
     backgroundColor: '#FFFFFF',
@@ -281,10 +288,17 @@ function createWindow() {
     });
   }
 
-  // Navigation Guard: block unexpected navigation
+  // Navigation Guard: block unexpected navigation and redirects
   mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
     if (!isNavigationAllowed(navigationUrl)) {
       logger.warn(`Navigation blocked to unallowlisted URL: ${navigationUrl}`);
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.on('will-redirect', (event, redirectUrl) => {
+    if (!isNavigationAllowed(redirectUrl)) {
+      logger.warn(`Redirect blocked to unallowlisted URL: ${redirectUrl}`);
       event.preventDefault();
     }
   });
@@ -412,18 +426,6 @@ registerSecureIpcHandler(ipcMain, 'device:getInfo', () => ({
   osRelease: os.release(),
   uptimeSeconds: Math.floor(os.uptime()),
 }), logger);
-
-registerSecureIpcHandler(ipcMain, 'storage:isAvailable', () => {
-  return safeStorageWrapper.isAvailable();
-}, logger);
-
-registerSecureIpcHandler(ipcMain, 'storage:encryptString', (_, data) => {
-  return safeStorageWrapper.encrypt(data.plaintext);
-}, logger);
-
-registerSecureIpcHandler(ipcMain, 'storage:decryptString', (_, data) => {
-  return safeStorageWrapper.decrypt(data.ciphertextHex);
-}, logger);
 
 registerSecureIpcHandler(ipcMain, 'auth:getDeepLinkPayload', () => {
   const payload = pendingDeepLinkPayload;
@@ -583,17 +585,11 @@ app.whenReady().then(() => {
   // Protocol handler for app:// scheme (serving renderer assets securely)
   protocol.handle(APP_CUSTOM_SCHEME, (request) => {
     try {
-      const url = new URL(request.url);
-      let decodedPath = decodeURIComponent(url.pathname);
-      if (decodedPath === '/' || !decodedPath) {
-        decodedPath = '/index.html';
-      }
       const distDir = path.resolve(__dirname, '../dist');
-      const safePath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
-      const filePath = path.join(distDir, safePath);
+      const filePath = resolveAppAssetPath(request.url, distDir);
 
-      if (!filePath.startsWith(distDir)) {
-        logger.warn(`Path traversal attempt blocked in app protocol: ${decodedPath}`);
+      if (!filePath) {
+        logger.warn(`Forbidden asset path blocked in app protocol: ${request.url}`);
         return new Response('Forbidden', { status: 403 });
       }
 
@@ -604,12 +600,16 @@ app.whenReady().then(() => {
     }
   });
 
-  // Strict CSP & HTTP Security Headers for all renderer sessions
+  // Strict Dynamic CSP & HTTP Security Headers for all renderer sessions
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const dynamicCsp = getCspPolicy({
+      isPackaged: app.isPackaged,
+      apiUrl: process.env.BCAMS_API_URL || process.env.VITE_API_URL,
+    });
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [CSP_POLICY],
+        'Content-Security-Policy': [dynamicCsp],
         'X-Content-Type-Options': ['nosniff'],
         'X-Frame-Options': ['DENY'],
       },

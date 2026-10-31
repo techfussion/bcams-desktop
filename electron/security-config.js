@@ -2,7 +2,7 @@
  * BCAMS Desktop — Security Configuration & Policies
  * 
  * Centralized security constants, webPreferences, CSP policies, Electron fuses,
- * IPC validation schemas, and navigation guards.
+ * IPC validation schemas, asset path resolution, and navigation guards.
  * 
  * Satisfies: SR-031, SR-032, SR-036, Locked Decision L7.
  */
@@ -31,27 +31,81 @@ const WEB_PREFERENCES = {
   allowRunningInsecureContent: false,
 };
 
-const CSP_POLICY = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self' http://localhost:8000 https://api.bcams.institution.edu",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ') + ';';
+function getWebPreferences({ isPackaged = true } = {}) {
+  return {
+    ...WEB_PREFERENCES,
+    devTools: !isPackaged,
+  };
+}
 
-const ELECTRON_FUSES_CONFIG = {
+/**
+ * Builds dynamic Content Security Policy string.
+ * Connect-src derives from configuration (BCAMS_API_URL / VITE_API_URL).
+ * Dev origins (localhost:8000, localhost:5173, ws://) are permitted ONLY when !isPackaged.
+ * Hardcoded localhost:8000 and placeholder hosts are strictly excluded from production.
+ * 
+ * @param {object} options
+ * @param {boolean} [options.isPackaged=true]
+ * @param {string} [options.apiUrl='']
+ * @returns {string} CSP policy directive string
+ */
+function getCspPolicy({ isPackaged = true, apiUrl = '' } = {}) {
+  const connectOrigins = ["'self'"];
+
+  if (!isPackaged) {
+    connectOrigins.push('http://localhost:8000', 'ws://localhost:8000', 'http://localhost:5173', 'ws://localhost:5173');
+  }
+
+  const effectiveApiUrl = apiUrl || (isPackaged ? process.env.BCAMS_API_URL : (process.env.BCAMS_API_URL || process.env.VITE_API_URL));
+  if (effectiveApiUrl && typeof effectiveApiUrl === 'string') {
+    try {
+      const parsed = new URL(effectiveApiUrl);
+      if (parsed.protocol === 'https:' || (!isPackaged && parsed.protocol === 'http:')) {
+        const origin = `${parsed.protocol}//${parsed.host}`;
+        if (!connectOrigins.includes(origin)) {
+          connectOrigins.push(origin);
+        }
+      }
+    } catch {}
+  }
+
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    `connect-src ${connectOrigins.join(' ')}`,
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ') + ';';
+}
+
+// Authoritative default CSP policy export
+const CSP_POLICY = getCspPolicy({ isPackaged: false, apiUrl: 'http://localhost:8000' });
+
+/**
+ * Authoritative Electron Production Fuses definition.
+ * Consumed by both tests and scripts/set-fuses.js (afterPack hook).
+ */
+const AUTHORITATIVE_FUSES = {
   runAsNode: false,
+  enableCookieEncryption: true,
   enableNodeOptionsEnvironmentVariable: false,
   enableNodeCliInspectArguments: false,
   enableEmbeddedAsarIntegrityValidation: true,
   onlyLoadAppFromAsar: true,
-  enableCookieEncryption: true,
+  grantFileProtocolExtraPrivileges: false,
 };
 
+const ELECTRON_FUSES_CONFIG = AUTHORITATIVE_FUSES;
+
+/**
+ * Authoritative IPC Allowlist.
+ * Notice: storage:isAvailable, storage:encryptString, and storage:decryptString
+ * are strictly REMOVED. SafeStorageWrapper is main-process-only.
+ */
 const ALLOWED_IPC_CHANNELS = new Set([
   'app:getVersion',
   'app:getPlatform',
@@ -71,9 +125,6 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'scanner:clear',
   'scanner:configure',
   'device:getInfo',
-  'storage:isAvailable',
-  'storage:encryptString',
-  'storage:decryptString',
   'auth:getDeepLinkPayload',
   'auth:storeTokens',
   'auth:getAccessToken',
@@ -97,12 +148,46 @@ const ALLOWED_IPC_CHANNELS = new Set([
 
 const VALID_TRANSPORTS = new Set(['usb', 'bluetooth', 'none']);
 
+/**
+ * No-payload schema that strictly rejects extra arguments.
+ */
+const NO_PAYLOAD_SCHEMA = {
+  validate: (args) => {
+    if (args && args.length > 0 && args.some((arg) => arg !== undefined)) {
+      return {
+        valid: false,
+        error: 'Channel expects no payload; extra arguments rejected.',
+      };
+    }
+    return { valid: true, data: {} };
+  },
+};
+
 const IPC_SCHEMAS = {
+  // App & System (no payload)
+  'app:getVersion': NO_PAYLOAD_SCHEMA,
+  'app:getPlatform': NO_PAYLOAD_SCHEMA,
+  'app:getSystemTime': NO_PAYLOAD_SCHEMA,
+
+  // Window Controls (no payload)
+  'window:minimize': NO_PAYLOAD_SCHEMA,
+  'window:maximize': NO_PAYLOAD_SCHEMA,
+  'window:close': NO_PAYLOAD_SCHEMA,
+
+  // Scanner Hardware
+  'scanner:getStatus': NO_PAYLOAD_SCHEMA,
+  'scanner:disconnect': NO_PAYLOAD_SCHEMA,
+  'scanner:cancelCapture': NO_PAYLOAD_SCHEMA,
+  'scanner:clear': NO_PAYLOAD_SCHEMA,
+
   'scanner:connect': {
     validate: (args) => {
       const transport = args && args[0] !== undefined ? args[0] : 'usb';
       if (typeof transport !== 'string' || !VALID_TRANSPORTS.has(transport)) {
         return { valid: false, error: 'Invalid transport for scanner:connect. Must be usb, bluetooth, or none.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:connect.' };
       }
       return { valid: true, data: { transport } };
     },
@@ -113,14 +198,20 @@ const IPC_SCHEMAS = {
       if (typeof transport !== 'string' || !VALID_TRANSPORTS.has(transport)) {
         return { valid: false, error: 'Invalid transport for scanner:setTransport. Must be usb, bluetooth, or none.' };
       }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:setTransport.' };
+      }
       return { valid: true, data: { transport } };
     },
   },
   'scanner:startCapture': {
     validate: (args) => {
       const opts = args && args[0] ? args[0] : {};
-      if (typeof opts !== 'object') {
+      if (typeof opts !== 'object' || opts === null || Array.isArray(opts)) {
         return { valid: false, error: 'Invalid options for scanner:startCapture' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:startCapture.' };
       }
       return { valid: true, data: opts };
     },
@@ -128,8 +219,11 @@ const IPC_SCHEMAS = {
   'scanner:enroll': {
     validate: (args) => {
       const opts = args && args[0] ? args[0] : {};
-      if (typeof opts !== 'object') {
+      if (typeof opts !== 'object' || opts === null || Array.isArray(opts)) {
         return { valid: false, error: 'Invalid options for scanner:enroll' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:enroll.' };
       }
       return { valid: true, data: opts };
     },
@@ -137,8 +231,11 @@ const IPC_SCHEMAS = {
   'scanner:loadTemplates': {
     validate: (args) => {
       const payload = args && args[0] ? args[0] : {};
-      if (typeof payload !== 'object') {
+      if (typeof payload !== 'object' || payload === null) {
         return { valid: false, error: 'Invalid payload for scanner:loadTemplates: must be object or array' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:loadTemplates.' };
       }
       return { valid: true, data: payload };
     },
@@ -160,36 +257,29 @@ const IPC_SCHEMAS = {
       return { valid: true, data: { probeMinutiae, threshold } };
     },
   },
-  'scanner:clear': {
-    validate: () => ({ valid: true, data: {} }),
-  },
   'scanner:configure': {
     validate: (args) => {
       const config = args && args[0] ? args[0] : {};
-      if (typeof config !== 'object') {
+      if (typeof config !== 'object' || config === null || Array.isArray(config)) {
         return { valid: false, error: 'Invalid config for scanner:configure: must be object' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for scanner:configure.' };
       }
       return { valid: true, data: config };
     },
   },
-  'storage:encryptString': {
-    validate: (args) => {
-      const plaintext = args && args[0];
-      if (typeof plaintext !== 'string' || plaintext.length === 0) {
-        return { valid: false, error: 'Invalid plaintext: must be non-empty string.' };
-      }
-      return { valid: true, data: { plaintext } };
-    },
-  },
-  'storage:decryptString': {
-    validate: (args) => {
-      const ciphertextHex = args && args[0];
-      if (typeof ciphertextHex !== 'string' || ciphertextHex.length === 0 || !/^[0-9a-fA-F]+$/.test(ciphertextHex) || ciphertextHex.length % 2 !== 0) {
-        return { valid: false, error: 'Invalid ciphertextHex: must be non-empty even-length hexadecimal string.' };
-      }
-      return { valid: true, data: { ciphertextHex } };
-    },
-  },
+
+  // Device Telemetry (no payload)
+  'device:getInfo': NO_PAYLOAD_SCHEMA,
+
+  // Authentication & Session Management
+  'auth:getDeepLinkPayload': NO_PAYLOAD_SCHEMA,
+  'auth:getAccessToken': NO_PAYLOAD_SCHEMA,
+  'auth:refreshToken': NO_PAYLOAD_SCHEMA,
+  'auth:clearTokens': NO_PAYLOAD_SCHEMA,
+  'auth:hasSession': NO_PAYLOAD_SCHEMA,
+
   'auth:storeTokens': {
     validate: (args) => {
       const accessToken = args && args[0];
@@ -200,9 +290,16 @@ const IPC_SCHEMAS = {
       if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
         return { valid: false, error: 'Invalid refreshToken: must be non-empty string.' };
       }
+      if (args && args.length > 2) {
+        return { valid: false, error: 'Unexpected extra arguments for auth:storeTokens.' };
+      }
       return { valid: true, data: { accessToken, refreshToken } };
     },
   },
+
+  // Encrypted Database Repositories
+  'db:getOutboxStatus': NO_PAYLOAD_SCHEMA,
+
   'db:getReferenceData': {
     validate: (args) => {
       const collection = args && args[0];
@@ -210,6 +307,9 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid collection: must be non-empty string under 50 chars.' };
       }
       const itemId = args[1] !== undefined ? String(args[1]) : undefined;
+      if (args && args.length > 2) {
+        return { valid: false, error: 'Unexpected extra arguments for db:getReferenceData.' };
+      }
       return { valid: true, data: { collection, itemId } };
     },
   },
@@ -223,6 +323,9 @@ const IPC_SCHEMAS = {
       if (typeof password !== 'string' || password.length === 0 || password.length > 256) {
         return { valid: false, error: 'Invalid password: must be 1-256 characters.' };
       }
+      if (args && args.length > 2) {
+        return { valid: false, error: 'Unexpected extra arguments for db:verifyOfflineCredentials.' };
+      }
       return { valid: true, data: { username, password } };
     },
   },
@@ -231,6 +334,9 @@ const IPC_SCHEMAS = {
       const limit = args && args[0] !== undefined ? Number(args[0]) : 50;
       if (isNaN(limit) || limit < 1 || limit > 500) {
         return { valid: false, error: 'Invalid limit: must be integer between 1 and 500.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for db:getDiagnostics.' };
       }
       return { valid: true, data: { limit } };
     },
@@ -242,9 +348,18 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid passkey: must be string between 8 and 256 characters.' };
       }
       const exportPath = args && args[1] !== undefined ? String(args[1]) : undefined;
+      if (args && args.length > 2) {
+        return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
+      }
       return { valid: true, data: { passkey, exportPath } };
     },
   },
+
+  // Device Identity & Mode Management
+  'device:getStatus': NO_PAYLOAD_SCHEMA,
+  'device:pollStatus': NO_PAYLOAD_SCHEMA,
+  'device:wipe': NO_PAYLOAD_SCHEMA,
+
   'device:enroll': {
     validate: (args) => {
       const enrollmentCode = args && args[0];
@@ -252,6 +367,9 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid enrollmentCode: must be non-empty string.' };
       }
       const scannerSerial = args[1] !== undefined ? String(args[1]) : undefined;
+      if (args && args.length > 2) {
+        return { valid: false, error: 'Unexpected extra arguments for device:enroll.' };
+      }
       return { valid: true, data: { enrollmentCode, scannerSerial } };
     },
   },
@@ -268,11 +386,16 @@ const IPC_SCHEMAS = {
       return { valid: true, data: { method, path: pathUrl, body, timestamp, nonce } };
     },
   },
+
+  // Kiosk & Gate
   'kiosk:exit': {
     validate: (args) => {
       const adminPin = args && args[0];
       if (typeof adminPin !== 'string' || adminPin.trim().length === 0) {
         return { valid: false, error: 'Invalid adminPin: must be non-empty string.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for kiosk:exit.' };
       }
       return { valid: true, data: { adminPin } };
     },
@@ -280,12 +403,16 @@ const IPC_SCHEMAS = {
   'gate:clock': {
     validate: (args) => {
       const payload = args && args[0];
-      if (!payload || typeof payload !== 'object') {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         return { valid: false, error: 'Invalid payload for gate:clock: must be object.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for gate:clock.' };
       }
       return { valid: true, data: { payload } };
     },
   },
+  'gate:getTerminalState': NO_PAYLOAD_SCHEMA,
 };
 
 function validateIpcSender(senderUrl) {
@@ -305,11 +432,11 @@ function validateIpcPayload(channel, args = []) {
   }
 
   const schema = IPC_SCHEMAS[channel];
-  if (schema) {
-    return schema.validate(args);
+  if (!schema || typeof schema.validate !== 'function') {
+    return { valid: false, error: `Missing validation schema for registered channel: ${channel}` };
   }
 
-  return { valid: true, data: {} };
+  return schema.validate(args);
 }
 
 function isNavigationAllowed(url) {
@@ -335,9 +462,78 @@ function shouldAllowWindowOpen(url) {
     if (parsed.protocol !== 'https:') {
       return false;
     }
+    // Disallow userinfo (e.g. https://attacker.com@legit.com or https://user:pass@bcams.institution.edu)
+    if (parsed.username || parsed.password) {
+      return false;
+    }
     return ALLOWED_EXTERNAL_DOMAINS.has(parsed.hostname);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Resolves an app:// resource URL to a normalized, verified filesystem path
+ * within distDir, preventing directory traversal and non-app host execution.
+ * 
+ * @param {string} requestUrl
+ * @param {string} distDir
+ * @returns {string | null} Safe filesystem path or null if forbidden/invalid
+ */
+function resolveAppAssetPath(requestUrl, distDir) {
+  if (!requestUrl || typeof requestUrl !== 'string') return null;
+  if (!distDir || typeof distDir !== 'string') return null;
+
+  // Immediate raw check for directory traversal tokens in the raw URL
+  if (requestUrl.includes('..') || /%2e/i.test(requestUrl)) {
+    return null;
+  }
+
+  try {
+    const url = new URL(requestUrl);
+    // Protocol and hostname check: must be app://app
+    if (url.protocol !== 'app:' || url.hostname !== 'app') {
+      return null;
+    }
+
+    // Double slash / absolute path attempts
+    if (url.pathname.startsWith('//') || url.pathname.includes('//')) {
+      return null;
+    }
+
+    let decodedPath = url.pathname;
+    // Repeated decoding to eliminate nested/double percent encodings (%252e%252e -> %2e%2e -> ..)
+    let prev = '';
+    let iterations = 0;
+    while (decodedPath !== prev && iterations < 5) {
+      prev = decodedPath;
+      decodedPath = decodeURIComponent(decodedPath);
+      iterations++;
+    }
+
+    // Null byte injection check
+    if (decodedPath.includes('\0')) return null;
+
+    // Reject explicit .. or drive prefixes or colons
+    if (decodedPath.includes('..') || /^\/?[a-zA-Z]:/.test(decodedPath) || decodedPath.includes(':')) {
+      return null;
+    }
+
+    if (decodedPath === '/' || !decodedPath) {
+      decodedPath = '/index.html';
+    }
+
+    const normalized = path.normalize(decodedPath).replace(/^[/\\]+/, '');
+    const absoluteDist = path.resolve(distDir);
+    const targetPath = path.resolve(absoluteDist, normalized);
+
+    if (!targetPath.startsWith(absoluteDist + path.sep) && targetPath !== absoluteDist) {
+      return null;
+    }
+
+    return targetPath;
+  } catch {
+    return null;
   }
 }
 
@@ -346,13 +542,17 @@ module.exports = {
   TRUSTED_APP_ORIGINS,
   ALLOWED_EXTERNAL_DOMAINS,
   WEB_PREFERENCES,
+  getWebPreferences,
   CSP_POLICY,
+  getCspPolicy,
+  AUTHORITATIVE_FUSES,
   ELECTRON_FUSES_CONFIG,
   ALLOWED_IPC_CHANNELS,
   IPC_SCHEMAS,
+  NO_PAYLOAD_SCHEMA,
   validateIpcSender,
   validateIpcPayload,
   isNavigationAllowed,
   shouldAllowWindowOpen,
+  resolveAppAssetPath,
 };
-

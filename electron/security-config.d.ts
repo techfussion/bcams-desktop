@@ -10,17 +10,31 @@ export const WEB_PREFERENCES: {
   allowRunningInsecureContent: boolean;
   [key: string]: any;
 };
+export function getWebPreferences(options?: { isPackaged?: boolean }): {
+  preload: string;
+  contextIsolation: boolean;
+  nodeIntegration: boolean;
+  sandbox: boolean;
+  webSecurity: boolean;
+  allowRunningInsecureContent: boolean;
+  devTools: boolean;
+  [key: string]: any;
+};
 export const CSP_POLICY: string;
-export const ELECTRON_FUSES_CONFIG: {
+export function getCspPolicy(options?: { isPackaged?: boolean; apiUrl?: string }): string;
+export const AUTHORITATIVE_FUSES: {
   runAsNode: boolean;
+  enableCookieEncryption: boolean;
   enableNodeOptionsEnvironmentVariable: boolean;
   enableNodeCliInspectArguments: boolean;
   enableEmbeddedAsarIntegrityValidation: boolean;
   onlyLoadAppFromAsar: boolean;
-  enableCookieEncryption: boolean;
+  grantFileProtocolExtraPrivileges: boolean;
 };
+export const ELECTRON_FUSES_CONFIG: typeof AUTHORITATIVE_FUSES;
 export const ALLOWED_IPC_CHANNELS: Set<string>;
 export const IPC_SCHEMAS: Record<string, any>;
+export const NO_PAYLOAD_SCHEMA: { validate: (args: any[]) => { valid: boolean; data?: any; error?: string } };
 export function validateIpcSender(senderUrl: string | null | undefined): boolean;
 export function validateIpcPayload(
   channel: string,
@@ -28,4 +42,7 @@ export function validateIpcPayload(
 ): { valid: boolean; data?: any; error?: string };
 export function isNavigationAllowed(url: string | null | undefined): boolean;
 export function shouldAllowWindowOpen(url: string | null | undefined): boolean;
-
+export function resolveAppAssetPath(
+  requestUrl: string | null | undefined,
+  distDir: string | null | undefined
+): string | null;

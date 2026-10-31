@@ -11,8 +11,6 @@
  * - Admin PIN kiosk exit verification
  */
 
-const fs = require('fs');
-const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
@@ -46,9 +44,6 @@ const ENROLLMENT_AND_INFRA_CHANNELS = new Set([
   'scanner:disconnect',
   'scanner:setTransport',
   'scanner:cancelCapture',
-  'storage:isAvailable',
-  'storage:encryptString',
-  'storage:decryptString',
   'device:getStatus',
   'device:getInfo',
   'device:enroll',
