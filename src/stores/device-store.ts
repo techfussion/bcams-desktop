@@ -7,7 +7,7 @@
 
 import { create } from 'zustand';
 
-export type DeviceLifecycleStatus = 'UNENROLLED' | 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+export type DeviceLifecycleStatus = 'UNENROLLED' | 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DATABASE_LOCKED';
 export type DeviceRole = 'WORKSTATION' | 'GATE_TERMINAL';
 
 export interface DeviceState {

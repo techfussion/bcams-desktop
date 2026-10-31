@@ -48,6 +48,12 @@ const { DeviceKeyManager } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
 const { ZkAdapter } = require('./scanner/zk-adapter');
 const { TemplateCacheManager } = require('./scanner/template-cache-manager');
+const { ElectronClockPort } = require('./core-adapters/electron-clock-port');
+const { ElectronCryptoPort } = require('./core-adapters/electron-crypto-port');
+const { ElectronKeyStorePort } = require('./core-adapters/electron-keystore-port');
+const { ElectronNetworkPort } = require('./core-adapters/electron-network-port');
+const { GateWorkflow } = require('./workflows/gate-workflow');
+const { ClassCaptureWorkflow } = require('./workflows/class-capture-workflow');
 
 let SimulatedAdapter = null;
 if (!app.isPackaged && process.env.NODE_ENV !== 'production') {
@@ -63,6 +69,16 @@ let encDb = null;
 let tokenManager = null;
 let deviceKeyManager = null;
 let deviceManager = null;
+let clockPort = new ElectronClockPort();
+let cryptoPort = new ElectronCryptoPort();
+let keyStorePort = null;
+let networkPort = null;
+let storageAdapter = null;
+let gateWorkflow = null;
+let classCaptureWorkflow = null;
+let isDatabaseLocked = false;
+let databaseLockReason = null;
+let isNetworkOnline = true;
 let heartbeatInterval = null;
 let scannerPort = null;
 let scannerState = { connected: false, transport: 'none', model: 'Unknown', serialNumber: undefined };
@@ -121,6 +137,8 @@ function applyDeviceModeToWindow(win, mode) {
 
 function initEncryptedDatabase() {
   try {
+    isDatabaseLocked = false;
+    databaseLockReason = null;
     const userDataPath = app.getPath('userData');
     const dbDir = path.join(userDataPath, 'storage');
     const dbPath = path.join(dbDir, 'bcams-data.db');
@@ -131,7 +149,7 @@ function initEncryptedDatabase() {
     const dbKeyManager = new DbKeyManager(keyPath, safeStorageWrapper);
     encDb = new EncryptedDatabase(dbPath, dbKeyManager);
     encDb.open();
-    new SqliteStorageAdapter(encDb);
+    storageAdapter = new SqliteStorageAdapter(encDb);
 
     tokenManager = new TokenManager(tokenPath, safeStorageWrapper, {
       getMainWindow: () => mainWindow,
@@ -169,6 +187,56 @@ function initEncryptedDatabase() {
       },
     });
 
+    keyStorePort = new ElectronKeyStorePort({
+      deviceKeyManager,
+      getRawDb: () => encDb ? encDb.getRawDb() : null,
+    });
+
+    networkPort = new ElectronNetworkPort({
+      getApiBaseUrl: () => {
+        let origin = null;
+        try {
+          origin = resolveApiOrigin({ isPackaged: app.isPackaged });
+        } catch {}
+        if (!origin && !app.isPackaged) origin = 'http://localhost:8000';
+        return origin || '';
+      },
+      keyManager: deviceKeyManager,
+      tokenManager,
+      getDeviceId: () => {
+        const state = deviceManager ? deviceManager.getState() : null;
+        return state?.deviceId || '00000000-0000-0000-0000-000000000000';
+      },
+      notifyUi: (channel, data) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(channel, data);
+        }
+      },
+    });
+
+    gateWorkflow = new GateWorkflow({
+      encDb,
+      storageAdapter,
+      clockPort,
+      cryptoPort,
+      keyStorePort,
+      templateCacheManager,
+      deviceManager,
+      isOnline: () => isNetworkOnline,
+    });
+
+    classCaptureWorkflow = new ClassCaptureWorkflow({
+      encDb,
+      storageAdapter,
+      clockPort,
+      cryptoPort,
+      keyStorePort,
+      networkPort,
+      templateCacheManager,
+      deviceManager,
+      isOnline: () => isNetworkOnline,
+    });
+
     setDeviceManager(deviceManager);
     if (templateCacheManager && scannerPort) {
       templateCacheManager.setScannerPort(scannerPort);
@@ -176,6 +244,10 @@ function initEncryptedDatabase() {
 
     logger.info('Encrypted SQLite database, DeviceManager, and TokenManager successfully initialized in WAL mode');
   } catch (err) {
+    if (err.name === 'DatabaseLockedError' || /locked|key/i.test(err.message)) {
+      isDatabaseLocked = true;
+      databaseLockReason = err.message;
+    }
     logger.error(`Failed to initialize encrypted database: ${err.message}`);
   }
 }
@@ -423,6 +495,9 @@ registerSecureIpcHandler(ipcMain, 'scanner:cancelCapture', async () => {
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'scanner:startCapture', async (_, data) => {
+  if (data && data.sessionId && classCaptureWorkflow) {
+    return await classCaptureWorkflow.captureClassAttendance(data);
+  }
   return await scannerPort.capture(data);
 }, logger);
 
@@ -501,7 +576,60 @@ registerSecureIpcHandler(ipcMain, 'auth:hasSession', () => {
 // 6b. Encrypted Database & Local Persistence Handlers (C2.3)
 registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
   if (!encDb) throw new Error('Database not initialized');
-  return outboxRepo.getOutboxDiagnostics(encDb.getRawDb());
+  const rawDb = encDb.getRawDb();
+  const diag = outboxRepo.getOutboxDiagnostics(rawDb);
+
+  let oldestUnsyncedAgeMs = 0;
+  try {
+    const oldestRow = rawDb
+      .prepare("SELECT created_at FROM outbox_events WHERE state = 'pending' ORDER BY sequence_number ASC LIMIT 1")
+      .get();
+    if (oldestRow && oldestRow.created_at) {
+      oldestUnsyncedAgeMs = Math.max(0, Date.now() - new Date(oldestRow.created_at).getTime());
+    }
+  } catch {}
+
+  let leaseRemainingMs = 7 * 24 * 3600 * 1000;
+  let leaseStatus = 'VALID';
+  try {
+    const leaseRow = rawDb
+      .prepare('SELECT expires_at FROM offline_leases ORDER BY expires_at DESC LIMIT 1')
+      .get();
+    if (leaseRow && leaseRow.expires_at) {
+      leaseRemainingMs = new Date(leaseRow.expires_at).getTime() - Date.now();
+      if (leaseRemainingMs <= 0) {
+        leaseStatus = 'EXPIRED';
+        leaseRemainingMs = 0;
+      } else if (leaseRemainingMs < 24 * 3600 * 1000) {
+        leaseStatus = 'WARNING';
+      }
+    }
+  } catch {}
+
+  let lastSyncAt = null;
+  try {
+    const cursorRow = rawDb.prepare('SELECT last_sync_at FROM sync_cursor LIMIT 1').get();
+    if (cursorRow) lastSyncAt = cursorRow.last_sync_at;
+  } catch {}
+
+  let syncErrors = [];
+  try {
+    syncErrors = rawDb
+      .prepare("SELECT id, message, created_at FROM queue_diagnostics WHERE level = 'ERROR' ORDER BY created_at DESC LIMIT 5")
+      .all();
+  } catch {}
+
+  return {
+    ...diag,
+    queueSize: (diag.pending || 0) + (diag.sending || 0),
+    oldestUnsyncedAgeMs,
+    lastSyncAt,
+    leaseRemainingMs,
+    leaseStatus,
+    syncErrors,
+    serverFlags: [],
+    isOnline: isNetworkOnline,
+  };
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'db:getReferenceData', (_, data) => {
@@ -514,7 +642,28 @@ registerSecureIpcHandler(ipcMain, 'db:getReferenceData', (_, data) => {
 
 registerSecureIpcHandler(ipcMain, 'db:verifyOfflineCredentials', async (_, data) => {
   if (!encDb) throw new Error('Database not initialized');
-  const result = await credentialsRepo.authenticateOffline(encDb.getRawDb(), data.username, data.password);
+  const rawDb = encDb.getRawDb();
+
+  // Verify offline lease is valid (Decision O9 / O2)
+  try {
+    const leaseRow = rawDb
+      .prepare('SELECT expires_at FROM offline_leases ORDER BY expires_at DESC LIMIT 1')
+      .get();
+    if (leaseRow && leaseRow.expires_at) {
+      const remainingMs = new Date(leaseRow.expires_at).getTime() - Date.now();
+      if (remainingMs <= 0) {
+        return {
+          success: false,
+          isLocked: false,
+          remainingMs: 0,
+          leaseExpired: true,
+          error: 'Offline lease has expired. Please connect to campus network to sign in.',
+        };
+      }
+    }
+  } catch {}
+
+  const result = await credentialsRepo.authenticateOffline(rawDb, data.username, data.password);
   return {
     success: result.success,
     isLocked: result.isLocked,
@@ -562,6 +711,22 @@ registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => 
 
 // 6c. Device Enrollment & Mode Management Handlers (C2.5 / L3 / L4)
 registerSecureIpcHandler(ipcMain, 'device:getStatus', () => {
+  if (isDatabaseLocked) {
+    return {
+      isEnrolled: false,
+      status: 'DATABASE_LOCKED',
+      deviceRole: null,
+      deviceId: null,
+      humanDeviceId: null,
+      publicKeyFingerprint: null,
+      scannerSerial: null,
+      assignedLocation: null,
+      updateRequired: false,
+      minVersion: null,
+      appVersion: app.getVersion(),
+      error: databaseLockReason || 'Encrypted database is locked. Secure storage unwrap failed.',
+    };
+  }
   if (!deviceManager) throw new Error('Device manager not initialized');
   return deviceManager.getState();
 }, logger);
@@ -619,19 +784,45 @@ registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'gate:clock', async (_, data) => {
-  if (!deviceManager) throw new Error('Device manager not initialized');
-  logger.info(`Gate clock scan recorded: ${JSON.stringify(data.payload)}`);
-  return { success: true, timestamp: new Date().toISOString() };
+  if (isDatabaseLocked) {
+    throw new Error('DatabaseLockedError: Encrypted local database is locked');
+  }
+  if (!gateWorkflow) {
+    throw new Error('Gate workflow engine is not initialized');
+  }
+  return await gateWorkflow.processGateScan(data.payload || data);
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
+  if (isDatabaseLocked) {
+    return {
+      mode: 'GATE_TERMINAL',
+      status: 'DATABASE_LOCKED',
+      location: null,
+      scannerConnected: scannerState.connected,
+      leaseRemainingMs: 0,
+      leaseExpired: true,
+      pendingEventsCount: 0,
+    };
+  }
   if (!deviceManager) throw new Error('Device manager not initialized');
   const state = deviceManager.getState();
+  const lease = gateWorkflow ? gateWorkflow.checkLeaseStatus() : { isExpired: false, remainingMs: 0 };
+  let pendingCount = 0;
+  if (encDb) {
+    try {
+      const diag = outboxRepo.getOutboxDiagnostics(encDb.getRawDb());
+      pendingCount = (diag.pending || 0) + (diag.sending || 0);
+    } catch {}
+  }
   return {
-    mode: state.deviceRole,
+    mode: state.deviceRole || 'GATE_TERMINAL',
     status: state.status,
     location: state.assignedLocation,
     scannerConnected: scannerState.connected,
+    leaseRemainingMs: lease.remainingMs,
+    leaseExpired: lease.isExpired,
+    pendingEventsCount: pendingCount,
   };
 }, logger);
 

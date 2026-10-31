@@ -41,9 +41,9 @@ while (true) {
     counter++;
   } catch (err) {
     if (err.code === 'SQLITE_BUSY') {
-      try { db.prepare('ROLLBACK').run(); } catch {}
+      try { db.prepare('ROLLBACK').run(); } catch { /* ignore rollback error */ }
       const end = Date.now() + 5;
-      while (Date.now() < end) {}
+      while (Date.now() < end) { /* spin */ }
     } else {
       throw err;
     }

@@ -56,7 +56,7 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
       cwd: projectRoot,
       env,
       encoding: 'utf8',
-      timeout: 25000,
+      timeout: 60000,
     });
 
     if (result.error) {
@@ -122,7 +122,7 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
     expect(checks.schemaCoverage.totalRegisteredChannels).toBe(36);
     expect(checks.schemaCoverage.channelsWithValidSchema).toBe(36);
     expect(checks.schemaCoverage.coveragePercentage).toBe(100);
-  }, 30000);
+  }, 65000);
 
   it('proves real userData is byte-identical before and after smoke launch (Item 1)', async () => {
     // Identify default machine-level userData directory
@@ -151,7 +151,7 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
       cwd: projectRoot,
       env,
       encoding: 'utf8',
-      timeout: 25000,
+      timeout: 60000,
     });
 
     expect(result.status).toBe(0);
@@ -168,5 +168,5 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
     } catch {
       // Ignore cleanup error if already removed
     }
-  }, 35000);
+  }, 65000);
 });

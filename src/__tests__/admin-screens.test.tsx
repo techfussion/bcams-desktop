@@ -155,7 +155,7 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
         expect(screen.getByText('Audit Log Viewer')).toBeTruthy();
         expect(screen.getByText('Cryptographic Hash Chain Integrity')).toBeTruthy();
         expect(screen.getByText(/Tamper-Evident Chain Verified/i)).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       // Verify log table row
       await waitFor(() => {

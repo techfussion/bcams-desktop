@@ -1,22 +1,29 @@
 /**
- * Self-Service Staff Gate Attendance Terminal
+ * BCAMS Desktop — Self-Service Staff Gate Attendance Terminal (C2.7 / Part B / L4, L5, L11, O2)
+ *
+ * Operational Kiosk Workspace for Gate Terminals:
+ * - Powered exclusively by local-first main process IPC and encrypted database
+ * - Zero direct network calls from UI (Requirement 5 / L1)
+ * - 1:N local biometric matching against scoped staff templates
+ * - Third same-day scan ignored totally per L11 (zero events, zero database rows, clear message)
+ * - Punctuality displayed as provisional (Server Authoritative per L5)
+ * - Status surfaces: connection, outbox queue size, lease remaining, last sync
  */
+
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/header';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ScannerStatusIndicator, ConnectionIndicator } from '@/components/common/status-indicators';
-import { api } from '@/api';
+import { ConnectionIndicator } from '@/components/common/status-indicators';
 import { scannerService } from '@/services/scanner-service';
-import { useSyncStore } from '@/stores/sync-store';
 import { formatTime } from '@/lib/utils';
-import type { ScannerState, ClockEvent, Staff } from '@/types';
+import type { ScannerState, ClockEvent } from '@/types';
 import { KioskExitDialog } from '@/components/device/kiosk-exit-dialog';
 import {
-  DoorOpen, LogIn, LogOut, CheckCircle2, AlertTriangle,
-  Clock, ShieldCheck, Fingerprint, RefreshCw, Lock,
+  DoorOpen, LogIn, LogOut, AlertTriangle,
+  Clock, ShieldCheck, Fingerprint, RefreshCw, Lock, ShieldAlert,
 } from 'lucide-react';
 
 interface ScanFeedback {
@@ -28,193 +35,168 @@ interface ScanFeedback {
   punctuality?: 'on-time' | 'late';
   timestamp: string;
   message: string;
+  ignored?: boolean;
 }
 
 export function GateAttendancePage() {
   const navigate = useNavigate();
-  const { connection, pendingEvents, syncNow } = useSyncStore();
 
   const [scannerState, setScannerState] = useState<ScannerState>('ready');
   const [isScanning, setIsScanning] = useState(false);
   const [lastScanResult, setLastScanResult] = useState<ScanFeedback | null>(null);
-  const [staffList, setStaffList] = useState<Staff[]>([]);
-  const [scanCounter, setScanCounter] = useState(0);
   const [isKioskExitOpen, setIsKioskExitOpen] = useState(false);
 
-  // Local turnstile activity feed (scans processed at this physical turnstile endpoint today)
+  // Status Surfaces (Requirement 3)
+  const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline'>('online');
+  const [pendingQueueCount, setPendingQueueCount] = useState<number>(0);
+  const [leaseExpired, setLeaseExpired] = useState<boolean>(false);
+  const [leaseRemainingMs, setLeaseRemainingMs] = useState<number>(7 * 24 * 3600 * 1000);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+
+  // Local turnstile activity feed (today's valid scans processed at this terminal)
   const [recentTerminalScans, setRecentTerminalScans] = useState<ClockEvent[]>([]);
+
+  // Refresh local status surfaces from main process
+  const refreshTerminalState = useCallback(async () => {
+    try {
+      const desktop = (window as any).bcamsDesktop;
+      if (desktop?.gate?.getTerminalState) {
+        const state = await desktop.gate.getTerminalState();
+        if (state) {
+          if (state.leaseExpired !== undefined) setLeaseExpired(state.leaseExpired);
+          if (state.leaseRemainingMs !== undefined) setLeaseRemainingMs(state.leaseRemainingMs);
+          if (state.pendingEventsCount !== undefined) setPendingQueueCount(state.pendingEventsCount);
+        }
+      }
+
+      if (desktop?.db?.getOutboxStatus) {
+        const outbox = await desktop.db.getOutboxStatus();
+        if (outbox) {
+          setPendingQueueCount(outbox.queueSize !== undefined ? outbox.queueSize : outbox.pending || 0);
+          if (outbox.isOnline !== undefined) setConnectionStatus(outbox.isOnline ? 'online' : 'offline');
+          if (outbox.lastSyncAt !== undefined) setLastSyncAt(outbox.lastSyncAt);
+        }
+      }
+    } catch {
+      // Offline or main process unready
+      setConnectionStatus('offline');
+    }
+  }, []);
 
   useEffect(() => {
     const unsub = scannerService.onStateChange(setScannerState);
     scannerService.connect();
+    refreshTerminalState();
 
-    // Preload staff directory to resolve biometric identifications
-    api.getStaff().then((staff) => {
-      setStaffList(staff);
-    }).catch(() => { });
-
-    // Preload existing daily clock events for this gate station
-    api.getDailyClockRecords().then((records) => {
-      const todayEvents: ClockEvent[] = [];
-      records.forEach(r => {
-        if (r.clockIn) todayEvents.push(r.clockIn);
-        if (r.clockOut) todayEvents.push(r.clockOut);
-      });
-      todayEvents.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-      setRecentTerminalScans(todayEvents.slice(0, 10));
-    }).catch(() => { });
-
-    return () => unsub();
-  }, []);
+    const interval = setInterval(refreshTerminalState, 5000);
+    return () => {
+      unsub();
+      clearInterval(interval);
+    };
+  }, [refreshTerminalState]);
 
   const handleCaptureGateScan = useCallback(async () => {
     if (isScanning) return;
     setIsScanning(true);
 
     try {
-      // Execute scanner verification from physical hardware or simulated optical sensor
+      // 1. Capture biometric presentation via hardware or simulation
       const scan = await scannerService.simulateScan();
 
-      if (scan.type === 'no_match') {
+      // 2. Submit capture to local main-process GateWorkflow (L4, L11)
+      const desktop = typeof window !== 'undefined' ? (window as any).bcamsDesktop : null;
+      if (!desktop?.gate?.clock) {
+        throw new Error('window.bcamsDesktop.gate.clock IPC interface unavailable');
+      }
+
+      const res = await (window as any).bcamsDesktop.gate.clock({
+        probeMinutiae: (scan as any).probeMinutiae || 'minutiae-probe-sample',
+        qualityScore: (scan as any).qualityScore !== undefined ? (scan as any).qualityScore : 95,
+        personId: (scan as any).personId || undefined,
+        scannerSerial: (scan as any).scannerSerial || 'ZK-OPTICAL-SENSOR',
+      });
+
+      // 3. Handle Third Same-Day Scan Ignored Totally (Locked Decision L11)
+      if (res.ignored || res.status === 'IGNORED_THIRD_SCAN') {
         setLastScanResult({
-          success: false,
-          staffName: 'Unrecognized Personnel',
-          staffId: 'NO MATCH',
-          department: 'N/A',
-          type: 'clock_in',
-          timestamp: new Date().toISOString(),
-          message: 'Biometric template not found in institutional registry. Please register at the Enrollment Hub.',
+          success: true,
+          staffName: res.staffName || 'Staff Member',
+          staffId: res.staffId || 'STAFF',
+          department: res.department || 'Staff Directory',
+          type: 'clock_out',
+          timestamp: res.timestamp || new Date().toISOString(),
+          message: res.message || 'Daily attendance complete (both clock-in and clock-out already recorded today). Third scan ignored.',
+          ignored: true,
         });
+        // 0 events created, 0 rows added to recent list
+        await refreshTerminalState();
         return;
       }
 
-      if (scan.type === 'geofence_rejected' || scan.type === 'error') {
+      // 4. Handle Rejected Scans (Low quality, no match)
+      if (!res.success) {
         setLastScanResult({
           success: false,
-          staffName: 'Capture Error',
+          staffName: 'Capture Refused',
           staffId: 'ERR',
           department: 'N/A',
           type: 'clock_in',
           timestamp: new Date().toISOString(),
-          message: scan.type === 'error'
-            ? scan.message
-            : 'Turnstile gate sensor out of permitted geofence parameter.',
+          message: res.message || 'Biometric verification refused.',
         });
         return;
       }
 
-      const personId = scan.personId;
-      const personName = scan.personName;
-      const regNumber = scan.type === 'success' ? scan.registrationNumber : undefined;
+      // 5. Handle Valid Clock-In / Clock-Out
+      const punctuality = res.provisionalPunctuality === 'on_time'
+        ? 'on-time'
+        : res.provisionalPunctuality === 'late'
+        ? 'late'
+        : undefined;
 
-      // Identify staff member from registry
-      let identifiedStaff: Staff | undefined = staffList.find(s =>
-        s.id === personId ||
-        (regNumber && s.staffId === regNumber) ||
-        s.fullName.toLowerCase() === personName?.toLowerCase()
-      );
-
-      // If not matched directly by ID (e.g. simulated pool rotation), resolve to staff catalog
-      if (!identifiedStaff && staffList.length > 0) {
-        identifiedStaff = staffList[scanCounter % staffList.length];
-        setScanCounter(c => c + 1);
-      }
-
-      if (!identifiedStaff) {
-        setLastScanResult({
-          success: false,
-          staffName: personName || 'Unregistered Staff',
-          staffId: regNumber || 'UNKNOWN',
-          department: 'General Staff',
-          type: 'clock_in',
-          timestamp: new Date().toISOString(),
-          message: 'Identified person is not enrolled in the active staff directory.',
-        });
-        return;
-      }
-
-      const now = new Date();
-      const currentHour = now.getHours();
-
-      // Check existing scans for this staff member today at this terminal
-      const staffScansToday = recentTerminalScans.filter(s => s.staffId === identifiedStaff!.staffId);
-      const hasClockedIn = staffScansToday.some(s => s.type === 'clock_in');
-      const hasClockedOut = staffScansToday.some(s => s.type === 'clock_out');
-
-      // Determine Clock-In vs Clock-Out
-      let eventType: 'clock_in' | 'clock_out';
-      if (!hasClockedIn) {
-        eventType = 'clock_in';
-      } else if (!hasClockedOut) {
-        eventType = 'clock_out';
-      } else {
-        // Already clocked in and out today -> duplicate scan warning
-        setLastScanResult({
-          success: true,
-          staffName: identifiedStaff.fullName,
-          staffId: identifiedStaff.staffId,
-          department: identifiedStaff.departmentName,
-          type: 'clock_out',
-          timestamp: now.toISOString(),
-          message: 'Shift Complete: Clock-in and clock-out already recorded for today.',
-        });
-        return;
-      }
-
-      // Punctuality Evaluation for Clock-In:
-      // Standard: 9:00 AM. Grace period: 60 minutes (until 10:00 AM).
-      const isLate = currentHour > 10 || (currentHour === 10 && now.getMinutes() > 0);
-      const punctuality = eventType === 'clock_in' ? (isLate ? 'late' : 'on-time') : undefined;
+      const clockType = (res.clockType || 'IN').toLowerCase() === 'in' ? 'clock_in' : 'clock_out';
 
       const clockEvent: ClockEvent = {
-        id: `gate-${Date.now().toString(36)}`,
-        staffId: identifiedStaff.staffId,
-        staffName: identifiedStaff.fullName,
-        staffDepartment: identifiedStaff.departmentName,
-        type: eventType,
+        id: res.eventId || `gate-${Date.now().toString(36)}`,
+        staffId: res.staffId || 'STAFF',
+        staffName: res.staffName || 'Staff Member',
+        staffDepartment: res.department || 'Staff Directory',
+        type: clockType,
         punctuality,
-        timestamp: now.toISOString(),
+        timestamp: res.timestamp || new Date().toISOString(),
         deviceId: 'dev-gate-01',
         clockIntegrity: 'verified',
-        syncStatus: 'synced',
+        syncStatus: 'pending',
       };
-
-      await api.recordClockEvent(clockEvent);
-
-      useSyncStore.getState().addPendingItem({
-        type: 'clock',
-        description: `${identifiedStaff.fullName} — ${eventType === 'clock_in' ? 'Clock In' : 'Clock Out'}`,
-        timestamp: now.toISOString(),
-      });
 
       setLastScanResult({
         success: true,
-        staffName: identifiedStaff.fullName,
-        staffId: identifiedStaff.staffId,
-        department: identifiedStaff.departmentName,
-        type: eventType,
+        staffName: clockEvent.staffName,
+        staffId: clockEvent.staffId,
+        department: clockEvent.staffDepartment,
+        type: clockType,
         punctuality,
-        timestamp: now.toISOString(),
-        message: eventType === 'clock_in'
-          ? `Clock In Recorded • ${punctuality === 'on-time' ? 'On-Time Arrival' : 'Late Arrival'}`
-          : 'Clock Out Recorded • Departure Confirmed',
+        timestamp: clockEvent.timestamp,
+        message: res.message || (clockType === 'clock_in' ? 'Clock In Recorded • Provisional' : 'Clock Out Recorded • Provisional'),
+        ignored: false,
       });
 
-      setRecentTerminalScans(prev => [clockEvent, ...prev.slice(0, 9)]);
-    } catch {
+      setRecentTerminalScans((prev) => [clockEvent, ...prev.slice(0, 9)]);
+      await refreshTerminalState();
+    } catch (err: any) {
       setLastScanResult({
         success: false,
-        staffName: 'Transmission Error',
+        staffName: 'Sensor Error',
         staffId: 'ERR',
         department: 'N/A',
         type: 'clock_in',
         timestamp: new Date().toISOString(),
-        message: 'Scanner communication error. Please present finger again.',
+        message: err?.message || 'Scanner communication error. Please present finger again.',
       });
     } finally {
       setIsScanning(false);
     }
-  }, [isScanning, staffList, recentTerminalScans, scanCounter]);
+  }, [isScanning, refreshTerminalState]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-slate-50/50">
@@ -226,11 +208,11 @@ export function GateAttendancePage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => syncNow()}
+              onClick={() => refreshTerminalState()}
               className="gap-2 text-xs"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Sync Station
+              Refresh Status
             </Button>
             <Button
               variant="ghost"
@@ -254,6 +236,21 @@ export function GateAttendancePage() {
       />
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-5xl mx-auto w-full">
+        {/* Lease Expiry Banner (Decision O2) */}
+        {leaseExpired && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-amber-900 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>Offline Lease Notice:</strong> Device lease has expired. Gate Terminal continues operating offline; scans are flagged for administrator review (Decision O2).
+              </span>
+            </div>
+            <Badge variant="outline" className="border-amber-300 text-amber-800 bg-amber-100 text-[10px]">
+              LEASE EXPIRED
+            </Badge>
+          </div>
+        )}
+
         {/* Terminal Station Status Bar */}
         <div className="bg-white border border-border rounded-xl p-4 shadow-sm flex items-center justify-between">
           <div className="flex items-center gap-6">
@@ -275,23 +272,32 @@ export function GateAttendancePage() {
             <div>
               <p className="text-xs text-muted-foreground font-medium">Station Network</p>
               <div className="flex items-center gap-1.5 mt-0.5">
-                <ConnectionIndicator status={connection} />
-                <span className="text-xs font-semibold text-foreground capitalize">{connection}</span>
+                <ConnectionIndicator status={connectionStatus} />
+                <span className="text-xs font-semibold text-foreground capitalize">{connectionStatus}</span>
               </div>
             </div>
 
             <div className="h-8 w-px bg-border" />
 
             <div>
-              <p className="text-xs text-muted-foreground font-medium">Queue Synchronization</p>
+              <p className="text-xs text-muted-foreground font-medium">Offline Queue</p>
               <p className="text-xs font-semibold text-foreground mt-0.5">
-                {pendingEvents > 0 ? `${pendingEvents} pending sync` : 'All records synced'}
+                {pendingQueueCount > 0 ? `${pendingQueueCount} pending sync` : 'All records synced'}
+              </p>
+            </div>
+
+            <div className="h-8 w-px bg-border" />
+
+            <div>
+              <p className="text-xs text-muted-foreground font-medium">Lease Remaining</p>
+              <p className="text-xs font-semibold text-foreground mt-0.5 font-mono">
+                {leaseExpired ? 'Expired' : `${Math.floor(leaseRemainingMs / (24 * 3600 * 1000))}d remaining`}
               </p>
             </div>
           </div>
 
           <Badge variant="outline" className="bg-slate-100 text-slate-800 border-slate-300 font-mono text-xs">
-            Endpoint: Main Campus Gate Terminal 1 (dev-gate-01)
+            Endpoint: Staff Gate Terminal (dev-gate-01)
           </Badge>
         </div>
 
@@ -337,14 +343,24 @@ export function GateAttendancePage() {
 
           {/* Immediate Live Scan Result Banner */}
           {lastScanResult && (
-            <div className={`border-t p-5 flex items-center justify-between ${lastScanResult.success
+            <div className={`border-t p-5 flex items-center justify-between ${
+              lastScanResult.ignored
+                ? 'bg-amber-50/90 border-amber-200 text-amber-900'
+                : lastScanResult.success
                 ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
                 : 'bg-rose-50/90 border-rose-200 text-rose-900'
-              }`}>
+            }`}>
               <div className="flex items-center gap-3.5">
-                <div className={`p-2 rounded-full ${lastScanResult.success ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                  }`}>
-                  {lastScanResult.success ? (
+                <div className={`p-2 rounded-full ${
+                  lastScanResult.ignored
+                    ? 'bg-amber-100 text-amber-700'
+                    : lastScanResult.success
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-rose-100 text-rose-700'
+                }`}>
+                  {lastScanResult.ignored ? (
+                    <Clock className="h-5 w-5" />
+                  ) : lastScanResult.success ? (
                     lastScanResult.type === 'clock_in' ? <LogIn className="h-5 w-5" /> : <LogOut className="h-5 w-5" />
                   ) : (
                     <AlertTriangle className="h-5 w-5" />
@@ -354,9 +370,14 @@ export function GateAttendancePage() {
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-base">{lastScanResult.staffName}</h3>
                     <span className="font-mono text-xs opacity-75 font-semibold">[{lastScanResult.staffId}]</span>
-                    {lastScanResult.punctuality && (
+                    {lastScanResult.ignored && (
+                      <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-900 text-[10px] uppercase font-mono">
+                        3rd Scan Ignored (L11)
+                      </Badge>
+                    )}
+                    {!lastScanResult.ignored && lastScanResult.punctuality && (
                       <Badge variant={lastScanResult.punctuality === 'on-time' ? 'success' : 'destructive'} className="text-[10px] uppercase font-mono">
-                        {lastScanResult.punctuality}
+                        Provisional: {lastScanResult.punctuality}
                       </Badge>
                     )}
                   </div>
@@ -366,7 +387,9 @@ export function GateAttendancePage() {
 
               <div className="text-right font-mono text-xs">
                 <p className="font-semibold">{formatTime(lastScanResult.timestamp)}</p>
-                <span className="text-[11px] opacity-75">Sensor Verified</span>
+                <span className="text-[11px] opacity-75">
+                  {lastScanResult.ignored ? 'Not Logged (L11)' : 'Provisional (Server Authoritative)'}
+                </span>
               </div>
             </div>
           )}
@@ -378,11 +401,11 @@ export function GateAttendancePage() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-primary" />
               <h3 className="font-semibold text-sm text-foreground">
-                Recent Terminal Verifications (This Workstation)
+                Recent Terminal Verifications (This Gate Terminal)
               </h3>
             </div>
             <span className="text-xs text-muted-foreground font-mono">
-              {recentTerminalScans.length} events logged
+              {recentTerminalScans.length} events recorded
             </span>
           </div>
 
@@ -407,7 +430,7 @@ export function GateAttendancePage() {
                   <div className="flex items-center gap-3">
                     {scan.punctuality && (
                       <Badge variant={scan.punctuality === 'on-time' ? 'success' : 'destructive'} className="text-[10px] uppercase font-mono">
-                        {scan.punctuality}
+                        Provisional: {scan.punctuality}
                       </Badge>
                     )}
                     <span className="font-mono text-xs text-muted-foreground">

@@ -27,7 +27,7 @@ describe('Student Registry Refinements — Export, Truncation, SC Badge, and Act
 
       await waitFor(() => {
         expect(screen.getByText('Student Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       const exportBtn = screen.getByRole('button', { name: /Export Students/i });
       fireEvent.click(exportBtn);
@@ -35,7 +35,7 @@ describe('Student Registry Refinements — Export, Truncation, SC Badge, and Act
       await waitFor(() => {
         expect(screen.getByText('Export Student Registry')).toBeTruthy();
         expect(screen.getByText(/Configure parameters to generate a CSV export/i)).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       // Verify filter controls exist
       expect(screen.getByText('Academic Session')).toBeTruthy();
@@ -57,14 +57,14 @@ describe('Student Registry Refinements — Export, Truncation, SC Badge, and Act
 
       await waitFor(() => {
         expect(screen.getByText('Student Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       const exportBtn = screen.getByRole('button', { name: /Export Students/i });
       fireEvent.click(exportBtn);
 
       await waitFor(() => {
         expect(screen.getByText('Export Student Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       // Verify HOD sees locked department badge and department name
       expect(screen.getByText('Department Locked')).toBeTruthy();

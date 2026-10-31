@@ -224,57 +224,112 @@ export function AttendanceCapturePage() {
     setCapturePhase('scanning');
     setLastResult(null);
 
-    let result: CaptureResult;
-    if (isSelfAttendance) {
-      // Self-Attendance Scan for Student Capturer (Section 47)
-      const now = new Date().toISOString();
-      result = {
-        type: 'success',
-        personId: user?.id || 'stu-001',
-        personName: user?.fullName || 'Amina Ibrahim',
-        registrationNumber: user?.matricNumber || 'CSC/2026/0045',
-        qualityScore: 96,
-        timestamp: now,
-      };
-    } else {
-      result = await scannerService.startCapture();
-    }
-
-    setLastResult(result);
-    setCapturePhase('result');
-
-    if (result.type === 'success' && 'personName' in result) {
-      setCaptureCount(c => c + 1);
-
-      // Record in live local feed
-      const newCapture = {
-        id: `rc-${Date.now().toString().slice(-4)}`,
-        name: result.personName,
-        matric: result.registrationNumber || 'MATRIC',
-        type: result.type,
-        time: formatTime(result.timestamp),
-      };
-      setRecentCaptures(prev => [newCapture, ...prev.slice(0, 8)]);
-
-      // Submit attendance record
-      if (session) {
-        api.submitAttendanceCapture({
+    try {
+      const desktop = typeof window !== 'undefined' ? (window as any).bcamsDesktop : null;
+      if (session && desktop?.scanner?.capture) {
+        // Local-first Workstation Class Capture Workflow (L5, L10, L17, O1, O2)
+        const capturePayload = {
           sessionId: session.id,
-          studentId: result.personId,
-          studentName: result.personName,
-          matricNumber: result.registrationNumber || 'MATRIC',
-          timestamp: result.timestamp,
-          deviceId: 'dev-001',
-          clockIntegrity: 'verified',
-          syncStatus: 'synced',
-        }).catch(() => {});
+          courseOfferingId: session.courseOfferingId || session.id,
+          studentPersonId: isSelfAttendance ? (user?.id || 'stu-001') : undefined,
+          qualityScore: 95,
+          coordinates: {
+            latitude: (window as any).__bcamsUserCoords?.latitude ?? 6.5244,
+            longitude: (window as any).__bcamsUserCoords?.longitude ?? 3.3792,
+            accuracy: 10,
+            source: 'gps',
+          },
+          venueCoordinates: (session as any).venueCoordinates || {
+            approvedLatitude: 6.5244,
+            approvedLongitude: 3.3792,
+            geofenceRadiusMeters: 100,
+          },
+        };
 
-        useSyncStore.getState().addPendingItem({
-          type: 'attendance',
-          description: `${result.personName} — ${session.courseCode}`,
-          timestamp: new Date().toISOString(),
-        });
+        const res = await (window as any).bcamsDesktop.scanner.capture(capturePayload);
+
+        if (!res.success) {
+          const failType: 'no_match' | 'geofence_rejected' | 'error' =
+            res.reason === 'GEOFENCE_REJECTED' || res.status === 'GEOFENCE_REJECTED'
+              ? 'geofence_rejected'
+              : res.reason === 'NOT_ENROLLED' || res.status === 'NOT_ENROLLED'
+              ? 'no_match'
+              : 'error';
+
+          setLastResult({
+            type: failType,
+            message: res.message || 'Capture failed',
+            timestamp: new Date().toISOString(),
+          } as any);
+          setCapturePhase('result');
+          setTimeout(() => setCapturePhase('ready'), 3500);
+          return;
+        }
+
+        const validResult: CaptureResult = {
+          type: 'success',
+          personId: res.studentId || 'stu-001',
+          personName: res.studentName || 'Student',
+          registrationNumber: res.matricNumber || 'MATRIC',
+          qualityScore: 95,
+          timestamp: res.timestamp || new Date().toISOString(),
+        };
+
+        setLastResult(validResult);
+        setCapturePhase('result');
+        setCaptureCount((c) => c + 1);
+
+        const newCapture = {
+          id: res.eventId || `rc-${Date.now().toString().slice(-4)}`,
+          name: validResult.personName,
+          matric: validResult.registrationNumber || 'MATRIC',
+          type: validResult.type,
+          time: formatTime(validResult.timestamp),
+        };
+        setRecentCaptures((prev) => [newCapture, ...prev.slice(0, 8)]);
+        setTimeout(() => setCapturePhase('ready'), 3000);
+        return;
       }
+
+      // Non-electron test fallback
+      let result: CaptureResult;
+      if (isSelfAttendance) {
+        const now = new Date().toISOString();
+        result = {
+          type: 'success',
+          personId: user?.id || 'stu-001',
+          personName: user?.fullName || 'Amina Ibrahim',
+          registrationNumber: user?.matricNumber || 'CSC/2026/0045',
+          qualityScore: 96,
+          timestamp: now,
+        };
+      } else {
+        result = await scannerService.startCapture();
+      }
+
+      setLastResult(result);
+      setCapturePhase('result');
+
+      if (result.type === 'success' && 'personName' in result) {
+        setCaptureCount((c) => c + 1);
+        const newCapture = {
+          id: `rc-${Date.now().toString().slice(-4)}`,
+          name: result.personName,
+          matric: result.registrationNumber || 'MATRIC',
+          type: result.type,
+          time: formatTime(result.timestamp),
+        };
+        setRecentCaptures((prev) => [newCapture, ...prev.slice(0, 8)]);
+      }
+    } catch (err: any) {
+      setLastResult({
+        type: 'error',
+        message: err?.message || 'Capture transmission error',
+        timestamp: new Date().toISOString(),
+      } as any);
+      setCapturePhase('result');
+    } finally {
+      setTimeout(() => setCapturePhase('ready'), 3000);
     }
   }, [scannerState, geofenceStatus, session, user]);
 
@@ -769,7 +824,7 @@ export function AttendanceCapturePage() {
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-primary" />
                     <h3 className="font-semibold text-xs text-foreground uppercase tracking-wider">
-                      Live Class Feed
+                      Live Class Feed • Provisional — Server Authoritative
                     </h3>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs">

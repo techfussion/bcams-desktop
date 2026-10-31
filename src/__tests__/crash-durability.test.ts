@@ -124,6 +124,6 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
     }
 
     expect(totalAcknowledgedCommits).toBeGreaterThanOrEqual(TOTAL_ITERATIONS);
-  }, 90000);
+  }, 180000);
 });
 

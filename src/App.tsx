@@ -35,6 +35,7 @@ import { ForgotPasswordPage } from '@/pages/auth/forgot-password';
 import { ResetPasswordPage } from '@/pages/auth/reset-password';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
 import { DeviceEnrollmentPage } from '@/pages/device/enrollment';
+import { DatabaseLockedPage } from '@/pages/device/database-locked';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
 import { UpdateRequiredModal } from '@/components/device/update-required-modal';
 import { RoleGuard } from '@/components/common/role-guard';
@@ -103,6 +104,17 @@ export function App() {
       unbindUpdate?.();
     };
   }, [checkSession, fetchStatus]);
+
+  // Database Lock Gate: If encrypted database failed to unlock, display blocking recovery view
+  if (deviceStatus === 'DATABASE_LOCKED') {
+    return (
+      <HashRouter>
+        <Routes>
+          <Route path="*" element={<DatabaseLockedPage />} />
+        </Routes>
+      </HashRouter>
+    );
+  }
 
   // Mode Gate: If device is not enrolled or pending approval, display enrollment view
   if (deviceStatus === 'UNENROLLED' || deviceStatus === 'PENDING') {
