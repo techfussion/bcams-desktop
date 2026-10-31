@@ -518,4 +518,149 @@ export const handlers = [
     const syncState = await mockApi.getSyncState();
     return HttpResponse.json(syncState);
   }),
+
+  // ─── C2.8 ADMIN & OPERATIONS HANDLERS ───────────────────────────────────
+
+  http.post(`${BASE_URL}/auth/step-up`, async () => {
+    return HttpResponse.json({ success: true, stepUpToken: 'step-up-tok-xyz' });
+  }),
+
+  http.get(`${BASE_URL}/admin-users`, async () => {
+    const users = await mockApi.getAdminUsers();
+    return HttpResponse.json(users);
+  }),
+
+  http.post(`${BASE_URL}/auth/invitations`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.inviteAdminUser(body);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/auth/invitations/:id/resend`, async ({ params }) => {
+    const result = await mockApi.resendInvitation(params.id as string);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/auth/admin/reset-link/:id`, async ({ params }) => {
+    const result = await mockApi.sendAdminResetLink(params.id as string);
+    return HttpResponse.json(result);
+  }),
+
+  http.patch(`${BASE_URL}/admin/users/:id/status`, async ({ params, request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.updateAdminUserStatus(params.id as string, body?.status);
+    return HttpResponse.json(result);
+  }),
+
+  http.patch(`${BASE_URL}/admin-users/:id/role`, async ({ params, request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.updateAdminUserRole(params.id as string, body?.role);
+    return HttpResponse.json(result);
+  }),
+
+  http.delete(`${BASE_URL}/admin-users/:id`, async ({ params }) => {
+    const result = await mockApi.deactivateAdminUser(params.id as string);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/admin/users/:id/revoke-sessions`, async ({ params }) => {
+    const result = await mockApi.revokeUserSessions(params.id as string);
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/audit-logs`, async ({ request }) => {
+    const url = new URL(request.url);
+    const filters = {
+      action: url.searchParams.get('action') || undefined,
+      actorId: url.searchParams.get('actorId') || undefined,
+      entityType: url.searchParams.get('entityType') || undefined,
+      startDate: url.searchParams.get('startDate') || undefined,
+      endDate: url.searchParams.get('endDate') || undefined,
+      page: url.searchParams.get('page') ? Number(url.searchParams.get('page')) : undefined,
+      limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined,
+    };
+    const logs = await mockApi.getAuditLogs(filters);
+    return HttpResponse.json(logs);
+  }),
+
+  http.get(`${BASE_URL}/audit-logs/export`, async () => {
+    const csv = await mockApi.exportAuditLogs();
+    return new HttpResponse(csv, {
+      headers: { 'Content-Type': 'text/csv' },
+    });
+  }),
+
+  http.get(`${BASE_URL}/audit-logs/verify`, async () => {
+    const verify = await mockApi.verifyAuditChain();
+    return HttpResponse.json(verify);
+  }),
+
+  http.get(`${BASE_URL}/audit-logs/checkpoint/latest`, async () => {
+    const chk = await mockApi.getLatestAuditCheckpoint();
+    return HttpResponse.json(chk);
+  }),
+
+  http.get(`${BASE_URL}/admin/devices`, async () => {
+    const devices = await mockApi.getAdminDevices();
+    return HttpResponse.json(devices);
+  }),
+
+  http.post(`${BASE_URL}/admin/devices/enrollment-codes`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.createDeviceEnrollmentCode(body);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/admin/devices/:id/approve`, async ({ params }) => {
+    const result = await mockApi.approveDevice(params.id as string);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/admin/devices/:id/suspend`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.suspendDevice(params.id as string, body?.reason);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/admin/devices/:id/revoke`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.revokeDevice(params.id as string, body?.reason);
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/review-queue/flagged-events`, async () => {
+    const data = await mockApi.getFlaggedEvents();
+    return HttpResponse.json(data);
+  }),
+
+  http.get(`${BASE_URL}/review-queue/events/:id`, async ({ params }) => {
+    const data = await mockApi.getFlaggedEventDetails(params.id as string);
+    return HttpResponse.json(data);
+  }),
+
+  http.post(`${BASE_URL}/review-queue/events/:id/acknowledge`, async ({ params, request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.acknowledgeFlaggedEvent(params.id as string, body?.notes || '');
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/sync-health/overview`, async () => {
+    const data = await mockApi.getSyncHealthOverview();
+    return HttpResponse.json(data);
+  }),
+
+  http.get(`${BASE_URL}/sync-health/devices/:id`, async ({ params }) => {
+    const data = await mockApi.getDeviceSyncHealth(params.id as string);
+    return HttpResponse.json(data);
+  }),
+
+  http.get(`${BASE_URL}/alerts`, async () => {
+    const data = await mockApi.getAlerts();
+    return HttpResponse.json(data);
+  }),
+
+  http.get(`${BASE_URL}/alerts/summary`, async () => {
+    const data = await mockApi.getAlertsSummary();
+    return HttpResponse.json(data);
+  }),
 ];

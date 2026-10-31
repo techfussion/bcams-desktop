@@ -24,6 +24,11 @@ import { EnrollmentPage } from '@/pages/enrollment';
 import { AcademiaPage } from '@/pages/academic/academia';
 import { CoursesPage } from '@/pages/academic/courses';
 import { ReportsPage } from '@/pages/reports';
+import { AccountManagementPage } from '@/pages/admin/accounts';
+import { AuditViewerPage } from '@/pages/admin/audit';
+import { DeviceConsolePage } from '@/pages/admin/devices';
+import { ReviewQueuePage } from '@/pages/admin/review-queue';
+import { SyncHealthPage } from '@/pages/admin/sync-health';
 import { LoginPage } from '@/pages/auth/login';
 import { ActivatePage } from '@/pages/auth/activate';
 import { ForgotPasswordPage } from '@/pages/auth/forgot-password';
@@ -212,7 +217,6 @@ export function App() {
           />
 
           {/* System & Operations */}
-          <Route path="/devices" element={<Navigate to="/" replace />} />
           <Route path="/policies" element={<Navigate to="/academic/academia" replace />} />
           <Route
             path="/reports"
@@ -222,7 +226,52 @@ export function App() {
               </RoleGuard>
             }
           />
-          <Route path="/audit" element={<Navigate to="/" replace />} />
+
+          {/* Operations & Verification (C2.8) */}
+          <Route
+            path="/review-queue"
+            element={
+              <RoleGuard roles={['super_admin', 'hod', 'lecturer']}>
+                <ReviewQueuePage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/sync-health"
+            element={
+              <RoleGuard roles={['super_admin', 'hod']}>
+                <SyncHealthPage />
+              </RoleGuard>
+            }
+          />
+
+          {/* System Administration (C2.8 — Super Admin ONLY) */}
+          <Route
+            path="/admin/accounts"
+            element={
+              <RoleGuard roles={['super_admin']}>
+                <AccountManagementPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/admin/devices"
+            element={
+              <RoleGuard roles={['super_admin']}>
+                <DeviceConsolePage />
+              </RoleGuard>
+            }
+          />
+          <Route path="/devices" element={<Navigate to="/admin/devices" replace />} />
+          <Route
+            path="/admin/audit"
+            element={
+              <RoleGuard roles={['super_admin']}>
+                <AuditViewerPage />
+              </RoleGuard>
+            }
+          />
+          <Route path="/audit" element={<Navigate to="/admin/audit" replace />} />
         </Route>
 
         {/* Catch-all */}

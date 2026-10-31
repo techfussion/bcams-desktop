@@ -1859,4 +1859,248 @@ export const mockApi: BcamsApi = {
     await delay(50);
     return mockSyncState;
   },
+
+  // ─── C2.8 ADMIN MOCKS ──────────────────────────────────────────────────
+
+  async getAdminUsers() {
+    await delay(50);
+    return [
+      {
+        id: 'usr-admin-1',
+        email: 'superadmin@institution.edu',
+        fullName: 'Prof. Ibrahim Bello',
+        role: 'SUPER_ADMINISTRATOR',
+        status: 'ACTIVE',
+      },
+      {
+        id: 'usr-admin-2',
+        email: 'hod.csc@institution.edu',
+        fullName: 'Dr. Fatima Abubakar',
+        role: 'HOD',
+        departmentId: 'dept-csc',
+        departmentName: 'Computer Science',
+        status: 'ACTIVE',
+      },
+      {
+        id: 'usr-admin-3',
+        email: 'pending.lec@institution.edu',
+        fullName: 'Dr. John Doe',
+        role: 'LECTURER',
+        status: 'PENDING',
+      },
+    ];
+  },
+
+  async inviteAdminUser(payload: any) {
+    await delay(50);
+    return { success: true, invitationId: 'inv-123', email: payload.email };
+  },
+
+  async resendInvitation(accountId: string) {
+    await delay(50);
+    return { success: true, accountId };
+  },
+
+  async sendAdminResetLink(accountId: string) {
+    await delay(50);
+    return { success: true, accountId };
+  },
+
+  async updateAdminUserStatus(accountId: string, status: string) {
+    await delay(50);
+    return { success: true, accountId, status };
+  },
+
+  async updateAdminUserRole(accountId: string, role: string) {
+    await delay(50);
+    return { success: true, accountId, role };
+  },
+
+  async deactivateAdminUser(accountId: string) {
+    await delay(50);
+    return { success: true, accountId, deactivated: true };
+  },
+
+  async revokeUserSessions(accountId: string) {
+    await delay(50);
+    return { success: true, accountId, revoked: true };
+  },
+
+  async getAuditLogs(filters?: any) {
+    await delay(50);
+    return {
+      entries: [
+        {
+          id: 'audit-001',
+          action: 'LOGIN',
+          actorId: 'usr-admin-1',
+          actorEmail: 'superadmin@institution.edu',
+          actorName: 'Prof. Ibrahim Bello',
+          entityType: 'User',
+          entityId: 'usr-admin-1',
+          currentHash: '3a7b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',
+          previousHash: '0000000000000000000000000000000000000000000000000000000000000000',
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      total: 1,
+      page: filters?.page || 1,
+      limit: filters?.limit || 20,
+    };
+  },
+
+  async exportAuditLogs() {
+    await delay(50);
+    return 'id,action,actor,entityType,timestamp\naudit-001,LOGIN,superadmin@institution.edu,User,2026-10-31T12:00:00Z\n';
+  },
+
+  async verifyAuditChain() {
+    await delay(50);
+    return {
+      verified: true,
+      chainLength: 104,
+      rootHash: '0x1234567890abcdef1234567890abcdef',
+      currentHash: '0xabcdef1234567890abcdef1234567890',
+    };
+  },
+
+  async getLatestAuditCheckpoint() {
+    await delay(50);
+    return {
+      id: 'chk-01',
+      checkpointNumber: 1,
+      timestamp: new Date().toISOString(),
+      merkleRoot: '0x99999999999999999999999999999999',
+    };
+  },
+
+  async getAdminDevices() {
+    await delay(50);
+    return [
+      {
+        id: 'dev-001',
+        humanDeviceId: 'WS-ICT-01',
+        deviceRole: 'WORKSTATION' as const,
+        assignedLocation: 'ICT Lab 1',
+        scannerSerial: 'ZK-LIVE20R-1122',
+        appVersion: '1.0.0',
+        lastHeartbeat: new Date().toISOString(),
+        status: 'ENROLLED' as const,
+      },
+      {
+        id: 'dev-002',
+        humanDeviceId: 'GT-MAIN-01',
+        deviceRole: 'GATE_TERMINAL' as const,
+        assignedLocation: 'Main Gate Terminal A',
+        scannerSerial: 'ZK-LIVE20R-3344',
+        appVersion: '1.0.0',
+        lastHeartbeat: new Date().toISOString(),
+        status: 'PENDING' as const,
+      },
+    ];
+  },
+
+  async createDeviceEnrollmentCode(payload: any) {
+    await delay(50);
+    return {
+      enrollmentCode: 'DEV-9876-TEST',
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    };
+  },
+
+  async approveDevice(deviceId: string) {
+    await delay(50);
+    return { success: true, deviceId, status: 'ENROLLED' };
+  },
+
+  async suspendDevice(deviceId: string, reason?: string) {
+    await delay(50);
+    return { success: true, deviceId, status: 'SUSPENDED', reason };
+  },
+
+  async revokeDevice(deviceId: string, reason?: string) {
+    await delay(50);
+    return { success: true, deviceId, status: 'REVOKED', reason };
+  },
+
+  async getFlaggedEvents() {
+    await delay(50);
+    return {
+      entries: [
+        {
+          id: 'flag-001',
+          eventType: 'CLASS_ATTENDANCE',
+          issueType: 'CLOCK_SKEW_DETECTED' as const,
+          personName: 'Chinedu Obi',
+          personIdentifier: 'CSC/2022/104',
+          courseCode: 'CSC 201',
+          humanDeviceId: 'WS-ICT-01',
+          timestamp: new Date().toISOString(),
+          status: 'FLAGGED' as const,
+          evidence: {
+            clockSkewMs: 4200,
+          },
+        },
+      ],
+      total: 1,
+    };
+  },
+
+  async getFlaggedEventDetails(id: string) {
+    await delay(50);
+    return { id, details: 'Event details' };
+  },
+
+  async acknowledgeFlaggedEvent(id: string, notes: string) {
+    await delay(50);
+    return { success: true, id, status: 'ACKNOWLEDGED', notes };
+  },
+
+  async getSyncHealthOverview() {
+    await delay(50);
+    return {
+      totalDevices: 8,
+      onlineDevices: 7,
+      totalPendingEvents: 12,
+      averageLatencyMs: 84,
+      anomalousDevicesCount: 1,
+      devices: [
+        {
+          deviceId: 'dev-001',
+          humanDeviceId: 'WS-ICT-01',
+          role: 'WORKSTATION' as const,
+          assignedLocation: 'ICT Lab 1',
+          pendingOutboxCount: 0,
+          lastSyncAt: new Date().toISOString(),
+          status: 'HEALTHY' as const,
+        },
+      ],
+    };
+  },
+
+  async getDeviceSyncHealth(deviceId: string) {
+    await delay(50);
+    return { deviceId, status: 'HEALTHY' };
+  },
+
+  async getAlerts() {
+    await delay(50);
+    return [
+      {
+        id: 'alt-001',
+        type: 'SILENT_DEVICE' as const,
+        severity: 'WARNING' as const,
+        deviceId: 'dev-002',
+        humanDeviceId: 'GT-MAIN-01',
+        title: 'Missed Heartbeat',
+        message: 'Gate terminal GT-MAIN-01 missed 3 heartbeat intervals.',
+        detectedAt: new Date().toISOString(),
+      },
+    ];
+  },
+
+  async getAlertsSummary() {
+    await delay(50);
+    return { total: 1, critical: 0, warning: 1 };
+  },
 };

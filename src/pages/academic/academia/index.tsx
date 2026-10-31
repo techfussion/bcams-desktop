@@ -9,6 +9,7 @@ import { PoliciesTab } from './policies-tab';
 import { CapturersTab } from './capturers-tab';
 import { SessionsProgressionTab } from './sessions-progression-tab';
 import { StatCardSkeleton } from '@/components/common/empty-error-states';
+import { OfflineNotice } from '@/components/common/offline-notice';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
 import type { Department, Staff, Student, Policy, AcademicSession } from '@/types';
@@ -61,6 +62,7 @@ export function AcademiaPage() {
       />
 
       <div className="flex-1 p-6 space-y-6">
+        <OfflineNotice message="You are currently offline. Changes to departments, policies, and capturer roles require a live backend connection." />
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="bg-slate-100 p-1 rounded-xl h-auto flex flex-wrap gap-1 border border-border/60">
             <TabsTrigger

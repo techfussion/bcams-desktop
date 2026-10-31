@@ -8,7 +8,6 @@ import { SessionDetailsPage } from '@/pages/sessions/details';
 import { GateRecordsPage } from '@/pages/gate/records';
 import { LoginPage } from '@/pages/auth/login';
 import { AcademiaPage } from '@/pages/academic/academia';
-import { SettingsPage } from '@/pages/settings';
 import { CoursesPage } from '@/pages/academic/courses';
 import { LecturersPage } from '@/pages/people/lecturers';
 import { StaffPage } from '@/pages/people/staff';
@@ -138,20 +137,6 @@ describe('BCAMS — Sessions, Attendance Tables, Session Details & Gate Attendan
       });
       expect(screen.queryByText(/FR-4\.1/i)).toBeNull();
       unmountPol();
-
-      // Settings Page
-      const { unmount: unmountSet } = render(
-        <MemoryRouter>
-          <SettingsPage />
-        </MemoryRouter>
-      );
-      await waitFor(() => {
-        expect(screen.getByText('Settings')).toBeTruthy();
-      });
-      expect(screen.queryByText(/\(FR-4\)/i)).toBeNull();
-      expect(screen.queryByText(/FR-4:/i)).toBeNull();
-      expect(screen.queryByText(/FR-3:/i)).toBeNull();
-      unmountSet();
 
       // Courses Page
       const { unmount: unmountCrs } = render(

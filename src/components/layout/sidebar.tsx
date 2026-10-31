@@ -9,7 +9,8 @@ import { useAuthStore } from '@/stores/auth-store';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, CalendarCheck, Fingerprint, Users, GraduationCap,
-  Building2, BookOpen, ShieldCheck, BarChart3,
+  Building2, BookOpen, ShieldCheck, BarChart3, ShieldAlert, Activity,
+  Laptop, UserCheck, History,
   DoorOpen, Settings, LogOut, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import type { User } from '@/types';
@@ -113,6 +114,46 @@ const sidebarItems: SidebarItem[] = [
     path: '/reports',
     icon: <BarChart3 className="h-[18px] w-[18px]" />,
     visible: user => canViewReports(user) && !isSessionCapturer(user),
+  },
+
+  // 16. Flagged-Event Review Queue (L12 — Super Admin, HOD, Lecturer)
+  {
+    label: 'Review Queue',
+    path: '/review-queue',
+    icon: <ShieldAlert className="h-[18px] w-[18px]" />,
+    visible: user => (isSuperAdmin(user) || isHOD(user) || isLecturer(user)) && !isSessionCapturer(user),
+  },
+
+  // 17. Fleet Sync Health & Anomaly Monitoring (Super Admin & HOD)
+  {
+    label: 'Sync Health',
+    path: '/sync-health',
+    icon: <Activity className="h-[18px] w-[18px]" />,
+    visible: user => (isSuperAdmin(user) || isHOD(user)) && !isSessionCapturer(user),
+  },
+
+  // 18. Device Fleet Console (Super Admin ONLY)
+  {
+    label: 'Devices',
+    path: '/admin/devices',
+    icon: <Laptop className="h-[18px] w-[18px]" />,
+    visible: user => isSuperAdmin(user) && !isSessionCapturer(user),
+  },
+
+  // 19. User Account Management (Super Admin ONLY)
+  {
+    label: 'Accounts',
+    path: '/admin/accounts',
+    icon: <UserCheck className="h-[18px] w-[18px]" />,
+    visible: user => isSuperAdmin(user) && !isSessionCapturer(user),
+  },
+
+  // 20. Cryptographic Audit Log Viewer (Super Admin ONLY)
+  {
+    label: 'Audit Log',
+    path: '/admin/audit',
+    icon: <ShieldCheck className="h-[18px] w-[18px]" />,
+    visible: user => isSuperAdmin(user) && !isSessionCapturer(user),
   },
 ];
 

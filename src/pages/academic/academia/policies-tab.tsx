@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { StepUpModal } from '@/components/auth/step-up-modal';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
 import { captureCurrentCoordinates } from '@/services/geolocation-service';
@@ -47,6 +48,11 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     timestamp: string;
   } | null>(null);
   const [isSavingGeofence, setIsSavingGeofence] = useState(false);
+
+  // Critical Action Step-Up Modal state (C1.2 / C2.8)
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpTitle, setStepUpTitle] = useState('');
+  const [pendingCriticalAction, setPendingCriticalAction] = useState<(() => Promise<void>) | null>(null);
 
   // Initialize values from active institutional policies
   useEffect(() => {
@@ -128,7 +134,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
   };
 
   // Confirm and persist captured geofence coordinates
-  const handleConfirmSaveGeofence = async () => {
+  const executeSaveGeofence = async () => {
     if (!pendingCapture) return;
     setIsSavingGeofence(true);
     try {
@@ -172,9 +178,15 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     }
   };
 
+  const handleConfirmSaveGeofence = () => {
+    if (!pendingCapture) return;
+    setStepUpTitle('Update Institutional Geofence Boundary');
+    setPendingCriticalAction(() => executeSaveGeofence);
+    setStepUpOpen(true);
+  };
+
   // Save all numerical institutional policies
-  const handleSaveNumericalPolicies = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSaveNumericalPolicies = async () => {
     setIsSavingPolicies(true);
     try {
       await api.saveInstitutionalPolicies([
@@ -231,6 +243,13 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     } finally {
       setIsSavingPolicies(false);
     }
+  };
+
+  const handleSaveNumericalPolicies = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStepUpTitle('Update Institutional Attendance Policies');
+    setPendingCriticalAction(() => executeSaveNumericalPolicies);
+    setStepUpOpen(true);
   };
 
   return (
@@ -567,6 +586,24 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
           </form>
         </CardContent>
       </Card>
+
+      {/* Critical Action Step-Up Authentication Modal (C1.2 / C2.8) */}
+      <StepUpModal
+        isOpen={stepUpOpen}
+        actionTitle={stepUpTitle}
+        onSuccess={() => {
+          setStepUpOpen(false);
+          if (pendingCriticalAction) {
+            const action = pendingCriticalAction;
+            setPendingCriticalAction(null);
+            action();
+          }
+        }}
+        onCancel={() => {
+          setStepUpOpen(false);
+          setPendingCriticalAction(null);
+        }}
+      />
     </div>
   );
 }

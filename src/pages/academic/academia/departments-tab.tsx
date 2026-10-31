@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { DepartmentFormDialog } from '@/components/academic/department-form-dialog';
+import { StepUpModal } from '@/components/auth/step-up-modal';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
 import type { Department, Staff } from '@/types';
@@ -59,6 +60,11 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
   // Remove HOD confirmation state
   const [deptToRemoveHOD, setDeptToRemoveHOD] = useState<Department | null>(null);
   const [isRemovingHOD, setIsRemovingHOD] = useState(false);
+
+  // Critical Action Step-Up Modal state (C1.2 / C2.8)
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpTitle, setStepUpTitle] = useState('');
+  const [pendingCriticalAction, setPendingCriticalAction] = useState<(() => Promise<void>) | null>(null);
 
   const filteredDepartments = departments.filter((dept) => {
     const q = searchQuery.toLowerCase();
@@ -127,7 +133,7 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     setSelectedStaffId('');
   };
 
-  const handleAssignHOD = async () => {
+  const executeAssignHOD = async () => {
     if (!hodModalDept || !selectedStaffId) return;
     setIsAssigningHOD(true);
     try {
@@ -151,7 +157,14 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     }
   };
 
-  const handleConfirmRemoveHOD = async () => {
+  const handleAssignHOD = () => {
+    if (!hodModalDept || !selectedStaffId) return;
+    setStepUpTitle(`Assign Head of Department for ${hodModalDept.name}`);
+    setPendingCriticalAction(() => executeAssignHOD);
+    setStepUpOpen(true);
+  };
+
+  const executeRemoveHOD = async () => {
     if (!deptToRemoveHOD) return;
     setIsRemovingHOD(true);
     try {
@@ -173,6 +186,13 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     } finally {
       setIsRemovingHOD(false);
     }
+  };
+
+  const handleConfirmRemoveHOD = () => {
+    if (!deptToRemoveHOD) return;
+    setStepUpTitle(`Remove Head of Department from ${deptToRemoveHOD.name}`);
+    setPendingCriticalAction(() => executeRemoveHOD);
+    setStepUpOpen(true);
   };
 
   // Eligible staff for HOD assignment (academic or any staff with staff identity)
@@ -468,6 +488,24 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Critical Action Step-Up Authentication Modal (C1.2 / C2.8) */}
+      <StepUpModal
+        isOpen={stepUpOpen}
+        actionTitle={stepUpTitle}
+        onSuccess={() => {
+          setStepUpOpen(false);
+          if (pendingCriticalAction) {
+            const action = pendingCriticalAction;
+            setPendingCriticalAction(null);
+            action();
+          }
+        }}
+        onCancel={() => {
+          setStepUpOpen(false);
+          setPendingCriticalAction(null);
+        }}
+      />
     </div>
   );
 }

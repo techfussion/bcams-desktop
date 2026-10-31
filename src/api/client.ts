@@ -688,4 +688,160 @@ export class RealApiClient implements BcamsApi {
   async getSyncState(): Promise<SyncState> {
     return this.request('/sync/health');
   }
+
+  // ─── ACCOUNT MANAGEMENT (C2.8) ──────────────────────────────────────────
+
+  async getAdminUsers(): Promise<any[]> {
+    return this.request('/admin-users');
+  }
+
+  async inviteAdminUser(payload: { email: string; role: string; departmentId?: string; fullName?: string }): Promise<any> {
+    return this.request('/auth/invitations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async resendInvitation(accountId: string): Promise<any> {
+    return this.request(`/auth/invitations/${accountId}/resend`, {
+      method: 'POST',
+    });
+  }
+
+  async sendAdminResetLink(accountId: string): Promise<any> {
+    return this.request(`/auth/admin/reset-link/${accountId}`, {
+      method: 'POST',
+    });
+  }
+
+  async updateAdminUserStatus(accountId: string, status: string): Promise<any> {
+    return this.request(`/admin/users/${accountId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async updateAdminUserRole(accountId: string, role: string): Promise<any> {
+    return this.request(`/admin-users/${accountId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  }
+
+  async deactivateAdminUser(accountId: string): Promise<any> {
+    return this.request(`/admin-users/${accountId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async revokeUserSessions(accountId: string): Promise<any> {
+    return this.request(`/admin/users/${accountId}/revoke-sessions`, {
+      method: 'POST',
+    });
+  }
+
+  // ─── AUDIT VIEWER (C2.8) ─────────────────────────────────────────────────
+
+  async getAuditLogs(filters?: { action?: string; actorId?: string; entityType?: string; startDate?: string; endDate?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number; page: number; limit: number }> {
+    const params = new URLSearchParams();
+    if (filters?.action) params.append('action', filters.action);
+    if (filters?.actorId) params.append('actorId', filters.actorId);
+    if (filters?.entityType) params.append('entityType', filters.entityType);
+    if (filters?.startDate) params.append('startDate', filters.startDate);
+    if (filters?.endDate) params.append('endDate', filters.endDate);
+    if (filters?.page) params.append('page', String(filters.page));
+    if (filters?.limit) params.append('limit', String(filters.limit));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/audit-logs${qs}`);
+  }
+
+  async exportAuditLogs(filters?: Record<string, any>): Promise<string> {
+    const params = new URLSearchParams(filters);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/audit-logs/export${qs}`);
+  }
+
+  async verifyAuditChain(): Promise<{ verified: boolean; chainLength?: number; rootHash?: string; currentHash?: string; message?: string }> {
+    return this.request('/audit-logs/verify');
+  }
+
+  async getLatestAuditCheckpoint(): Promise<any> {
+    return this.request('/audit-logs/checkpoint/latest');
+  }
+
+  // ─── DEVICE CONSOLE (C2.8) ───────────────────────────────────────────────
+
+  async getAdminDevices(): Promise<any[]> {
+    return this.request('/admin/devices');
+  }
+
+  async createDeviceEnrollmentCode(payload: { role: string; assignedLocation?: string; scannerSerial?: string }): Promise<{ enrollmentCode: string; expiresAt: string }> {
+    return this.request('/admin/devices/enrollment-codes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async approveDevice(deviceId: string): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/approve`, {
+      method: 'POST',
+    });
+  }
+
+  async suspendDevice(deviceId: string, reason?: string): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/suspend`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async revokeDevice(deviceId: string, reason?: string): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  // ─── FLAGGED-EVENT REVIEW QUEUE (C2.8 / L12) ─────────────────────────────
+
+  async getFlaggedEvents(filters?: { eventType?: string; issueType?: string; status?: string; departmentId?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number }> {
+    const params = new URLSearchParams();
+    if (filters?.eventType) params.append('eventType', filters.eventType);
+    if (filters?.issueType) params.append('issueType', filters.issueType);
+    if (filters?.status) params.append('status', filters.status);
+    if (filters?.departmentId) params.append('departmentId', filters.departmentId);
+    if (filters?.page) params.append('page', String(filters.page));
+    if (filters?.limit) params.append('limit', String(filters.limit));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/review-queue/flagged-events${qs}`);
+  }
+
+  async getFlaggedEventDetails(id: string): Promise<any> {
+    return this.request(`/review-queue/events/${id}`);
+  }
+
+  async acknowledgeFlaggedEvent(id: string, notes: string): Promise<any> {
+    return this.request(`/review-queue/events/${id}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    });
+  }
+
+  // ─── SYNC HEALTH & FLEET ALERTS (C2.8) ───────────────────────────────────
+
+  async getSyncHealthOverview(): Promise<any> {
+    return this.request('/sync-health/overview');
+  }
+
+  async getDeviceSyncHealth(deviceId: string): Promise<any> {
+    return this.request(`/sync-health/devices/${deviceId}`);
+  }
+
+  async getAlerts(): Promise<any[]> {
+    return this.request('/alerts');
+  }
+
+  async getAlertsSummary(): Promise<any> {
+    return this.request('/alerts/summary');
+  }
 }

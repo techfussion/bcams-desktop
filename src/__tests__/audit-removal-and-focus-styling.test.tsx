@@ -26,8 +26,8 @@ describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus 
     cleanup();
   });
 
-  describe('1. Audit Log Page & Navigation Removal', () => {
-    it('verifies Audit Log is completely absent from Sidebar navigation', () => {
+  describe('1. Audit Log Page & Navigation (C2.8 Restored)', () => {
+    it('verifies Audit Log is present in Sidebar navigation for Super Admin', () => {
       render(
         <MemoryRouter initialEntries={['/']}>
           <Sidebar />
@@ -38,8 +38,8 @@ describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus 
       expect(screen.getByText('Dashboard')).toBeTruthy();
       expect(screen.getByText('Reports')).toBeTruthy();
 
-      // Verify Audit Log is not in sidebar
-      expect(screen.queryByText('Audit Log')).toBeNull();
+      // In C2.8, Audit Log is restored for Super Admin
+      expect(screen.getByText('Audit Log')).toBeTruthy();
     });
 
     it('verifies Audit Log is absent from Command Palette items', () => {
@@ -52,18 +52,14 @@ describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus 
       expect(screen.queryByText('Audit Log')).toBeNull();
     });
 
-    it('redirects former /audit route to dashboard in App router', async () => {
+    it('routes /audit to the new audit viewer in App router', async () => {
       window.location.hash = '#/audit';
 
       render(<App />);
 
       await waitFor(() => {
-        expect(screen.getAllByText('Dashboard').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Audit Log Viewer').length).toBeGreaterThan(0);
       });
-
-      // No Audit Log heading or interface rendered
-      expect(screen.queryByRole('heading', { name: /^Audit Log$/i })).toBeNull();
-      expect(screen.queryByText('Immutable, tamper-evident audit trail')).toBeNull();
     });
 
     it('preserves underlying audit logging API and operational records', async () => {
@@ -133,16 +129,18 @@ describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus 
     });
   });
 
-  describe('3. Devices Page Removal & Preserved Hardware/Gate Workflows', () => {
-    it('verifies Trusted Devices is completely absent from Sidebar navigation', () => {
+  describe('3. Devices Page & Preserved Hardware/Gate Workflows (C2.8 Restored)', () => {
+    it('verifies Devices is present in Sidebar navigation for Super Admin', () => {
       render(
         <MemoryRouter initialEntries={['/']}>
           <Sidebar />
         </MemoryRouter>
       );
 
+      // Obsolete pre-C0 "Trusted Devices" label remains absent
       expect(screen.queryByText('Trusted Devices')).toBeNull();
-      expect(screen.queryByText('Devices')).toBeNull();
+      // In C2.8, modern Device Console is accessible for Super Admin
+      expect(screen.getByText('Devices')).toBeTruthy();
     });
 
     it('verifies Trusted Devices is absent from Command Palette items', () => {
@@ -155,18 +153,14 @@ describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus 
       expect(screen.queryByText('Trusted Devices')).toBeNull();
     });
 
-    it('redirects former /devices route to dashboard in App router', async () => {
+    it('routes /devices to the new device console in App router', async () => {
       window.location.hash = '#/devices';
 
       render(<App />);
 
       await waitFor(() => {
-        expect(screen.getAllByText('Dashboard').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Device Console').length).toBeGreaterThan(0);
       });
-
-      // No Devices heading or interface rendered
-      expect(screen.queryByRole('heading', { name: /^Trusted Devices$/i })).toBeNull();
-      expect(screen.queryByText(/Trusted Physical Capture Endpoints/i)).toBeNull();
     });
 
     it('does not render obsolete Capture Devices card or endpoints indicator on dashboard', async () => {
