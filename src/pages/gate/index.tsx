@@ -13,9 +13,10 @@ import { scannerService } from '@/services/scanner-service';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatTime } from '@/lib/utils';
 import type { ScannerState, ClockEvent, Staff } from '@/types';
+import { KioskExitDialog } from '@/components/device/kiosk-exit-dialog';
 import {
   DoorOpen, LogIn, LogOut, CheckCircle2, AlertTriangle,
-  Clock, ShieldCheck, Fingerprint, RefreshCw,
+  Clock, ShieldCheck, Fingerprint, RefreshCw, Lock,
 } from 'lucide-react';
 
 interface ScanFeedback {
@@ -38,6 +39,7 @@ export function GateAttendancePage() {
   const [lastScanResult, setLastScanResult] = useState<ScanFeedback | null>(null);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [scanCounter, setScanCounter] = useState(0);
+  const [isKioskExitOpen, setIsKioskExitOpen] = useState(false);
 
   // Local turnstile activity feed (scans processed at this physical turnstile endpoint today)
   const [recentTerminalScans, setRecentTerminalScans] = useState<ClockEvent[]>([]);
@@ -233,14 +235,22 @@ export function GateAttendancePage() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => navigate('/login')}
+              onClick={() => setIsKioskExitOpen(true)}
               className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Admin Portal
+              <Lock className="h-3.5 w-3.5" />
+              Exit Kiosk (Admin Portal)
             </Button>
           </div>
         }
+      />
+
+      <KioskExitDialog
+        isOpen={isKioskExitOpen}
+        onClose={() => setIsKioskExitOpen(false)}
+        onSuccess={() => {
+          navigate('/login');
+        }}
       />
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-5xl mx-auto w-full">

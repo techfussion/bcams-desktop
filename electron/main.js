@@ -25,7 +25,7 @@ const {
   isNavigationAllowed,
   shouldAllowWindowOpen,
 } = require('./security-config');
-const { registerSecureIpcHandler } = require('./ipc-allowlist');
+const { registerSecureIpcHandler, setDeviceManager } = require('./ipc-allowlist');
 const { SafeStorageWrapper } = require('./safe-storage');
 const { parseDeepLink } = require('./deep-link');
 const { createRedactingLogger } = require('./logger');
@@ -41,6 +41,8 @@ const {
   },
 } = require('./storage');
 const { TokenManager } = require('./auth/token-manager');
+const { DeviceKeyManager } = require('./device/device-key-manager');
+const { DeviceManager } = require('./device/device-manager');
 
 const logger = createRedactingLogger(console);
 const safeStorageWrapper = new SafeStorageWrapper();
@@ -48,7 +50,24 @@ const safeStorageWrapper = new SafeStorageWrapper();
 let encDb = null;
 let storageAdapter = null;
 let tokenManager = null;
+let deviceKeyManager = null;
+let deviceManager = null;
+let heartbeatInterval = null;
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+
+function applyDeviceModeToWindow(win, mode) {
+  if (!win || win.isDestroyed()) return;
+  if (mode === 'GATE_TERMINAL') {
+    win.setKiosk(true);
+    win.setFullScreen(true);
+    win.setAutoHideMenuBar(true);
+    win.setMenu(null);
+    logger.info('Applied GATE_TERMINAL fullscreen kiosk lockdown to window');
+  } else {
+    win.setKiosk(false);
+    win.setFullScreen(false);
+  }
+}
 
 function initEncryptedDatabase() {
   try {
@@ -57,6 +76,7 @@ function initEncryptedDatabase() {
     const dbPath = path.join(dbDir, 'bcams-data.db');
     const keyPath = path.join(dbDir, 'keys', 'db.key.enc');
     const tokenPath = path.join(dbDir, 'keys', 'refresh.token.enc');
+    const deviceKeyPath = path.join(dbDir, 'keys', 'device-key.enc');
 
     const dbKeyManager = new DbKeyManager(keyPath, safeStorageWrapper);
     encDb = new EncryptedDatabase(dbPath, dbKeyManager);
@@ -67,7 +87,41 @@ function initEncryptedDatabase() {
       getMainWindow: () => mainWindow,
     });
 
-    logger.info('Encrypted SQLite database and TokenManager successfully initialized in WAL mode');
+    deviceKeyManager = new DeviceKeyManager(deviceKeyPath, safeStorageWrapper);
+    deviceManager = new DeviceManager({
+      keyManager: deviceKeyManager,
+      getRawDb: () => encDb ? encDb.getRawDb() : null,
+      getMainWindow: () => mainWindow,
+      appVersion: app.getVersion(),
+      logger,
+      storageDir: dbDir,
+      onWipeComplete: () => {
+        if (encDb) {
+          try { encDb.close(); } catch {}
+          encDb = null;
+        }
+        if (fs.existsSync(dbPath)) {
+          try { fs.unlinkSync(dbPath); } catch {}
+        }
+        if (fs.existsSync(`${dbPath}-wal`)) {
+          try { fs.unlinkSync(`${dbPath}-wal`); } catch {}
+        }
+        if (fs.existsSync(`${dbPath}-shm`)) {
+          try { fs.unlinkSync(`${dbPath}-shm`); } catch {}
+        }
+        if (fs.existsSync(keyPath)) {
+          try { fs.unlinkSync(keyPath); } catch {}
+        }
+        if (fs.existsSync(tokenPath)) {
+          try { fs.unlinkSync(tokenPath); } catch {}
+        }
+        initEncryptedDatabase();
+      },
+    });
+
+    setDeviceManager(deviceManager);
+
+    logger.info('Encrypted SQLite database, DeviceManager, and TokenManager successfully initialized in WAL mode');
   } catch (err) {
     logger.error(`Failed to initialize encrypted database: ${err.message}`);
   }
@@ -160,7 +214,27 @@ function createWindow() {
 
   // Graceful window display
   mainWindow.once('ready-to-show', () => {
+    // Apply Kiosk mode if confirmed GATE_TERMINAL
+    if (deviceManager && deviceManager.getMode() === 'GATE_TERMINAL') {
+      applyDeviceModeToWindow(mainWindow, 'GATE_TERMINAL');
+    }
     mainWindow.show();
+  });
+
+  // Intercept keyboard exit shortcuts in GATE_TERMINAL kiosk mode
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const isGate = deviceManager && deviceManager.getMode() === 'GATE_TERMINAL';
+    if (isGate) {
+      if (
+        input.key === 'F11' ||
+        input.key === 'Escape' ||
+        (input.alt && input.key === 'F4') ||
+        (input.control && (input.key === 'w' || input.key === 'W' || input.key === 'q' || input.key === 'Q')) ||
+        (input.meta && (input.key === 'w' || input.key === 'q'))
+      ) {
+        event.preventDefault();
+      }
+    }
   });
 
   // Disable DevTools in packaged production builds
@@ -421,6 +495,90 @@ registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', (_, data) => {
   return encDb.exportUnsyncedEventsEncrypted(exportPath, data.passkey);
 }, logger);
 
+// 6c. Device Enrollment & Mode Management Handlers (C2.5 / L3 / L4)
+registerSecureIpcHandler(ipcMain, 'device:getStatus', () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  return deviceManager.getState();
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:enroll', async (_, data) => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const result = await deviceManager.enrollDevice({
+    apiBaseUrl: API_BASE_URL,
+    enrollmentCode: data.enrollmentCode,
+    scannerSerial: data.scannerSerial || scannerState.serialNumber,
+    scannerModel: scannerState.model,
+  });
+  return result;
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:pollStatus', async () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const result = await deviceManager.pollStatus(API_BASE_URL);
+  if (result.status === 'ACTIVE' && mainWindow) {
+    applyDeviceModeToWindow(mainWindow, result.deviceRole);
+  }
+  return result;
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:signRequest', (_, data) => {
+  if (!deviceKeyManager) throw new Error('Device key manager not initialized');
+  const signature = deviceKeyManager.signRequest(
+    data.method,
+    data.path,
+    data.body,
+    data.timestamp,
+    data.nonce
+  );
+  const state = deviceManager.getState();
+  return {
+    signature,
+    deviceId: state.deviceId || state.humanDeviceId,
+    timestamp: data.timestamp,
+    nonce: data.nonce,
+  };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:wipe', async () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const result = await deviceManager.wipeDevice(API_BASE_URL);
+  if (mainWindow) {
+    applyDeviceModeToWindow(mainWindow, null);
+  }
+  return result;
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const valid = await deviceManager.verifyAdminPin(data.adminPin);
+  if (!valid) {
+    throw new Error('Invalid Admin PIN');
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setKiosk(false);
+    mainWindow.setFullScreen(false);
+  }
+  logger.info('Kiosk mode exited via authorized Admin PIN');
+  return { success: true };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'gate:clock', async (_, data) => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  logger.info(`Gate clock scan recorded: ${JSON.stringify(data.payload)}`);
+  return { success: true, timestamp: new Date().toISOString() };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const state = deviceManager.getState();
+  return {
+    mode: state.deviceRole,
+    status: state.status,
+    location: state.assignedLocation,
+    scannerConnected: scannerState.connected,
+  };
+}, logger);
+
 // 7. App Initialization & Security Setup
 app.whenReady().then(() => {
   // Protocol handler for app:// scheme (serving renderer assets securely)
@@ -479,6 +637,20 @@ app.whenReady().then(() => {
 
   createWindow();
 
+  // Start continuous heartbeat scheduler (Requirement 7 / SR-003)
+  if (heartbeatInterval) clearInterval(heartbeatInterval);
+  heartbeatInterval = setInterval(async () => {
+    if (deviceManager) {
+      try {
+        await deviceManager.sendHeartbeat(API_BASE_URL, {
+          scannerSerial: scannerState.serialNumber,
+        });
+      } catch (err) {
+        logger.warn(`Heartbeat sync error: ${err.message}`);
+      }
+    }
+  }, 60000);
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
@@ -487,6 +659,10 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (heartbeatInterval) {
+    clearInterval(heartbeatInterval);
+    heartbeatInterval = null;
+  }
   if (encDb) {
     try {
       encDb.close();

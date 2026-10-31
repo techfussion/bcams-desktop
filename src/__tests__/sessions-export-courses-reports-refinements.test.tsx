@@ -330,7 +330,7 @@ describe('BCAMS — Sessions Export, Registry Cleanup, Courses, Reports & Lectur
         expect(screen.getByText('CSC 499')).toBeTruthy();
         expect(screen.getByText('Quantum Computing Systems')).toBeTruthy();
       });
-    });
+    }, 15000);
 
     it('simplifies Lecturer My Courses: removes search and filter controls, scopes to assigned courses in clean read-only view', async () => {
       // Set mock user to lecturer

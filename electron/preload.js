@@ -63,4 +63,35 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     getDiagnostics: (limit) => ipcRenderer.invoke('db:getDiagnostics', limit),
     exportUnsyncedEvents: (passkey, exportPath) => ipcRenderer.invoke('db:exportUnsyncedEvents', passkey, exportPath),
   },
+
+  // Device Identity, Mode & Enrollment (C2.5 / Locked Decisions L3, L4)
+  device: {
+    getStatus: () => ipcRenderer.invoke('device:getStatus'),
+    enroll: (enrollmentCode, scannerSerial) => ipcRenderer.invoke('device:enroll', enrollmentCode, scannerSerial),
+    pollStatus: () => ipcRenderer.invoke('device:pollStatus'),
+    signRequest: (method, path, body, timestamp, nonce) =>
+      ipcRenderer.invoke('device:signRequest', method, path, body, timestamp, nonce),
+    wipe: () => ipcRenderer.invoke('device:wipe'),
+    onStatusChanged: (callback) => {
+      const listener = (_, state) => callback(state);
+      ipcRenderer.on('device:statusChanged', listener);
+      return () => ipcRenderer.removeListener('device:statusChanged', listener);
+    },
+    onUpdateRequired: (callback) => {
+      const listener = (_, info) => callback(info);
+      ipcRenderer.on('device:updateRequired', listener);
+      return () => ipcRenderer.removeListener('device:updateRequired', listener);
+    },
+  },
+
+  // Gate Terminal Kiosk (C2.5 / Locked Decision L4)
+  kiosk: {
+    exit: (adminPin) => ipcRenderer.invoke('kiosk:exit', adminPin),
+  },
+
+  // Gate Operations (C2.5)
+  gate: {
+    clock: (payload) => ipcRenderer.invoke('gate:clock', payload),
+    getTerminalState: () => ipcRenderer.invoke('gate:getTerminalState'),
+  },
 });

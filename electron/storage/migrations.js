@@ -138,11 +138,20 @@ const MIGRATIONS = [
       db.prepare(`
         CREATE TABLE IF NOT EXISTS device_identity (
           device_id TEXT PRIMARY KEY,
-          institution_id TEXT NOT NULL,
+          institution_id TEXT NOT NULL DEFAULT 'DEFAULT',
           public_key TEXT NOT NULL,
           certificate_chain TEXT,
           enrolled_at TEXT NOT NULL,
-          status TEXT NOT NULL
+          status TEXT NOT NULL,
+          device_role TEXT CHECK (device_role IN ('WORKSTATION', 'GATE_TERMINAL')),
+          scanner_serial TEXT,
+          assigned_location TEXT,
+          human_device_id TEXT,
+          min_version TEXT,
+          is_wiped INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT,
+          token TEXT,
+          token_expires_at TEXT
         )
       `).run();
 

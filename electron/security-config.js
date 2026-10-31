@@ -7,6 +7,7 @@
  * Satisfies: SR-031, SR-032, SR-036, Locked Decision L7.
  */
 const path = require('path');
+const crypto = require('crypto');
 
 const APP_CUSTOM_SCHEME = 'app';
 
@@ -79,6 +80,14 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'db:verifyOfflineCredentials',
   'db:getDiagnostics',
   'db:exportUnsyncedEvents',
+  'device:getStatus',
+  'device:enroll',
+  'device:pollStatus',
+  'device:signRequest',
+  'device:wipe',
+  'kiosk:exit',
+  'gate:clock',
+  'gate:getTerminalState',
 ]);
 
 const VALID_TRANSPORTS = new Set(['usb', 'bluetooth', 'none']);
@@ -173,6 +182,47 @@ const IPC_SCHEMAS = {
       }
       const exportPath = args && args[1] !== undefined ? String(args[1]) : undefined;
       return { valid: true, data: { passkey, exportPath } };
+    },
+  },
+  'device:enroll': {
+    validate: (args) => {
+      const enrollmentCode = args && args[0];
+      if (typeof enrollmentCode !== 'string' || enrollmentCode.trim().length === 0) {
+        return { valid: false, error: 'Invalid enrollmentCode: must be non-empty string.' };
+      }
+      const scannerSerial = args[1] !== undefined ? String(args[1]) : undefined;
+      return { valid: true, data: { enrollmentCode, scannerSerial } };
+    },
+  },
+  'device:signRequest': {
+    validate: (args) => {
+      const method = args && args[0];
+      const pathUrl = args && args[1];
+      if (typeof method !== 'string' || typeof pathUrl !== 'string') {
+        return { valid: false, error: 'Invalid method or path for device:signRequest.' };
+      }
+      const body = args[2];
+      const timestamp = args[3] !== undefined ? String(args[3]) : new Date().toISOString();
+      const nonce = args[4] !== undefined ? String(args[4]) : crypto.randomBytes(16).toString('hex');
+      return { valid: true, data: { method, path: pathUrl, body, timestamp, nonce } };
+    },
+  },
+  'kiosk:exit': {
+    validate: (args) => {
+      const adminPin = args && args[0];
+      if (typeof adminPin !== 'string' || adminPin.trim().length === 0) {
+        return { valid: false, error: 'Invalid adminPin: must be non-empty string.' };
+      }
+      return { valid: true, data: { adminPin } };
+    },
+  },
+  'gate:clock': {
+    validate: (args) => {
+      const payload = args && args[0];
+      if (!payload || typeof payload !== 'object') {
+        return { valid: false, error: 'Invalid payload for gate:clock: must be object.' };
+      }
+      return { valid: true, data: { payload } };
     },
   },
 };

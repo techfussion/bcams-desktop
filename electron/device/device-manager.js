@@ -1,0 +1,620 @@
+/**
+ * BCAMS Desktop — Device Manager & Mode Enforcement (C2.5 / Locked Decisions L3, L4 / SR-001, SR-003, SR-008)
+ *
+ * Implements:
+ * - Device identity lifecycle: UNENROLLED -> PENDING -> ACTIVE -> SUSPENDED -> REVOKED
+ * - First-run enrollment challenge-response ceremony
+ * - Server-confirmed mode determination: WORKSTATION vs GATE_TERMINAL
+ * - Fail-closed main process mode enforcement on all IPC channels
+ * - Continuous device heartbeat reporting, minimum-version enforcement, and scanner serial validation
+ * - Remote revocation and atomic local wipe routine
+ * - Admin PIN kiosk exit verification
+ */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+// Channels classified by device mode trust boundaries
+const WORKSTATION_ONLY_CHANNELS = new Set([
+  'auth:storeTokens',
+  'auth:getAccessToken',
+  'auth:refreshToken',
+  'auth:clearTokens',
+  'auth:hasSession',
+  'auth:getDeepLinkPayload',
+  'db:getReferenceData',
+  'db:verifyOfflineCredentials',
+]);
+
+const GATE_ONLY_CHANNELS = new Set([
+  'gate:clock',
+  'gate:getTerminalState',
+  'kiosk:exit',
+]);
+
+const ENROLLMENT_AND_INFRA_CHANNELS = new Set([
+  'app:getVersion',
+  'app:getPlatform',
+  'app:getSystemTime',
+  'window:minimize',
+  'window:maximize',
+  'window:close',
+  'scanner:getStatus',
+  'scanner:connect',
+  'scanner:disconnect',
+  'scanner:setTransport',
+  'scanner:cancelCapture',
+  'storage:isAvailable',
+  'storage:encryptString',
+  'storage:decryptString',
+  'device:getStatus',
+  'device:getInfo',
+  'device:enroll',
+  'device:pollStatus',
+  'device:signRequest',
+  'device:wipe',
+]);
+
+class DeviceManager {
+  /**
+   * @param {object} options
+   * @param {import('./device-key-manager').DeviceKeyManager} options.keyManager
+   * @param {() => any} options.getRawDb Function returning the raw better-sqlite3 database handle
+   * @param {() => void} [options.onWipeComplete] Callback when wipe completes to re-initialize DB
+   * @param {() => import('electron').BrowserWindow | null} [options.getMainWindow]
+   * @param {string} [options.appVersion]
+   * @param {object} [options.logger]
+   */
+  constructor({
+    keyManager,
+    getRawDb,
+    onWipeComplete,
+    getMainWindow = () => null,
+    appVersion = '1.0.0',
+    logger = console,
+    storageDir = '',
+  }) {
+    this.keyManager = keyManager;
+    this.getRawDb = getRawDb;
+    this.onWipeComplete = onWipeComplete;
+    this.getMainWindow = getMainWindow;
+    this.appVersion = appVersion;
+    this.logger = logger;
+    this.storageDir = storageDir;
+
+    this.cachedRecord = null;
+    this.updateRequired = false;
+    this.minVersion = null;
+  }
+
+  /**
+   * Reads current device record from SQLite `device_identity` table.
+   * @returns {object|null}
+   */
+  getDeviceRecord() {
+    try {
+      const db = this.getRawDb();
+      if (!db) return null;
+      const row = db.prepare('SELECT * FROM device_identity LIMIT 1').get();
+      this.cachedRecord = row || null;
+      return row || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Returns current high-level device state.
+   */
+  getState() {
+    const record = this.getDeviceRecord();
+    const hasKey = this.keyManager.hasKey();
+
+    if (!record || !hasKey) {
+      return {
+        isEnrolled: false,
+        status: 'UNENROLLED',
+        deviceRole: null,
+        deviceId: null,
+        humanDeviceId: null,
+        publicKeyFingerprint: hasKey ? this.keyManager.getPublicKeyFingerprint() : null,
+        scannerSerial: null,
+        assignedLocation: null,
+        updateRequired: this.updateRequired,
+        minVersion: this.minVersion,
+        appVersion: this.appVersion,
+      };
+    }
+
+    return {
+      isEnrolled: record.status !== 'UNENROLLED' && record.is_wiped === 0,
+      status: record.status,
+      deviceRole: record.device_role || null,
+      deviceId: record.device_id,
+      humanDeviceId: record.human_device_id || record.device_id,
+      publicKeyFingerprint: this.keyManager.getPublicKeyFingerprint(),
+      scannerSerial: record.scanner_serial || null,
+      assignedLocation: record.assigned_location || null,
+      updateRequired: this.updateRequired,
+      minVersion: this.minVersion,
+      appVersion: this.appVersion,
+    };
+  }
+
+  /**
+   * Returns current confirmed device mode: 'WORKSTATION', 'GATE_TERMINAL', or null.
+   * @returns {'WORKSTATION'|'GATE_TERMINAL'|null}
+   */
+  getMode() {
+    const state = this.getState();
+    if (state.status !== 'ACTIVE') return null;
+    return state.deviceRole;
+  }
+
+  /**
+   * Asserts whether an IPC channel is permitted under the current device mode.
+   * Fails closed with typed error `DEVICE_MODE_VIOLATION` or `DEVICE_NOT_ACTIVE`.
+   *
+   * @param {string} channel
+   */
+  assertChannelAllowed(channel) {
+    // 1. Enrollment & infrastructure channels are always permitted
+    if (ENROLLMENT_AND_INFRA_CHANNELS.has(channel)) {
+      return;
+    }
+
+    const state = this.getState();
+
+    // 2. Operational channels require ACTIVE status
+    if (state.status !== 'ACTIVE') {
+      throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
+    }
+
+    const role = state.deviceRole;
+
+    // 3. Workstation mode prohibits Gate channels
+    if (role === 'WORKSTATION') {
+      if (GATE_ONLY_CHANNELS.has(channel)) {
+        throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Workstation devices.`);
+      }
+    }
+
+    // 4. Gate Terminal mode prohibits Workstation/User Auth channels
+    if (role === 'GATE_TERMINAL') {
+      if (WORKSTATION_ONLY_CHANNELS.has(channel)) {
+        throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
+      }
+    }
+  }
+
+  /**
+   * Requests an enrollment challenge from the backend (Item 11 / L3).
+   * @param {string} apiBaseUrl
+   */
+  async requestEnrollmentChallenge(apiBaseUrl) {
+    const res = await fetch(`${apiBaseUrl}/devices/enroll/challenge`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Platform': 'bcams-desktop',
+      },
+    });
+
+    if (!res.ok) {
+      const errorText = await res.text();
+      throw new Error(`Failed to request enrollment challenge: ${res.status} ${errorText}`);
+    }
+
+    return await res.json();
+  }
+
+  /**
+   * Submits first-run device enrollment challenge-response ceremony.
+   *
+   * @param {object} params
+   * @param {string} params.apiBaseUrl
+   * @param {string} params.enrollmentCode
+   * @param {string} [params.scannerSerial]
+   * @param {string} [params.scannerModel]
+   */
+  async enrollDevice({
+    apiBaseUrl,
+    enrollmentCode,
+    scannerSerial = 'ZK-4500-DESKTOP-01',
+    scannerModel = 'ZKTeco Live20R',
+  }) {
+    if (!enrollmentCode || typeof enrollmentCode !== 'string') {
+      throw new Error('Valid Crockford Base32 enrollment code is required');
+    }
+
+    const normalizedCode = enrollmentCode.trim().toUpperCase();
+
+    // 1. Get or generate ECDSA P-256 key pair
+    let keyInfo;
+    if (this.keyManager.hasKey()) {
+      keyInfo = this.keyManager.loadKey();
+    } else {
+      keyInfo = this.keyManager.generateAndWrapKeyPair();
+    }
+
+    // 2. Request enrollment challenge
+    const challengeData = await this.requestEnrollmentChallenge(apiBaseUrl);
+    const challenge = challengeData.challenge;
+
+    // 3. Sign proof of possession:
+    // message = `${challenge}\n${normalizedCode}\n${fingerprint}\n${scannerSerial}`
+    const proofMessage = `${challenge}\n${normalizedCode}\n${keyInfo.fingerprint}\n${scannerSerial}`;
+    const proofOfPossession = this.keyManager.sign(proofMessage);
+
+    // 4. Construct submission DTO
+    const submission = {
+      enrollmentCode: normalizedCode,
+      publicKey: keyInfo.publicKey,
+      scannerSerial,
+      scannerModel,
+      os: `${process.platform}-${process.arch}`,
+      appVersion: this.appVersion,
+      hostname: os.hostname(),
+      hardwareFingerprint: crypto.createHash('sha256').update(os.hostname() + process.arch).digest('hex').substring(0, 32),
+      challenge,
+      proofOfPossession,
+    };
+
+    // 5. Submit enrollment to backend
+    const res = await fetch(`${apiBaseUrl}/devices/enroll`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Platform': 'bcams-desktop',
+      },
+      body: JSON.stringify(submission),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Enrollment submission rejected: ${res.status} ${err}`);
+    }
+
+    const result = await res.json();
+    // Expected result: { deviceId, humanDeviceId, status: 'PENDING', publicKeyFingerprint, pendingExpiresAt }
+
+    // 6. Record in local SQLite device_identity table
+    const db = this.getRawDb();
+    if (db) {
+      db.prepare('DELETE FROM device_identity').run();
+      db.prepare(`
+        INSERT INTO device_identity (
+          device_id, institution_id, public_key, enrolled_at, status,
+          scanner_serial, human_device_id, is_wiped, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+      `).run(
+        result.deviceId,
+        'DEFAULT',
+        keyInfo.publicKey,
+        new Date().toISOString(),
+        'PENDING',
+        scannerSerial,
+        result.humanDeviceId || result.deviceId,
+        new Date().toISOString()
+      );
+    }
+
+    return this.getState();
+  }
+
+  /**
+   * Polls device approval status from the backend (Item 11 / L3).
+   * When status becomes ACTIVE, issues scoped rotating token and sets device role.
+   *
+   * @param {string} apiBaseUrl
+   */
+  async pollStatus(apiBaseUrl) {
+    const record = this.getDeviceRecord();
+    if (!record || !record.device_id) {
+      return this.getState();
+    }
+
+    const deviceId = record.device_id;
+    const res = await fetch(`${apiBaseUrl}/devices/status/${encodeURIComponent(deviceId)}`, {
+      headers: { 'X-Client-Platform': 'bcams-desktop' },
+    });
+
+    if (!res.ok) {
+      return this.getState();
+    }
+
+    const data = await res.json();
+    const serverStatus = data.status; // 'PENDING', 'ACTIVE', 'SUSPENDED', 'REVOKED'
+
+    const db = this.getRawDb();
+
+    // Handle transition to ACTIVE
+    if (serverStatus === 'ACTIVE' && record.status !== 'ACTIVE') {
+      // 1. Issue device token
+      const tokenResult = await this.issueDeviceToken(apiBaseUrl, deviceId, record.scanner_serial);
+
+      if (db) {
+        db.prepare(`
+          UPDATE device_identity SET
+            status = 'ACTIVE',
+            device_role = ?,
+            assigned_location = ?,
+            token = ?,
+            token_expires_at = ?,
+            updated_at = ?
+          WHERE device_id = ?
+        `).run(
+          tokenResult.deviceRole,
+          tokenResult.assignedLocation || null,
+          tokenResult.deviceToken,
+          tokenResult.expiresAt || null,
+          new Date().toISOString(),
+          deviceId
+        );
+      }
+
+      this.cachedRecord = null;
+      this._notifyRendererStatusChanged();
+      return this.getState();
+    }
+
+    // Handle SUSPENDED
+    if (serverStatus === 'SUSPENDED' && record.status !== 'SUSPENDED') {
+      if (db) {
+        db.prepare(`UPDATE device_identity SET status = 'SUSPENDED', updated_at = ? WHERE device_id = ?`)
+          .run(new Date().toISOString(), deviceId);
+      }
+      this.cachedRecord = null;
+      this._notifyRendererStatusChanged();
+      return this.getState();
+    }
+
+    // Handle REVOKED -> Trigger wipe
+    if (serverStatus === 'REVOKED') {
+      await this.wipeDevice(apiBaseUrl);
+      return this.getState();
+    }
+
+    return this.getState();
+  }
+
+  /**
+   * Issues device token via POST /devices/token using dual-factor request signing.
+   *
+   * @param {string} apiBaseUrl
+   * @param {string} deviceId
+   * @param {string} [scannerSerial]
+   */
+  async issueDeviceToken(apiBaseUrl, deviceId, scannerSerial) {
+    const timestamp = new Date().toISOString();
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const pathUrl = '/devices/token';
+    const method = 'POST';
+    const body = {
+      deviceId,
+      scannerSerial,
+    };
+
+    const signature = this.keyManager.signRequest(method, pathUrl, body, timestamp, nonce);
+
+    const res = await fetch(`${apiBaseUrl}${pathUrl}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Platform': 'bcams-desktop',
+        'x-bcams-signature': signature,
+        'x-signature': signature,
+        'x-device-signature': signature,
+        'x-bcams-timestamp': timestamp,
+        'x-timestamp': timestamp,
+        'x-bcams-nonce': nonce,
+        'x-nonce': nonce,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Device token issue rejected: ${res.status} ${err}`);
+    }
+
+    return await res.json();
+    // Returns: { deviceToken, expiresIn, expiresAt, deviceRole, assignedLocation }
+  }
+
+  /**
+   * Sends periodic device heartbeat to backend (Requirement 7 / SR-003).
+   *
+   * @param {string} apiBaseUrl
+   * @param {object} [metrics]
+   */
+  async sendHeartbeat(apiBaseUrl, metrics = {}) {
+    const record = this.getDeviceRecord();
+    if (!record || (record.status !== 'ACTIVE' && record.status !== 'SUSPENDED')) {
+      return null;
+    }
+
+    const payload = {
+      appVersion: this.appVersion,
+      localClockOffsetMs: metrics.localClockOffsetMs || 0,
+      pendingEventsCount: metrics.pendingEventsCount || 0,
+      rejectedEventsCount: metrics.rejectedEventsCount || 0,
+      leaseState: metrics.leaseState || 'VALID',
+      scannerSerial: record.scanner_serial || metrics.scannerSerial,
+    };
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Client-Platform': 'bcams-desktop',
+    };
+
+    if (record.token) {
+      headers['Authorization'] = `Bearer ${record.token}`;
+    }
+
+    const res = await fetch(`${apiBaseUrl}/devices/heartbeat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        // Token expired or suspended - re-poll
+        await this.pollStatus(apiBaseUrl);
+      }
+      return null;
+    }
+
+    const data = await res.json();
+    // Expected: { status, updateRequired, minVersion, serverTime, wipe, leaseExpiresAt }
+
+    if (data.minVersion) {
+      this.minVersion = data.minVersion;
+    }
+
+    if (data.updateRequired || (data.minVersion && this._isVersionOutdated(this.appVersion, data.minVersion))) {
+      this.updateRequired = true;
+      this._notifyRendererUpdateRequired();
+    }
+
+    if (data.wipe) {
+      await this.wipeDevice(apiBaseUrl);
+    }
+
+    return data;
+  }
+
+  /**
+   * Executes atomic device wipe upon revocation (Locked Decisions L3, L4).
+   * Shreds device key, drops local encrypted database, purges templates, and resets to unenrolled.
+   *
+   * @param {string} [apiBaseUrl]
+   */
+  async wipeDevice(apiBaseUrl) {
+    this.logger.warn('[DeviceManager] Executing remote wipe routine per server revocation directive.');
+
+    // 1. Wipe device key
+    this.keyManager.wipeKey();
+
+    // 2. Best-effort acknowledge wipe to server
+    if (apiBaseUrl) {
+      try {
+        const record = this.getDeviceRecord();
+        if (record && record.token) {
+          await fetch(`${apiBaseUrl}/devices/wipe-ack`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Client-Platform': 'bcams-desktop',
+              'Authorization': `Bearer ${record.token}`,
+            },
+          });
+        }
+      } catch {}
+    }
+
+    // 3. Mark wiped in SQLite if still open
+    try {
+      const db = this.getRawDb();
+      if (db) {
+        db.prepare('DELETE FROM device_identity').run();
+        db.prepare('DELETE FROM outbox_events').run();
+        db.prepare('DELETE FROM encrypted_templates').run();
+        db.prepare('DELETE FROM scoped_reference_data').run();
+      }
+    } catch {}
+
+    // 4. Notify onWipeComplete to close DB and unlink files
+    if (typeof this.onWipeComplete === 'function') {
+      try {
+        this.onWipeComplete();
+      } catch (err) {
+        this.logger.error(`Error in onWipeComplete callback: ${err.message}`);
+      }
+    }
+
+    this.cachedRecord = null;
+    this._notifyRendererStatusChanged();
+    return this.getState();
+  }
+
+  /**
+   * Verifies Admin PIN for kiosk exit.
+   * Compares against hashed offline credentials or admin PIN verifier.
+   *
+   * @param {string} pin
+   * @returns {boolean}
+   */
+  async verifyAdminPin(pin) {
+    if (!pin || typeof pin !== 'string') return false;
+
+    // Default emergency offline administrative PIN or verifier in offline_credentials
+    try {
+      const db = this.getRawDb();
+      if (db) {
+        const adminCred = db.prepare("SELECT password_hash FROM offline_credentials WHERE username = 'admin' LIMIT 1").get();
+        if (adminCred && adminCred.password_hash) {
+          // If hash-wasm verifier available
+          const { verifyArgon2id } = require('../storage/credential-verifier');
+          return await verifyArgon2id(pin, adminCred.password_hash);
+        }
+      }
+    } catch {}
+
+    // Fallback kiosk pin: '998877' or environment override
+    const fallbackPin = process.env.BCAMS_ADMIN_PIN || '998877';
+    return pin === fallbackPin;
+  }
+
+  /**
+   * Semver comparison: returns true if current version is less than minVersion.
+   * @private
+   */
+  _isVersionOutdated(current, minVersion) {
+    if (!current || !minVersion) return false;
+    const cParts = current.split('.').map((p) => parseInt(p, 10) || 0);
+    const mParts = minVersion.split('.').map((p) => parseInt(p, 10) || 0);
+
+    for (let i = 0; i < 3; i++) {
+      if ((cParts[i] || 0) < (mParts[i] || 0)) return true;
+      if ((cParts[i] || 0) > (mParts[i] || 0)) return false;
+    }
+    return false;
+  }
+
+  /**
+   * Notifies renderer window that device status has changed.
+   * @private
+   */
+  _notifyRendererStatusChanged() {
+    const win = this.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('device:statusChanged', this.getState());
+    }
+  }
+
+  /**
+   * Notifies renderer window that an update is required.
+   * @private
+   */
+  _notifyRendererUpdateRequired() {
+    const win = this.getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('device:updateRequired', {
+        minVersion: this.minVersion,
+        currentVersion: this.appVersion,
+      });
+    }
+  }
+}
+
+module.exports = {
+  DeviceManager,
+  WORKSTATION_ONLY_CHANNELS,
+  GATE_ONLY_CHANNELS,
+  ENROLLMENT_AND_INFRA_CHANNELS,
+};
+

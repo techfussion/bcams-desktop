@@ -16,6 +16,16 @@ const { createRedactingLogger, redactSensitiveData } = require('./logger');
 
 const defaultLogger = createRedactingLogger();
 
+let globalDeviceManager = null;
+
+/**
+ * Registers the active DeviceManager instance for main process mode boundary enforcement.
+ * @param {object} manager
+ */
+function setDeviceManager(manager) {
+  globalDeviceManager = manager;
+}
+
 /**
  * Registers an IPC handle with comprehensive origin and schema verification.
  * 
@@ -44,6 +54,16 @@ function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLog
       throw new Error(`Bad Request: ${validation.error}`);
     }
 
+    // 2b. Device Mode & Active Status Boundary Enforcement (Locked Decisions L3, L4)
+    if (globalDeviceManager && typeof globalDeviceManager.assertChannelAllowed === 'function') {
+      try {
+        globalDeviceManager.assertChannelAllowed(channel);
+      } catch (modeErr) {
+        logger.warn(`IPC Mode Violation on channel '${channel}': ${modeErr.message}`);
+        throw modeErr;
+      }
+    }
+
     // 3. Execution & Sanitized Error Logging
     try {
       return await handler(event, validation.data);
@@ -58,5 +78,6 @@ function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLog
 
 module.exports = {
   registerSecureIpcHandler,
+  setDeviceManager,
 };
 

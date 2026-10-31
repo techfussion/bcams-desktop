@@ -56,6 +56,56 @@ export class RealApiClient implements BcamsApi {
   }
 
   /**
+   * Cryptographically signs the request using the device private key (C2.5 / SR-001).
+   */
+  private async signDeviceRequest(
+    method: string,
+    endpoint: string,
+    body?: any
+  ): Promise<Record<string, string>> {
+    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.device?.signRequest) {
+      try {
+        const timestamp = new Date().toISOString();
+        let parsedBody = body;
+        if (typeof body === 'string') {
+          try {
+            parsedBody = JSON.parse(body);
+          } catch {
+            parsedBody = body;
+          }
+        }
+
+        const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+
+        const result = await (window as any).bcamsDesktop.device.signRequest(
+          method,
+          endpoint,
+          parsedBody,
+          timestamp,
+          nonce
+        );
+
+        if (result && result.signature) {
+          return {
+            'x-device-id': result.deviceId || '',
+            'x-device-timestamp': timestamp,
+            'x-device-nonce': nonce,
+            'x-device-signature': result.signature,
+            'x-bcams-signature': result.signature,
+            'x-bcams-timestamp': timestamp,
+            'x-bcams-nonce': nonce,
+          };
+        }
+      } catch {
+        // Device not enrolled or channel prohibited - continue without device signature
+      }
+    }
+    return {};
+  }
+
+  /**
    * Dispatches an HTTP request with authentication, boundary validation, and 401 retry.
    */
   private async request<T>(
@@ -65,11 +115,13 @@ export class RealApiClient implements BcamsApi {
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
     const token = await this.getAccessToken();
+    const deviceHeaders = await this.signDeviceRequest(options.method || 'GET', endpoint, options.body);
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'X-Client-Platform': 'bcams-desktop',
+      ...deviceHeaders,
       ...((options.headers as Record<string, string>) || {}),
     };
 
