@@ -72,5 +72,12 @@ describe('Electron Fuses Readback Verification (Requirement 4)', () => {
     // GrantFileProtocolExtraPrivileges: false -> DISABLE (48)
     expect(wire[FuseV1Options.GrantFileProtocolExtraPrivileges]).toBe(FuseState.DISABLE);
     expect(AUTHORITATIVE_FUSES.grantFileProtocolExtraPrivileges).toBe(false);
+
+    // LoadBrowserProcessSpecificV8Snapshot: false -> DISABLE (48)
+    expect(wire[FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]).toBe(FuseState.DISABLE);
+
+    // Ninth fuse: WasmTrapHandlers -> ENABLE (49) per Electron runtime default
+    expect(FuseV1Options.WasmTrapHandlers).toBe(8);
+    expect(wire[FuseV1Options.WasmTrapHandlers]).toBe(FuseState.ENABLE);
   });
 });

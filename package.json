@@ -92,6 +92,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/smoke-proof.js",
       "!electron/storage/crash-test-worker.js"
     ],
     "protocols": [
