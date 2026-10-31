@@ -7,6 +7,7 @@
 import type { CryptoPort } from '../ports/crypto.port';
 import type { KeyStorePort } from '../ports/keystore.port';
 import type { ClockPort } from '../ports/clock.port';
+import type { StoragePort } from '../ports/storage.port';
 import { canonicalJson } from '../canonical';
 
 export type DeviceRole = 'GATE_TERMINAL' | 'WORKSTATION' | string;
@@ -29,11 +30,25 @@ export interface SignedLease {
   serverSignature: string;
 }
 
+export interface TrustedTimeAnchor {
+  serverWallClock: string; // ISO-8601
+  deviceMonotonicMs: number;
+  deviceBootId: string;
+}
+
+export interface TrustedTimeHighWaterMark {
+  timestampMs: number;
+  monotonicMs: number;
+  bootId: string;
+}
+
 export interface LeaseStatus {
   isValid: boolean;
   isExpired: boolean;
   canCapture: boolean;
   flagLeaseExpired: boolean;
+  clockRollbackDetected?: boolean;
+  trustedTimeMs?: number;
   rejectionReason?: string;
 }
 
@@ -41,8 +56,82 @@ export class LeaseVerifier {
   constructor(
     private readonly keyStore: KeyStorePort,
     private readonly crypto: CryptoPort,
-    private readonly clock: ClockPort
+    private readonly clock: ClockPort,
+    private readonly storage?: StoragePort
   ) {}
+
+  /**
+   * Persists a server-signed time calibration anchor and advances high-water mark.
+   */
+  async recordTimeCalibration(anchor: TrustedTimeAnchor): Promise<void> {
+    if (!this.storage) return;
+
+    const anchorTimeMs = new Date(anchor.serverWallClock).getTime();
+    await this.storage.put<TrustedTimeAnchor>('trusted_time', 'anchor', anchor);
+
+    const existingHwm = await this.storage.get<TrustedTimeHighWaterMark>('trusted_time', 'high_water_mark');
+    const newHwmTimestamp = existingHwm ? Math.max(existingHwm.timestampMs, anchorTimeMs) : anchorTimeMs;
+
+    await this.storage.put<TrustedTimeHighWaterMark>('trusted_time', 'high_water_mark', {
+      timestampMs: newHwmTimestamp,
+      monotonicMs: anchor.deviceMonotonicMs,
+      bootId: anchor.deviceBootId,
+    });
+  }
+
+  /**
+   * Computes current trusted time in milliseconds against persisted high-water mark
+   * and monotonic elapsed time, strictly preventing time rollback attacks (Item 8).
+   */
+  async getTrustedTimeMs(): Promise<{ trustedTimeMs: number; isRollbackDetected: boolean }> {
+    const currentWallMs = this.clock.nowWallMs();
+    const currentMonoMs = this.clock.nowMonotonicMs();
+    const currentBootId = this.clock.getBootId();
+
+    if (!this.storage) {
+      return { trustedTimeMs: currentWallMs, isRollbackDetected: false };
+    }
+
+    const hwm = await this.storage.get<TrustedTimeHighWaterMark>('trusted_time', 'high_water_mark');
+    const anchor = await this.storage.get<TrustedTimeAnchor>('trusted_time', 'anchor');
+
+    let estimatedTimeMs = currentWallMs;
+
+    // Project from authenticated anchor using monotonic elapsed time
+    if (anchor && anchor.deviceBootId === currentBootId && currentMonoMs >= anchor.deviceMonotonicMs) {
+      const elapsedMono = currentMonoMs - anchor.deviceMonotonicMs;
+      estimatedTimeMs = new Date(anchor.serverWallClock).getTime() + elapsedMono;
+    }
+
+    let trustedTimeMs = estimatedTimeMs;
+    let isRollbackDetected = false;
+
+    if (hwm) {
+      if (currentBootId === hwm.bootId && currentMonoMs >= hwm.monotonicMs) {
+        // Monotonic progression within the same boot session
+        const elapsedSinceHwm = currentMonoMs - hwm.monotonicMs;
+        const monotonicProjection = hwm.timestampMs + elapsedSinceHwm;
+        trustedTimeMs = Math.max(trustedTimeMs, monotonicProjection);
+      } else {
+        // Reboot or cross-session: time can NEVER move backwards behind persisted HWM timestamp
+        trustedTimeMs = Math.max(trustedTimeMs, hwm.timestampMs);
+      }
+
+      // Rollback detected if raw local wall clock is behind high-water mark
+      if (currentWallMs < hwm.timestampMs) {
+        isRollbackDetected = true;
+      }
+    }
+
+    // Monotonically advance and persist high-water mark
+    await this.storage.put<TrustedTimeHighWaterMark>('trusted_time', 'high_water_mark', {
+      timestampMs: trustedTimeMs,
+      monotonicMs: currentMonoMs,
+      bootId: currentBootId,
+    });
+
+    return { trustedTimeMs, isRollbackDetected };
+  }
 
   /**
    * Cryptographically verifies the signature over the canonical lease document.
@@ -58,7 +147,7 @@ export class LeaseVerifier {
   }
 
   /**
-   * Evaluates lease validity and role-specific operational permissions.
+   * Evaluates lease validity and role-specific operational permissions against trusted time.
    */
   async evaluateLease(signedLease: SignedLease | null): Promise<LeaseStatus> {
     if (!signedLease) {
@@ -95,10 +184,10 @@ export class LeaseVerifier {
       };
     }
 
-    // 3. Expiry check against current wall-clock
-    const nowMs = this.clock.nowWallMs();
+    // 3. Expiry check against trusted time (monotonic elapsed + persisted high-water mark)
+    const { trustedTimeMs, isRollbackDetected } = await this.getTrustedTimeMs();
     const expiresAtMs = new Date(signedLease.leaseDocument.expiresAt).getTime();
-    const isExpired = nowMs > expiresAtMs;
+    const isExpired = trustedTimeMs > expiresAtMs;
 
     // 4. Role-specific behavior upon expiry (Decision O2):
     // - Gate Terminal: continues operating offline, but flags captured events as `lease_expired`.
@@ -112,6 +201,8 @@ export class LeaseVerifier {
           isExpired: true,
           canCapture: true, // Gate continues capturing
           flagLeaseExpired: true,
+          clockRollbackDetected: isRollbackDetected,
+          trustedTimeMs,
         };
       } else {
         return {
@@ -119,6 +210,8 @@ export class LeaseVerifier {
           isExpired: true,
           canCapture: false, // Workstation blocks captures
           flagLeaseExpired: true,
+          clockRollbackDetected: isRollbackDetected,
+          trustedTimeMs,
           rejectionReason: 'Offline lease has expired. Workstation requires online renewal.',
         };
       }
@@ -129,6 +222,8 @@ export class LeaseVerifier {
       isExpired: false,
       canCapture: true,
       flagLeaseExpired: false,
+      clockRollbackDetected: isRollbackDetected,
+      trustedTimeMs,
     };
   }
 }

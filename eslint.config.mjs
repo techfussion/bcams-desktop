@@ -73,14 +73,17 @@ export default [
       'spikes',
       '.vite',
       'src/api/generated/**',
+      'packages/core/dist/**',
       '**/*.d.ts',
+      'src/__tests__/fixtures/**',
+      'packages/core/test/fixtures/**',
     ],
   },
   js.configs.recommended,
 
-  // ─── Renderer and shared core (TypeScript) ───────────────────────────────
+  // ─── Renderer (TypeScript / React) ──────────────────────────────────────
   {
-    files: ['src/**/*.{ts,tsx}', 'packages/core/src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tsParser,
       ecmaVersion: 2022,
@@ -100,16 +103,80 @@ export default [
       ...securityRules,
       ...rendererRestrictions,
       'react-refresh/only-export-components': 'off',
-      // Pre-existing debt kept off so lint can gate CI; see handoff C2.4.
-      'react-hooks/exhaustive-deps': 'off',
+      // Re-enable exhaustive-deps and no-unused-vars as warnings per C2.R1 item 5
+      'react-hooks/exhaustive-deps': 'warn',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
       '@typescript-eslint/triple-slash-reference': 'off',
       '@typescript-eslint/ban-ts-comment': 'off',
       'no-constant-binary-expression': 'off',
       'no-useless-escape': 'off',
       'no-unused-vars': 'off',
       'no-undef': 'off',
+    },
+  },
+
+  // ─── Shared core (TypeScript - environment-free) ─────────────────────────
+  {
+    files: ['packages/core/src/**/*.ts'],
+    languageOptions: {
+      parser: tsParser,
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.es2021,
+        TextDecoder: 'readonly',
+        TextEncoder: 'readonly',
+        URL: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+    plugins: {
+      '@typescript-eslint': tseslint,
+      security,
+      'no-unsanitized': noUnsanitized,
+    },
+    rules: {
+      ...tseslint.configs.recommended.rules,
+      ...securityRules,
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/ban-ts-comment': 'off',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-unused-vars': 'off',
+      'no-restricted-properties': [
+        'error',
+        { object: 'Date', property: 'now', message: 'Use ClockPort for time in core (L13).' },
+        { object: 'performance', property: 'now', message: 'Use ClockPort for monotonic time in core (L13).' },
+        { object: 'Math', property: 'random', message: 'Use CryptoPort for randomness in core (L13).' },
+      ],
+      'no-restricted-globals': [
+        'error',
+        { name: 'localStorage', message: 'Core is environment-free (L13).' },
+        { name: 'sessionStorage', message: 'Core is environment-free (L13).' },
+        { name: 'window', message: 'Core is environment-free (L13).' },
+        { name: 'document', message: 'Core is environment-free (L13).' },
+      ],
+    },
+  },
+
+  // ─── Core test code ───────────────────────────────────────────────────────
+  {
+    files: ['packages/core/test/**/*.ts'],
+    languageOptions: {
+      parser: tsParser,
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.es2021 },
+    },
+    plugins: {
+      '@typescript-eslint': tseslint,
+    },
+    rules: {
+      ...tseslint.configs.recommended.rules,
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/ban-ts-comment': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
     },
   },
 
@@ -139,6 +206,7 @@ export default [
       'no-restricted-imports': 'off',
       'no-restricted-globals': 'off',
       'no-script-url': 'off', // tests assert rejection of javascript: URLs
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
   {

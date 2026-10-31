@@ -9,7 +9,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ShieldCheck, Copy, Check, ShieldAlert, Loader2, KeyRound } from 'lucide-react';
+import { ShieldCheck, Copy, Check, ShieldAlert, Loader2 } from 'lucide-react';
 
 interface MfaEnrollmentModalProps {
   isOpen: boolean;

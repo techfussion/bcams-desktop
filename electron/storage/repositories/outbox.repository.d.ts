@@ -42,4 +42,10 @@ export declare function updateHashChainState(
   sequenceNumber: number,
   hash: string
 ): void;
+export declare function rebaselineHashChain(
+  db: any,
+  deviceId: string,
+  serverLastSequence: number,
+  serverLastHash: string
+): void;
 

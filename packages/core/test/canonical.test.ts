@@ -44,5 +44,28 @@ describe('RFC 8785 Canonical JSON & Hashing', () => {
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(GENESIS_HASH).toBe('0'.repeat(64));
   });
+
+  describe('RFC 8785 Appendix B Number Serialization Vectors', () => {
+    const testCases: Array<{ name: string; value: number; expected: string }> = [
+      { name: 'zero', value: 0, expected: '0' },
+      { name: 'negative zero', value: -0, expected: '0' },
+      { name: 'min positive subnormal', value: 5e-324, expected: '5e-324' },
+      { name: 'min negative subnormal', value: -5e-324, expected: '-5e-324' },
+      { name: 'max positive double', value: 1.7976931348623157e+308, expected: '1.7976931348623157e+308' },
+      { name: 'max negative double', value: -1.7976931348623157e+308, expected: '-1.7976931348623157e+308' },
+      { name: 'exact 2^53 integer', value: 9007199254740992, expected: '9007199254740992' },
+      { name: 'positive exponent 1e+21', value: 1e+21, expected: '1e+21' },
+      { name: 'positive exponent 1e+23', value: 1e+23, expected: '1e+23' },
+      { name: 'repeating float near threshold', value: 9.999999999999997e-7, expected: '9.999999999999997e-7' },
+      { name: 'float threshold 0.000001', value: 0.000001, expected: '0.000001' },
+      { name: 'repeating division float', value: 333333333.3333332, expected: '333333333.3333332' },
+    ];
+
+    for (const { name, value, expected } of testCases) {
+      it(`correctly serializes ${name} (${value}) per RFC 8785 Appendix B`, () => {
+        expect(canonicalJson(value)).toBe(expected);
+      });
+    }
+  });
 });
 

@@ -12,7 +12,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as crypto from 'crypto';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { DeviceManager } from '../../electron/device/device-manager';
 import { DeviceKeyManager } from '../../electron/device/device-key-manager';
@@ -77,7 +76,7 @@ describe('Device Revocation & Atomic Wipe Verification (C2.5 / L3, L4)', () => {
     if (rawDb && rawDb.open) {
       try {
         rawDb.close();
-      } catch (err) {
+      } catch {
         // Ignore close error during teardown
       }
     }

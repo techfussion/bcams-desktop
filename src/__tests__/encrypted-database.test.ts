@@ -87,12 +87,12 @@ describe('Encrypted Database & Storage Layer (C2.3 / SR-031 / SR-032)', () => {
       // The plaintext secret string must NOT exist in the raw file
       expect(rawString).not.toContain('super-sensitive-secret-token');
 
-      // Opening with the wrong key must fail
+      // Opening with the wrong key must fail closed with DatabaseLockedError (Item 10)
       const badKeyManager = {
         getOrCreateKey: () => '0'.repeat(64),
       };
       const badDb = new EncryptedDatabase(dbPath, badKeyManager as any);
-      expect(() => badDb.open()).toThrow(/file is not a database|database disk image is malformed/);
+      expect(() => badDb.open()).toThrow(/Database is locked: invalid decryption key or file not decryptable|file is not a database/);
     });
 
     it('enforces WAL mode and passes integrity check', () => {

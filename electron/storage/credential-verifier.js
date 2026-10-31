@@ -11,10 +11,12 @@ const { argon2id } = require('hash-wasm');
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
+// OWASP Password Storage Cheat Sheet Tier (C2.R1 / Requirement 13)
+// 64 MiB (65536 KiB), 3 iterations, 1 parallelism, overridable via configuration/environment
 const DEFAULT_ARGON2_PARAMS = {
-  iterations: 2,
-  memorySize: 16384, // 16 MiB
-  parallelism: 1,
+  iterations: Number(process.env.BCAMS_ARGON2_ITERATIONS) || 3,
+  memorySize: Number(process.env.BCAMS_ARGON2_MEMORY_KB) || 65536, // 64 MiB
+  parallelism: Number(process.env.BCAMS_ARGON2_PARALLELISM) || 1,
   hashLength: 32,
 };
 

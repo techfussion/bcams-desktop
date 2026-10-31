@@ -19,6 +19,7 @@ export type RouteHandler = (
 export class FakeNetwork implements NetworkPort {
   private online = true;
   private dropRate = 0; // 0.0 to 1.0
+  private dropSeed = 42;
   private latencyMs = 0;
   private duplicateCounter = 0;
   private partialFailurePolicy: PartialFailurePolicy | null = null;
@@ -72,8 +73,9 @@ export class FakeNetwork implements NetworkPort {
       await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
     }
 
-    // 3. Drop Simulation
-    if (this.dropRate > 0 && Math.random() < this.dropRate) {
+    // 3. Drop Simulation (using deterministic PRNG, avoiding Math.random in core)
+    this.dropSeed = (this.dropSeed * 9301 + 49297) % 233280;
+    if (this.dropRate > 0 && (this.dropSeed / 233280) < this.dropRate) {
       throw new Error('Network packet dropped (ETIMEDOUT)');
     }
 

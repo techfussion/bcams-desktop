@@ -9,6 +9,11 @@ export interface EncryptedExportResult {
   exportPath: string;
 }
 
+export declare class DatabaseLockedError extends Error {
+  readonly code: string;
+  constructor(message?: string);
+}
+
 export declare class EncryptedDatabase {
   readonly dbFilePath: string;
   readonly keyManager: DbKeyManager | { getOrCreateKey: () => string };
@@ -24,5 +29,6 @@ export declare class EncryptedDatabase {
   close(): void;
   getRawDb(): any;
   exportUnsyncedEventsEncrypted(exportPath: string, passkey: string): EncryptedExportResult;
+  importUnsyncedEventsEncrypted(importFilePath: string, passkey: string): { importedCount: number };
 }
 

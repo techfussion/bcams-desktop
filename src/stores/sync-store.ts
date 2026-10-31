@@ -146,7 +146,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
   closeSyncModal: () => set({ isSyncModalOpen: false }),
 
   syncNow: async () => {
-    const { connection, pendingItems } = get();
+    const { connection } = get();
     if (connection === 'offline') {
       return false;
     }

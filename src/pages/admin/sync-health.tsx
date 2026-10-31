@@ -8,19 +8,17 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Header } from '@/components/layout/header';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { OfflineNotice } from '@/components/common/offline-notice';
 import { PageSkeleton, ErrorState, EmptyState } from '@/components/common/empty-error-states';
 import { api } from '@/api';
-import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatDateTime } from '@/lib/utils';
 import {
   Activity, RefreshCw, AlertTriangle, ShieldAlert,
-  CheckCircle2, Clock, Radio, Laptop, Monitor,
+  CheckCircle2, Clock, Laptop, Monitor,
   Zap, HardDrive, Wifi, WifiOff,
 } from 'lucide-react';
 
@@ -56,7 +54,6 @@ interface FleetAlert {
 }
 
 export function SyncHealthPage() {
-  const { toast } = useToast();
   const connection = useSyncStore((s) => s.connection);
   const isOffline = connection === 'offline' || (typeof navigator !== 'undefined' && !navigator.onLine);
 

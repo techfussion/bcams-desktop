@@ -50,8 +50,13 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
     const electronBin = path.resolve(__dirname, '../../node_modules/.bin/electron');
     const runnerBin = fs.existsSync(electronBin) ? electronBin : process.execPath;
 
-    // Run 5 rapid crash cycles
-    for (let cycle = 1; cycle <= 5; cycle++) {
+    // Run 50 rapid crash iterations per Requirement 12
+    const TOTAL_ITERATIONS = 50;
+    let totalAcknowledgedCommits = 0;
+
+    for (let cycle = 1; cycle <= TOTAL_ITERATIONS; cycle++) {
+      const acknowledgedIds: string[] = [];
+
       await new Promise<void>((resolve, reject) => {
         const child = spawn(runnerBin, [workerScript, dbPath, keyHex], {
           env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -62,17 +67,23 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
 
         child.stdout.on('data', (chunk) => {
           const str = chunk.toString();
+          const lines = str.split('\n');
+          for (const line of lines) {
+            if (line.startsWith('ACK:')) {
+              acknowledgedIds.push(line.replace('ACK:', '').trim());
+            }
+          }
+
           if (str.includes('READY') && !isKilled) {
-            // Let the child write for 80 milliseconds, then abruptly SIGKILL
+            // Let the child write rapid transactions, then abruptly SIGKILL
             setTimeout(() => {
               isKilled = true;
               child.kill('SIGKILL');
-            }, 80);
+            }, 35);
           }
         });
 
         child.on('exit', (code, signal) => {
-          // Verify child died from SIGKILL
           expect(signal === 'SIGKILL' || isKilled).toBe(true);
           resolve();
         });
@@ -82,7 +93,7 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
         });
       });
 
-      // 2. Open database after unexpected SIGKILL
+      // Open database after unexpected SIGKILL
       const recoveryDb = new EncryptedDatabase(dbPath, keyManager);
       recoveryDb.open();
 
@@ -96,12 +107,23 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
       const mode = rawDb.pragma('journal_mode', { simple: true });
       expect(String(mode).toLowerCase()).toBe('wal');
 
-      // Count committed records
-      const countRow = rawDb.prepare('SELECT COUNT(*) as cnt FROM queue_diagnostics').get() as { cnt: number };
-      expect(countRow.cnt).toBeGreaterThan(0);
+      // PRAGMA synchronous = FULL ensures zero acknowledged commits are lost in WAL crashes
+      const syncPragma = rawDb.pragma('synchronous', { simple: true });
+      // synchronous FULL is represented by integer 2
+      expect(syncPragma === 2 || syncPragma === 'FULL').toBe(true);
 
+      // Verify EVERY acknowledged commit survived in database
+      const checkStmt = rawDb.prepare('SELECT id FROM queue_diagnostics WHERE id = ?');
+      for (const ackId of acknowledgedIds) {
+        const row = checkStmt.get(ackId);
+        expect(row, `Acknowledged commit ${ackId} must survive crash`).toBeDefined();
+      }
+
+      totalAcknowledgedCommits += acknowledgedIds.length;
       recoveryDb.close();
     }
-  }, 30000);
+
+    expect(totalAcknowledgedCommits).toBeGreaterThanOrEqual(TOTAL_ITERATIONS);
+  }, 90000);
 });
 

@@ -8,20 +8,18 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDeviceStore } from '@/stores/device-store';
-import { Shield, Cpu, KeyRound, Loader2, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Shield, Cpu, KeyRound, Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export const DeviceEnrollmentPage: React.FC = () => {
   const navigate = useNavigate();
   const {
-    isEnrolled,
     status,
     deviceRole,
     humanDeviceId,
     publicKeyFingerprint,
     scannerSerial: boundScannerSerial,
-    isLoading,
     error,
     enroll,
     pollStatus,

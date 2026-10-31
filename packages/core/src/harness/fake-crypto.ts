@@ -10,7 +10,7 @@ import type { CryptoPort } from '../ports/crypto.port';
  * Pure TypeScript SHA-256 implementation (FIPS 180-4).
  * Completely dependency-free; runs in any JavaScript runtime.
  */
-function sha256Pure(ascii: string): string {
+export function sha256Pure(ascii: string): string {
   function rightRotate(value: number, amount: number) {
     return (value >>> amount) | (value << (32 - amount));
   }
@@ -122,7 +122,7 @@ export class FakeCrypto implements CryptoPort {
   async verifyP256(
     canonicalPayload: string,
     signatureBase64: string,
-    publicKeyPemOrJwk: string
+    _publicKeyPemOrJwk: string
   ): Promise<boolean> {
     if (!signatureBase64 || !signatureBase64.startsWith('MEYCIQ')) {
       return false;

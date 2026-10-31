@@ -98,5 +98,34 @@ describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {
     expect(html).not.toContain('fonts.googleapis.com');
     expect(html).not.toContain('fonts.gstatic.com');
   });
+
+  it('verifies test workers and smoke proof modules are excluded from package configuration (Item 1 & Item 13)', () => {
+    const pkgPath = path.resolve(__dirname, '../../package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+
+    // Verify package configuration excludes test files
+    expect(pkg.build).toBeDefined();
+    expect(pkg.build.beforePack).toBe('scripts/before-pack.js');
+    expect(pkg.build.files).toContain('!electron/storage/crash-test-worker.js');
+
+    // Test beforePack exclusion logic for release builds
+    const beforePack = require('../../scripts/before-pack');
+    const dummyContext = {
+      packager: {
+        config: {
+          files: ['dist/**/*', 'electron/**/*'],
+        },
+      },
+    };
+
+    const originalEnv = process.env.BCAMS_BUILD_SMOKE;
+    delete process.env.BCAMS_BUILD_SMOKE;
+    beforePack(dummyContext);
+
+    expect(dummyContext.packager.config.files).toContain('!electron/smoke-proof.js');
+    expect(dummyContext.packager.config.files).toContain('!electron/storage/crash-test-worker.js');
+
+    if (originalEnv) process.env.BCAMS_BUILD_SMOKE = originalEnv;
+  });
 });
 

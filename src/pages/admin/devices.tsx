@@ -7,7 +7,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Header } from '@/components/layout/header';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -34,9 +33,9 @@ import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatDateTime } from '@/lib/utils';
 import {
-  Laptop, Monitor, Plus, RefreshCw, Search, ShieldAlert,
+  Laptop, Monitor, Plus, RefreshCw, Search,
   CheckCircle2, AlertTriangle, PowerOff, Copy, Check,
-  Fingerprint, Clock, Radio, KeyRound, Loader2,
+  Fingerprint, Clock, Loader2,
 } from 'lucide-react';
 
 interface DeviceRecord {

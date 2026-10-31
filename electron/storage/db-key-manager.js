@@ -10,6 +10,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+class DatabaseLockedError extends Error {
+  constructor(message = 'Database is locked: decryption key unavailable or unwrap failed') {
+    super(message);
+    this.name = 'DatabaseLockedError';
+    this.code = 'DATABASE_LOCKED';
+  }
+}
+
 let defaultEngine = null;
 try {
   const electron = require('electron');
@@ -88,18 +96,28 @@ class DbKeyManager {
   _readAndUnwrapKey() {
     const fileBytes = fs.readFileSync(this.keyFilePath);
     if (fileBytes.length === 0) {
-      throw new Error('Database key file exists but is empty');
+      throw new DatabaseLockedError('Database key file exists but is empty');
     }
 
-    const decryptedBase64 = this._decryptPayload(fileBytes);
+    let decryptedBase64;
+    try {
+      decryptedBase64 = this._decryptPayload(fileBytes);
+    } catch (err) {
+      throw new DatabaseLockedError(`Failed to unwrap database key via safeStorage: ${err.message}`);
+    }
+
+    if (!decryptedBase64) {
+      throw new DatabaseLockedError('Failed to unwrap database key via safeStorage: decrypted payload is empty');
+    }
+
     const keyBytes = Buffer.from(decryptedBase64, 'base64');
     if (keyBytes.length !== 32) {
-      throw new Error(`Corrupted database key: expected 32 bytes (256 bits), got ${keyBytes.length}`);
+      throw new DatabaseLockedError(`Corrupted database key: expected 32 bytes (256 bits), got ${keyBytes.length}`);
     }
 
     const keyHex = keyBytes.toString('hex').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(keyHex)) {
-      throw new Error('Corrupted or invalid database key recovered from safeStorage');
+      throw new DatabaseLockedError('Corrupted or invalid database key recovered from safeStorage');
     }
 
     return keyHex;
@@ -157,5 +175,6 @@ class DbKeyManager {
 
 module.exports = {
   DbKeyManager,
+  DatabaseLockedError,
 };
 

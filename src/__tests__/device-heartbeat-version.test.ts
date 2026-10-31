@@ -111,7 +111,7 @@ describe('Device Heartbeat, Version Enforcement & Kiosk Exit (C2.5 / L3, L4)', (
     let currentStatus = 'ACTIVE';
 
     const dbHandle = {
-      prepare: (sql: string) => ({
+      prepare: (_sql: string) => ({
         get: () => ({
           device_id: 'DEV-SUSPEND-01',
           status: currentStatus,

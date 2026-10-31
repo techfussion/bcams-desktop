@@ -6,11 +6,6 @@
  */
 import type { StoragePort, StorageTransaction } from '../ports/storage.port';
 
-function deepClone<T>(val: T): T {
-  if (val === undefined || val === null) return val;
-  return JSON.parse(JSON.stringify(val));
-}
-
 export class FakeStorage implements StoragePort {
   // table -> key -> JSON string
   private tables = new Map<string, Map<string, string>>();

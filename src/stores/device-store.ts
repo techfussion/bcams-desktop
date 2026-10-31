@@ -32,7 +32,7 @@ export interface DeviceState {
   clearError: () => void;
 }
 
-export const useDeviceStore = create<DeviceState>((set, get) => ({
+export const useDeviceStore = create<DeviceState>((set) => ({
   isEnrolled: true, // Default to true in non-Electron test environments
   status: 'ACTIVE',
   deviceRole: 'WORKSTATION',
@@ -123,7 +123,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           minVersion: state.minVersion,
           appVersion: state.appVersion,
         });
-      } catch (err) {
+      } catch {
         // Polling failure is non-fatal; will retry next interval
       }
     }
@@ -133,7 +133,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
     if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.device?.wipe) {
       try {
         set({ isLoading: true });
-        const state = await (window as any).bcamsDesktop.device.wipe();
+        await (window as any).bcamsDesktop.device.wipe();
         set({
           isEnrolled: false,
           status: 'UNENROLLED',

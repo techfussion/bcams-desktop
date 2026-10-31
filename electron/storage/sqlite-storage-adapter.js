@@ -81,6 +81,29 @@ class StorageTransactionImpl {
   }
 }
 
+class AsyncMutex {
+  constructor() {
+    this._queue = Promise.resolve();
+  }
+
+  async runExclusive(fn) {
+    let release;
+    const waitPromise = new Promise((resolve) => {
+      release = resolve;
+    });
+
+    const currentQueue = this._queue;
+    this._queue = this._queue.then(() => waitPromise);
+
+    await currentQueue;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+}
+
 class SqliteStorageAdapter {
   /**
    * @param {import('./encrypted-database').EncryptedDatabase|any} encDb
@@ -90,6 +113,7 @@ class SqliteStorageAdapter {
       throw new Error('SqliteStorageAdapter requires an EncryptedDatabase or raw Database instance');
     }
     this.encDb = encDb;
+    this._mutex = new AsyncMutex();
   }
 
   /**
@@ -146,25 +170,28 @@ class SqliteStorageAdapter {
 
   /**
    * Executes an asynchronous transactional block with immediate write-lock and rollback on error.
+   * Serializes all transactions via mutex to prevent overlapping transactions on SQLite connection (Requirement 11).
    *
    * @template R
    * @param {(tx: StorageTransactionImpl) => Promise<R>} fn
    * @returns {Promise<R>}
    */
   async transaction(fn) {
-    const db = this._getDb();
-    db.prepare('BEGIN IMMEDIATE').run();
-    try {
-      const tx = new StorageTransactionImpl(db);
-      const result = await fn(tx);
-      db.prepare('COMMIT').run();
-      return result;
-    } catch (err) {
+    return this._mutex.runExclusive(async () => {
+      const db = this._getDb();
+      db.prepare('BEGIN IMMEDIATE').run();
       try {
-        db.prepare('ROLLBACK').run();
-      } catch {}
-      throw err;
-    }
+        const tx = new StorageTransactionImpl(db);
+        const result = await fn(tx);
+        db.prepare('COMMIT').run();
+        return result;
+      } catch (err) {
+        try {
+          db.prepare('ROLLBACK').run();
+        } catch {}
+        throw err;
+      }
+    });
   }
 }
 

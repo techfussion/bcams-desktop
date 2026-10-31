@@ -15,26 +15,25 @@ import type { EventEnvelope } from './types';
 export function getCanonicalEventPayload(
   event: Partial<EventEnvelope>
 ): Record<string, any> {
-  const { signature, probe, ...canonicalData } = event as any;
+  const { signature: _signature, probe: _probe, ...canonicalData } = event as any;
   return canonicalData;
 }
 
 /**
- * Signs an event envelope payload using the device's private key.
+ * Signs an event envelope payload using the device KeyStore (sign-only port).
  * 
  * @param envelopeData Envelope data without signature
- * @param keyStorePort KeyStore providing device private key
- * @param cryptoPort CryptoPort providing ECDSA P-256 signing
+ * @param keyStorePort KeyStore providing sign operation
+ * @param _cryptoPort Optional CryptoPort retained for backwards compatibility
  * @returns Base64 encoded DER signature string
  */
 export async function signEventEnvelope(
   envelopeData: Omit<EventEnvelope, 'signature'>,
   keyStorePort: KeyStorePort,
-  cryptoPort: CryptoPort
+  _cryptoPort?: CryptoPort
 ): Promise<string> {
-  const privateKey = await keyStorePort.getDevicePrivateKey();
   const canonicalPayload = canonicalJson(getCanonicalEventPayload(envelopeData));
-  return cryptoPort.signP256(canonicalPayload, privateKey);
+  return keyStorePort.sign(canonicalPayload);
 }
 
 /**

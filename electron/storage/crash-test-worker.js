@@ -34,6 +34,7 @@ while (true) {
     VALUES (?, ?, ?, ?, ?)
   `).run(id, 'crash-test', 'INFO', `payload-${counter}`, new Date().toISOString());
   db.prepare('COMMIT').run();
+  console.log(`ACK:${id}`);
   counter++;
 }
 

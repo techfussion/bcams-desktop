@@ -1,13 +1,13 @@
 // @vitest-environment node
 /**
- * Automated Unit Test Suite for API Origin Resolution & Validation (C2.1c Item 3)
+ * Automated Unit Test Suite for API Origin Resolution & Security Validation (Item 3)
  * 
  * Verifies:
- * 1. Environment variable priority (process.env.BCAMS_API_URL).
- * 2. Institutional provisioned file parsing (<userData>/config/api-origin.json).
- * 3. Packaged mode HTTPS enforcement (rejects http:// with SecurityError fail-closed).
- * 4. Behavior when absent in packaged mode (returns null for offline mode).
- * 5. Development mode behavior (permits HTTP localhost).
+ * 1. Environment variable override ONLY when !isPackaged (ignored when isPackaged === true).
+ * 2. Packaged mode reads provisioned machine-level file or build-time constant.
+ * 3. Packaged mode strictly enforces HTTPS (rejects http:// fail-closed with SecurityError).
+ * 4. Zero VITE_API_URL fallback in packaged mode (returns null for offline mode).
+ * 5. Development mode permits HTTP localhost and environment overrides.
  * 6. Origin normalization (strips path, query, hash, trailing slashes).
  */
 
@@ -36,98 +36,104 @@ describe('API Origin Resolution & Security Validation (Item 3)', () => {
     process.env = { ...originalEnv };
   });
 
-  describe('1. Packaged Mode HTTPS Enforcement', () => {
-    it('accepts valid HTTPS origin in packaged mode', () => {
+  describe('1. Environment Override Boundary (Env Override ONLY when !isPackaged)', () => {
+    it('ignores BCAMS_API_URL and envUrl in packaged mode', () => {
+      process.env.BCAMS_API_URL = 'https://attacker-env.institution.edu';
       const origin = resolveApiOrigin({
         isPackaged: true,
-        envUrl: 'https://api.institution.edu/v1/auth',
+        envUrl: 'https://attacker-env.institution.edu',
       });
-      expect(origin).toBe('https://api.institution.edu');
-    });
-
-    it('rejects HTTP origin in packaged mode with SecurityError', () => {
-      expect(() => {
-        resolveApiOrigin({
-          isPackaged: true,
-          envUrl: 'http://insecure.institution.edu',
-        });
-      }).toThrow(/SecurityError: Packaged production builds strictly require HTTPS/);
-    });
-
-    it('rejects HTTP localhost origin in packaged mode with SecurityError', () => {
-      expect(() => {
-        resolveApiOrigin({
-          isPackaged: true,
-          envUrl: 'http://localhost:8000',
-        });
-      }).toThrow(/SecurityError: Packaged production builds strictly require HTTPS/);
-    });
-  });
-
-  describe('2. Behavior When Absent', () => {
-    it('returns null when absent in packaged mode (enabling offline mode)', () => {
-      const origin = resolveApiOrigin({
-        isPackaged: true,
-        envUrl: undefined,
-        userDataPath: tempDir,
-      });
+      // In packaged mode with no provisioned file, must return null, ignoring env
       expect(origin).toBeNull();
     });
 
-    it('falls back to local development origin when unpackaged', () => {
+    it('honors BCAMS_API_URL and envUrl when unpackaged (!isPackaged)', () => {
+      process.env.BCAMS_API_URL = 'https://valid-dev.institution.edu';
       const origin = resolveApiOrigin({
         isPackaged: false,
-        envUrl: undefined,
-        userDataPath: tempDir,
       });
-      expect(origin).toBe('http://localhost:8000');
+      expect(origin).toBe('https://valid-dev.institution.edu');
     });
   });
 
-  describe('3. Provisioned Institutional Configuration File', () => {
-    it('resolves API origin from provisioned config file when env is absent', () => {
-      const configDir = path.join(tempDir, 'config');
-      fs.mkdirSync(configDir, { recursive: true });
-      const configFile = path.join(configDir, 'api-origin.json');
-      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'https://gateway.institution.edu:8443/api' }));
+  describe('2. Packaged Mode Provisioned Machine-Level File & Build-Time Constant', () => {
+    it('reads HTTPS origin from provisioned machine-level config file in packaged mode', () => {
+      const configFile = path.join(tempDir, 'api-origin.json');
+      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'https://gateway.institution.edu:8443/api/v1' }));
 
       const origin = resolveApiOrigin({
         isPackaged: true,
-        userDataPath: tempDir,
+        configPath: configFile,
       });
       expect(origin).toBe('https://gateway.institution.edu:8443');
     });
 
-    it('rejects HTTP origin in provisioned config file when packaged', () => {
-      const configDir = path.join(tempDir, 'config');
-      fs.mkdirSync(configDir, { recursive: true });
-      const configFile = path.join(configDir, 'api-origin.json');
-      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'http://plain-http.institution.edu' }));
+    it('reads HTTPS origin from build-time constant in packaged mode when file is absent', () => {
+      const origin = resolveApiOrigin({
+        isPackaged: true,
+        configPath: path.join(tempDir, 'nonexistent.json'),
+        buildTimeConstant: 'https://embedded-prod.institution.edu',
+      });
+      expect(origin).toBe('https://embedded-prod.institution.edu');
+    });
+
+    it('prefers provisioned machine-level file over build-time constant in packaged mode', () => {
+      const configFile = path.join(tempDir, 'api-origin.json');
+      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'https://machine-override.institution.edu' }));
+
+      const origin = resolveApiOrigin({
+        isPackaged: true,
+        configPath: configFile,
+        buildTimeConstant: 'https://embedded-prod.institution.edu',
+      });
+      expect(origin).toBe('https://machine-override.institution.edu');
+    });
+  });
+
+  describe('3. Packaged Mode HTTPS Enforcement', () => {
+    it('rejects HTTP origin in provisioned file with SecurityError when packaged', () => {
+      const configFile = path.join(tempDir, 'insecure.json');
+      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'http://insecure.institution.edu' }));
 
       expect(() => {
         resolveApiOrigin({
           isPackaged: true,
-          userDataPath: tempDir,
+          configPath: configFile,
         });
-      }).toThrow(/SecurityError/);
+      }).toThrow(/SecurityError: Packaged production builds strictly require HTTPS/);
     });
 
-    it('prefers environment variable over provisioned config file', () => {
-      const configDir = path.join(tempDir, 'config');
-      fs.mkdirSync(configDir, { recursive: true });
-      const configFile = path.join(configDir, 'api-origin.json');
-      fs.writeFileSync(configFile, JSON.stringify({ apiUrl: 'https://provisioned.institution.edu' }));
-
-      const origin = resolveApiOrigin({
-        isPackaged: true,
-        envUrl: 'https://env-override.institution.edu',
-        userDataPath: tempDir,
-      });
-      expect(origin).toBe('https://env-override.institution.edu');
+    it('rejects HTTP build-time constant with SecurityError when packaged', () => {
+      expect(() => {
+        resolveApiOrigin({
+          isPackaged: true,
+          configPath: path.join(tempDir, 'nonexistent.json'),
+          buildTimeConstant: 'http://insecure-constant.institution.edu',
+        });
+      }).toThrow(/SecurityError: Packaged production builds strictly require HTTPS/);
     });
   });
 
-  describe('4. Origin Normalization', () => {
+  describe('4. Behavior When Absent & Zero VITE_API_URL Fallback in Packaged Mode', () => {
+    it('returns null in packaged mode even if VITE_API_URL is set in environment', () => {
+      process.env.VITE_API_URL = 'http://localhost:8000';
+      const origin = resolveApiOrigin({
+        isPackaged: true,
+        configPath: path.join(tempDir, 'nonexistent.json'),
+      });
+      expect(origin).toBeNull();
+    });
+
+    it('falls back to VITE_API_URL or http://localhost:8000 ONLY when unpackaged', () => {
+      process.env.VITE_API_URL = 'http://localhost:3000';
+      const origin = resolveApiOrigin({
+        isPackaged: false,
+      });
+      expect(origin).toBe('http://localhost:3000');
+    });
+  });
+
+  describe('5. Origin Normalization', () => {
     it('normalizes URLs by stripping path, queries, and fragments', () => {
       expect(normalizeApiOrigin('https://api.edu:443/some/path?param=1#frag', true)).toBe('https://api.edu');
       expect(normalizeApiOrigin('https://auth.institution.edu/api/v2/', true)).toBe('https://auth.institution.edu');

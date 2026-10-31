@@ -8,7 +8,7 @@
 
 import { create } from 'zustand';
 import type { User } from '@/types';
-import { api, ApiError } from '@/api';
+import { api } from '@/api';
 
 interface MfaChallenge {
   usernameOrEmail: string;

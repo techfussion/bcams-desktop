@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { DeviceKeyManager, canonicalJson } from '../../electron/device/device-key-manager';
+import { DeviceKeyManager } from '../../electron/device/device-key-manager';
 
 describe('Device Cryptographic Identity & Key Management (C2.5 / L3)', () => {
   const testDir = path.resolve(__dirname, '../../../test-device-keys-sandbox');

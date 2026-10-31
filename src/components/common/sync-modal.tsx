@@ -15,7 +15,7 @@ import { ClockIntegrityBadge } from '@/components/common/status-indicators';
 import { formatTime, formatDateTime } from '@/lib/utils';
 import {
   RefreshCw, Wifi, WifiOff, ShieldCheck, ShieldAlert,
-  Clock, Server, Cpu, AlertTriangle, ArrowRight, PlayCircle, RotateCcw, CheckCircle2
+  Server, Cpu, AlertTriangle, RotateCcw, CheckCircle2
 } from 'lucide-react';
 
 export function SyncCenterModal() {
@@ -36,7 +36,6 @@ export function SyncCenterModal() {
   if (!isSyncModalOpen) return null;
 
   const suspiciousCount = pendingItems.filter(i => i.clockIntegrity === 'suspicious').length;
-  const unverifiedCount = pendingItems.filter(i => i.clockIntegrity === 'unverified').length;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">

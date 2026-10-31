@@ -20,7 +20,7 @@ export interface TimeAnchor {
  * Extracts payload for signature verification (excluding serverSignature).
  */
 export function getCanonicalAnchorPayload(anchor: TimeAnchor): Record<string, any> {
-  const { serverSignature, ...payload } = anchor;
+  const { serverSignature: _serverSignature, ...payload } = anchor;
   return payload;
 }
 

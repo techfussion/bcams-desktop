@@ -114,5 +114,54 @@ describe('Offline Lease & Policy Cache (Decision O2)', () => {
     expect(await policyCache.getPolicyVersion('ATTENDANCE_RULES')).toBe(3);
     expect(await policyCache.getPolicyVersion('NON_EXISTENT')).toBe(0);
   });
+
+  describe('Trusted Time & Clock Rollback Protection (Requirement 8)', () => {
+    it('evaluates lease against trusted time and blocks rollback attacks', async () => {
+      const rollbackStorage = new FakeStorage();
+      const rollbackClock = new FakeClock('2026-11-05T12:00:00.000Z', 1000000, 'boot-session-1');
+      const rollbackVerifier = new LeaseVerifier(keyStore, crypto, rollbackClock, rollbackStorage);
+
+      // 1. Initial calibration anchor established at 2026-11-05T12:00:00.000Z
+      await rollbackVerifier.recordTimeCalibration({
+        serverWallClock: '2026-11-05T12:00:00.000Z',
+        deviceMonotonicMs: 1000000,
+        deviceBootId: 'boot-session-1',
+      });
+
+      // Lease expires at 2026-11-06T00:00:00.000Z
+      const lease = await createSignedLease('WORKSTATION', '2026-11-06T00:00:00.000Z');
+
+      // Valid on 2026-11-05
+      const status1 = await rollbackVerifier.evaluateLease(lease);
+      expect(status1.isValid).toBe(true);
+      expect(status1.isExpired).toBe(false);
+      expect(status1.canCapture).toBe(true);
+      expect(status1.clockRollbackDetected).toBe(false);
+
+      // Advance monotonic time by 20 hours (72,000,000 ms) -> time is now 2026-11-06T08:00:00.000Z (expired)
+      rollbackClock.advanceMonotonic(72000000);
+      rollbackClock.setWallClock('2026-11-06T08:00:00.000Z');
+
+      const statusExpired = await rollbackVerifier.evaluateLease(lease);
+      expect(statusExpired.isExpired).toBe(true);
+      expect(statusExpired.canCapture).toBe(false);
+
+      // 2. Attack: User rolls back local wall-clock back to 2026-10-15 (trying to revive expired lease)
+      rollbackClock.setWallClock('2026-10-15T00:00:00.000Z');
+
+      // Evaluate again: High-water mark + monotonic protection MUST prevent revival
+      const statusRollback = await rollbackVerifier.evaluateLease(lease);
+      expect(statusRollback.isExpired).toBe(true);
+      expect(statusRollback.canCapture).toBe(false);
+      expect(statusRollback.clockRollbackDetected).toBe(true);
+      expect(statusRollback.rejectionReason).toContain('Offline lease has expired');
+    });
+
+    it('proves KeyStorePort is strictly sign-only with no private key getter', () => {
+      // Static typing and runtime check: getDevicePrivateKey must not exist
+      expect((keyStore as any).getDevicePrivateKey).toBeUndefined();
+      expect(typeof keyStore.sign).toBe('function');
+    });
+  });
 });
 

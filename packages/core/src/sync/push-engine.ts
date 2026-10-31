@@ -8,7 +8,6 @@ import type { NetworkPort } from '../ports/network.port';
 import type { KeyStorePort } from '../ports/keystore.port';
 import type { ClockPort } from '../ports/clock.port';
 import { OutboxStateMachine } from '../outbox/state-machine';
-import type { OutboxItem } from '../outbox/types';
 
 export interface BackoffConfig {
   baseDelayMs: number;
@@ -24,12 +23,25 @@ export const DEFAULT_BACKOFF_CONFIG: BackoffConfig = {
   jitterRatio: 0.2,
 };
 
+export type SyncHttpErrorCode =
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'CONFLICT'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'UPGRADE_REQUIRED'
+  | 'RATE_LIMITED'
+  | 'SERVER_ERROR';
+
 export interface PushResult {
   totalProcessed: number;
   acknowledgedCount: number;
   rejectedCount: number;
   quarantinedCount: number;
   networkError?: string;
+  statusCode?: number;
+  errorCode?: SyncHttpErrorCode;
+  retryAfterMs?: number;
+  suggestedBatchSize?: number;
 }
 
 export class PushEngine {
@@ -53,8 +65,10 @@ export class PushEngine {
       this.backoffConfig.baseDelayMs * Math.pow(this.backoffConfig.factor, consecutiveFailures),
       this.backoffConfig.maxDelayMs
     );
-    // Apply jitter: between (1 - jitterRatio) and (1 + jitterRatio)
-    const jitterFactor = 1 + (Math.random() * 2 - 1) * this.backoffConfig.jitterRatio;
+    // Apply jitter: between (1 - jitterRatio) and (1 + jitterRatio) using monotonic clock entropy
+    const mono = this.clock.nowMonotonicMs();
+    const pseudoRand = ((mono * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const jitterFactor = 1 + (pseudoRand * 2 - 1) * this.backoffConfig.jitterRatio;
     return Math.floor(rawDelay * jitterFactor);
   }
 
@@ -146,7 +160,103 @@ export class PushEngine {
         };
       }
 
-      // HTTP Error from server (e.g. 500 or 503)
+      // Revert in-flight SENDING items back to PENDING so next push can resume
+      await this.outbox.recoverFromCrash();
+
+      // ─── HTTP Error-Class Dispatching (Requirement 9) ──────────────────────
+      const status = response.status;
+
+      if (status === 401) {
+        // 401 Unauthorized: Session/token expired. Halt dispatch until re-authenticated.
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 401,
+          errorCode: 'UNAUTHORIZED',
+          networkError: 'Unauthorized: authentication token expired or invalid',
+        };
+      }
+
+      if (status === 403) {
+        // 403 Forbidden: Device revoked or suspended by Super Admin.
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 403,
+          errorCode: 'FORBIDDEN',
+          networkError: 'Forbidden: device identity suspended or revoked by server',
+        };
+      }
+
+      if (status === 409) {
+        // 409 Conflict: Batch conflict or sequence misalignment.
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 409,
+          errorCode: 'CONFLICT',
+          networkError: 'Conflict: sequence gap or batch collision detected on server',
+        };
+      }
+
+      if (status === 413) {
+        // 413 Payload Too Large: Server rejected oversized batch. Suggest bisecting batch size.
+        const suggestedBatchSize = Math.max(1, Math.floor(batchSize / 2));
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 413,
+          errorCode: 'PAYLOAD_TOO_LARGE',
+          suggestedBatchSize,
+          networkError: `Payload Too Large: server rejected batch of ${items.length}. Reduced to ${suggestedBatchSize}.`,
+        };
+      }
+
+      if (status === 426) {
+        // 426 Upgrade Required: Client protocol or app version too old.
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 426,
+          errorCode: 'UPGRADE_REQUIRED',
+          networkError: 'Upgrade Required: client version is below server minimum protocol requirement',
+        };
+      }
+
+      if (status === 429) {
+        // 429 Too Many Requests: Rate limited. Parse Retry-After header.
+        const retryAfterHeader = response.headers?.['retry-after'] || response.headers?.['Retry-After'];
+        let retryAfterMs = 60000; // Default 60s
+        if (retryAfterHeader) {
+          const parsedSec = parseInt(retryAfterHeader, 10);
+          if (!isNaN(parsedSec)) {
+            retryAfterMs = parsedSec * 1000;
+          }
+        }
+        this.nextRetryTimeMs = this.clock.nowWallMs() + retryAfterMs;
+        return {
+          totalProcessed: items.length,
+          acknowledgedCount: 0,
+          rejectedCount: 0,
+          quarantinedCount: 0,
+          statusCode: 429,
+          errorCode: 'RATE_LIMITED',
+          retryAfterMs,
+          networkError: `Rate Limited: server requested backoff of ${retryAfterMs}ms via Retry-After`,
+        };
+      }
+
+      // Default Server Error (5xx or other status codes)
       throw new Error(`Server returned HTTP ${response.status}`);
     } catch (err: any) {
       // Revert in-flight SENDING items back to PENDING so next push can resume

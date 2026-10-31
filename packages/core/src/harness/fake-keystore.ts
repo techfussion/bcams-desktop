@@ -4,6 +4,7 @@
  * Provides mock device identity, keys, and pinned server public key.
  */
 import type { KeyStorePort } from '../ports/keystore.port';
+import { sha256Pure } from './fake-crypto';
 
 export class FakeKeyStore implements KeyStorePort {
   constructor(
@@ -17,12 +18,13 @@ export class FakeKeyStore implements KeyStorePort {
     return this.deviceId;
   }
 
-  async getDevicePrivateKey(): Promise<string> {
-    return this.devicePrivateKey;
-  }
-
   async getDevicePublicKey(): Promise<string> {
     return this.devicePublicKey;
+  }
+
+  async sign(canonicalPayload: string): Promise<string> {
+    const hash = sha256Pure(canonicalPayload + '::' + this.devicePrivateKey);
+    return `MEYCIQ${hash.substring(0, 32)}Ah${hash.substring(32, 64)}==`;
   }
 
   async getServerPinnedPublicKey(): Promise<string> {

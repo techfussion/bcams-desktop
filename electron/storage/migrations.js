@@ -200,20 +200,55 @@ function getCurrentVersion(db) {
 }
 
 /**
+ * Purges old backups per Decision O7 retention schedule (keeps latest 5 backups).
+ * @param {string} backupsDir
+ */
+function purgeOldBackups(backupsDir) {
+  try {
+    if (!fs.existsSync(backupsDir)) return;
+    const files = fs.readdirSync(backupsDir)
+      .filter((f) => f.endsWith('.bak'))
+      .map((f) => {
+        const full = path.join(backupsDir, f);
+        return { file: full, mtime: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+
+    // Keep up to 5 most recent backups; purge older ones per Decision O7
+    const MAX_BACKUPS = 5;
+    if (files.length > MAX_BACKUPS) {
+      for (let i = MAX_BACKUPS; i < files.length; i++) {
+        try { fs.unlinkSync(files[i].file); } catch {}
+      }
+    }
+  } catch {}
+}
+
+/**
  * Creates an automatic pre-migration backup of the database file.
  * @param {string} dbPath
  * @param {number} currentVersion
+ * @param {import('better-sqlite3-multiple-ciphers').Database} [db]
  * @returns {string} Backup file path
  */
-function createPreMigrationBackup(dbPath, currentVersion) {
+function createPreMigrationBackup(dbPath, currentVersion, db) {
   const dbDir = path.dirname(dbPath);
   const backupsDir = path.join(dbDir, 'backups');
   if (!fs.existsSync(backupsDir)) {
     fs.mkdirSync(backupsDir, { recursive: true });
   }
 
+  // Purge old backups per Decision O7 retention schedule
+  purgeOldBackups(backupsDir);
+
   const backupFileName = `bcams-data.v${currentVersion}.bak`;
   const backupPath = path.join(backupsDir, backupFileName);
+
+  if (db && typeof db.pragma === 'function') {
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {}
+  }
 
   // If the DB file exists on disk, perform a copy
   if (fs.existsSync(dbPath)) {
@@ -253,6 +288,15 @@ function restoreFromBackup(dbPath, backupPath) {
  */
 function runMigrations(db, dbPath) {
   const currentVersion = getCurrentVersion(db);
+  const maxSupportedVersion = MIGRATIONS.reduce((max, m) => Math.max(max, m.version), 0);
+
+  // Refuse newer-than-app schema per Requirement 13
+  if (currentVersion > maxSupportedVersion) {
+    throw new Error(
+      `Database schema version (${currentVersion}) is newer than application supported version (${maxSupportedVersion}). Refusing to run on newer schema. Please upgrade application.`
+    );
+  }
+
   const pending = MIGRATIONS.filter((m) => m.version > currentVersion).sort((a, b) => a.version - b.version);
 
   if (pending.length === 0) {
@@ -260,7 +304,7 @@ function runMigrations(db, dbPath) {
   }
 
   // Automatic pre-migration backup
-  const backupPath = createPreMigrationBackup(dbPath, currentVersion);
+  const backupPath = createPreMigrationBackup(dbPath, currentVersion, db);
 
   try {
     for (const migration of pending) {

@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3-multiple-ciphers');
-const { DbKeyManager } = require('./db-key-manager');
+const { DatabaseLockedError } = require('./db-key-manager');
 const { runMigrations } = require('./migrations');
 
 class EncryptedDatabase {
@@ -55,25 +55,28 @@ class EncryptedDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const keyHex = this.keyManager.getOrCreateKey();
+    let keyHex;
+    try {
+      keyHex = this.keyManager.getOrCreateKey();
+    } catch (err) {
+      // Failed unwrap surfaces locked state; NEVER quarantine or regenerate key (Item 10)
+      if (err instanceof DatabaseLockedError || err.name === 'DatabaseLockedError' || err.code === 'DATABASE_LOCKED') {
+        throw err;
+      }
+      throw new DatabaseLockedError(`Failed to unwrap database key: ${err.message}`);
+    }
+
     if (!keyHex || !/^[0-9a-f]{64}$/i.test(keyHex)) {
-      throw new Error('Invalid key provided by keyManager: must be 64 hex characters');
+      throw new DatabaseLockedError('Invalid key provided by keyManager: must be 64 hex characters');
     }
 
     try {
       this._openAndVerify(keyHex);
     } catch (err) {
-      // Differentiate between wrong key injection (untrusted key manager) vs on-disk file corruption.
-      // Note: Use constructor.name / keyFilePath check to support Vite/CJS interop across test boundaries.
-      const isTrustedKeyManager = Boolean(
-        this.keyManager &&
-        (this.keyManager instanceof DbKeyManager ||
-         this.keyManager.constructor?.name === 'DbKeyManager' ||
-         typeof this.keyManager.keyFilePath === 'string')
-      );
-      const isCorrupted = this._isHeaderCorrupted() || isTrustedKeyManager;
+      // Genuine on-disk corruption detected (header destroyed or corrupted marker)
+      const isCorrupted = this._isHeaderCorrupted();
 
-      if (this.options.autoQuarantine && isCorrupted && isTrustedKeyManager) {
+      if (this.options.autoQuarantine && isCorrupted) {
         this._quarantineCorruptedFile();
         // Re-open fresh database after quarantining corrupted file
         this._openAndVerify(keyHex);
@@ -82,6 +85,18 @@ class EncryptedDatabase {
           try { this.rawDb.close(); } catch {}
           this.rawDb = null;
         }
+
+        // If file exists and error is decryption failure (e.g. file is not a database), surface locked state
+        const isNotDbOrKeyError = err.message && (
+          err.message.includes('file is not a database') ||
+          err.message.includes('SQLITE_NOTADB') ||
+          err.code === 'SQLITE_NOTADB'
+        );
+
+        if (isNotDbOrKeyError && fs.existsSync(this.dbFilePath) && !isCorrupted) {
+          throw new DatabaseLockedError('Database is locked: invalid decryption key or file not decryptable');
+        }
+
         throw err;
       }
     }
@@ -120,11 +135,15 @@ class EncryptedDatabase {
 
     this.rawDb = new Database(this.dbFilePath);
 
-    // Apply SQLCipher key pragma
+    // Apply SQLCipher pragma and 256-bit key format per Requirement 13
+    this.rawDb.pragma("cipher = 'sqlcipher'");
     this.rawDb.pragma(`key = "x'${keyHex}'"`);
 
-    // Enable WAL mode for high concurrency and crash durability
+    // Enable WAL mode for high concurrency
     this.rawDb.pragma('journal_mode = WAL');
+
+    // PRAGMA synchronous = FULL justified for zero-loss outbox commit durability (Item 12 & 13)
+    this.rawDb.pragma('synchronous = FULL');
 
     // Enforce relational foreign key constraints
     this.rawDb.pragma('foreign_keys = ON');
@@ -223,7 +242,9 @@ class EncryptedDatabase {
 
     const salt = crypto.randomBytes(16);
     const iv = crypto.randomBytes(12); // 96-bit IV for AES-GCM
-    const key = crypto.pbkdf2Sync(passkey, salt, 100000, 32, 'sha256');
+    // PBKDF2 parameters: HMAC-SHA256, 600,000 iterations per Requirement 13
+    const iterations = 600000;
+    const key = crypto.pbkdf2Sync(passkey, salt, iterations, 32, 'sha256');
 
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const ciphertext = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
@@ -233,7 +254,7 @@ class EncryptedDatabase {
       format: 'BCAMS-ENCRYPTED-EXPORT-V1',
       algorithm: 'aes-256-gcm',
       kdf: 'pbkdf2-sha256',
-      iterations: 100000,
+      iterations,
       salt: salt.toString('hex'),
       iv: iv.toString('hex'),
       tag: authTag.toString('hex'),
@@ -252,8 +273,81 @@ class EncryptedDatabase {
       exportPath,
     };
   }
+
+  /**
+   * Imports previously exported encrypted events into the local outbox (Requirement 13).
+   * @param {string} importFilePath Path to .bcams-enc file
+   * @param {string} passkey Admin encryption passkey
+   * @returns {{ importedCount: number }}
+   */
+  importUnsyncedEventsEncrypted(importFilePath, passkey) {
+    if (!this.rawDb) {
+      throw new Error('Database is not open. Call open() first.');
+    }
+    if (!fs.existsSync(importFilePath)) {
+      throw new Error(`Import file does not exist: ${importFilePath}`);
+    }
+    if (!passkey || typeof passkey !== 'string') {
+      throw new Error('Emergency import requires a non-empty passkey');
+    }
+
+    const rawContainer = JSON.parse(fs.readFileSync(importFilePath, 'utf8'));
+    if (rawContainer.format !== 'BCAMS-ENCRYPTED-EXPORT-V1' || rawContainer.algorithm !== 'aes-256-gcm') {
+      throw new Error('Unsupported or invalid export container format');
+    }
+
+    const salt = Buffer.from(rawContainer.salt, 'hex');
+    const iv = Buffer.from(rawContainer.iv, 'hex');
+    const authTag = Buffer.from(rawContainer.tag, 'hex');
+    const ciphertext = Buffer.from(rawContainer.ciphertext, 'base64');
+    const iterations = rawContainer.iterations || 600000;
+
+    const key = crypto.pbkdf2Sync(passkey, salt, iterations, 32, 'sha256');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const payload = JSON.parse(decrypted.toString('utf8'));
+
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    const insertStmt = this.rawDb.prepare(`
+      INSERT INTO outbox_events (
+        id, sequence_number, event_type, aggregate_id, payload,
+        previous_hash, hash, signature, state, retry_count,
+        error_message, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO NOTHING
+    `);
+
+    const insertTx = this.rawDb.transaction(() => {
+      for (const ev of events) {
+        insertStmt.run(
+          ev.id,
+          ev.sequence_number,
+          ev.event_type,
+          ev.aggregate_id,
+          typeof ev.payload === 'string' ? ev.payload : JSON.stringify(ev.payload),
+          ev.previous_hash,
+          ev.hash,
+          ev.signature,
+          ev.state || 'pending',
+          ev.retry_count || 0,
+          ev.error_message || null,
+          ev.created_at || new Date().toISOString(),
+          new Date().toISOString()
+        );
+      }
+    });
+
+    insertTx();
+
+    return {
+      importedCount: events.length,
+    };
+  }
 }
 
 module.exports = {
   EncryptedDatabase,
+  DatabaseLockedError,
 };

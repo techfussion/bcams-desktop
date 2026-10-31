@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ShieldCheck, ShieldAlert, Loader2, KeyRound } from 'lucide-react';
+import { ShieldAlert, Loader2, KeyRound } from 'lucide-react';
 
 interface StepUpModalProps {
   isOpen: boolean;

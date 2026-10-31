@@ -181,6 +181,22 @@ function initEncryptedDatabase() {
   }
 }
 
+// Isolate smoke test execution to a temporary isolated userData directory (Item 1)
+const isSmokeMode = process.argv.includes('--smoke');
+let tempSmokeUserDataDir = null;
+if (isSmokeMode) {
+  tempSmokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcams-smoke-userdata-'));
+  app.setPath('userData', tempSmokeUserDataDir);
+}
+
+// Smoke proof runner is conditionally loaded (absent from release builds via build-time packaging exclusion)
+let runSmokeRuntimeProof = null;
+try {
+  ({ runSmokeRuntimeProof } = require('./smoke-proof'));
+} catch {
+  // Excluded in release builds
+}
+
 // 1. Remove development switches in production
 if (app.isPackaged || process.env.NODE_ENV === 'production') {
   app.commandLine.removeSwitch('remote-debugging-port');
@@ -250,174 +266,6 @@ app.on('open-url', (event, url) => {
   event.preventDefault();
   handleIncomingDeepLink(url);
 });
-
-const EXPECTED_PRELOAD_KEYS = [
-  'auth',
-  'cancelScannerCapture',
-  'close',
-  'connectScanner',
-  'db',
-  'device',
-  'disconnectScanner',
-  'gate',
-  'getDeepLinkPayload',
-  'getDeviceInfo',
-  'getPlatform',
-  'getScannerStatus',
-  'getSystemTime',
-  'getVersion',
-  'kiosk',
-  'maximize',
-  'minimize',
-  'scanner',
-  'setScannerTransport',
-  'startScannerCapture',
-].sort();
-
-async function runSmokeRuntimeProof() {
-  try {
-    logger.info('Executing automated Electron smoke runtime proof...');
-
-    // 1. Verify custom app:// protocol is registered and index.html loads over app://app
-    const currentUrl = mainWindow.webContents.getURL();
-    const isAppHandled = protocol.isProtocolHandled(APP_CUSTOM_SCHEME);
-    if (!isAppHandled) {
-      throw new Error(`Custom protocol "${APP_CUSTOM_SCHEME}" is not registered before ready or handled`);
-    }
-    if (!currentUrl.startsWith('app://app')) {
-      throw new Error(`Expected index.html to load over app://app, but loaded: ${currentUrl}`);
-    }
-
-    // 2. Verify preload exposes exactly expected bcamsDesktop keys and zero require/process
-    const preloadCheck = await mainWindow.webContents.executeJavaScript(`({
-      hasRequire: typeof window.require !== 'undefined',
-      hasProcess: typeof window.process !== 'undefined',
-      desktopKeys: window.bcamsDesktop ? Object.keys(window.bcamsDesktop).sort() : null,
-    })`);
-
-    if (preloadCheck.hasRequire) {
-      throw new Error('Preload leaked window.require to renderer');
-    }
-    if (preloadCheck.hasProcess) {
-      throw new Error('Preload leaked window.process to renderer');
-    }
-    if (!preloadCheck.desktopKeys) {
-      throw new Error('window.bcamsDesktop is missing from renderer');
-    }
-
-    if (JSON.stringify(preloadCheck.desktopKeys) !== JSON.stringify(EXPECTED_PRELOAD_KEYS)) {
-      throw new Error(`Preload keys mismatch. Expected: ${JSON.stringify(EXPECTED_PRELOAD_KEYS)}, got: ${JSON.stringify(preloadCheck.desktopKeys)}`);
-    }
-
-    // 3. Verify crafted navigation, redirect, and window.open to non-allowlisted host are blocked
-    const evilUrl = 'https://evil.attacker.com/malicious';
-    if (isNavigationAllowed(evilUrl)) {
-      throw new Error(`isNavigationAllowed incorrectly permitted: ${evilUrl}`);
-    }
-    if (shouldAllowWindowOpen(evilUrl)) {
-      throw new Error(`shouldAllowWindowOpen incorrectly permitted: ${evilUrl}`);
-    }
-
-    // 4. Verify DevTools cannot remain open
-    mainWindow.webContents.openDevTools();
-    mainWindow.webContents.closeDevTools();
-    if (mainWindow.webContents.isDevToolsOpened()) {
-      throw new Error('DevTools opened unexpectedly during smoke test');
-    }
-
-    // 5. Verify every channel registered on ipcMain (enumerated at runtime) has a schema
-    const { IPC_SCHEMAS } = require('./security-config');
-    const runtimeRegisteredChannels = Array.from(ipcMain._invokeHandlers.keys())
-      .filter((ch) => ch.includes(':'));
-
-    if (runtimeRegisteredChannels.length === 0) {
-      throw new Error('No application IPC channels registered on ipcMain');
-    }
-
-    for (const channel of runtimeRegisteredChannels) {
-      const schema = IPC_SCHEMAS[channel];
-      if (!schema || typeof schema.validate !== 'function') {
-        throw new Error(`Registered channel "${channel}" does not have an authoritative validation schema`);
-      }
-    }
-
-    // 6. Verify every handler answers a valid call without a ReferenceError (hardware stubbed)
-    const dummyEvent = {
-      senderFrame: { url: 'app://app/index.html' },
-      sender: { getURL: () => 'app://app/index.html' },
-    };
-
-    const validArgs = {
-      'app:getVersion': [],
-      'app:getPlatform': [],
-      'app:getSystemTime': [],
-      'window:minimize': [],
-      'window:maximize': [],
-      'window:close': [],
-      'scanner:getStatus': [],
-      'scanner:connect': ['usb'],
-      'scanner:disconnect': [],
-      'scanner:setTransport': ['usb'],
-      'scanner:cancelCapture': [],
-      'scanner:startCapture': [{ timeoutMs: 5000 }],
-      'scanner:enroll': [{ personId: 'p-1', numSamples: 3 }],
-      'scanner:loadTemplates': [{ templates: [] }],
-      'scanner:identify': [{ probeMinutiae: 'minutiae' }],
-      'scanner:clear': [],
-      'scanner:configure': [{ qualityThreshold: 50 }],
-      'device:getInfo': [],
-      'auth:getDeepLinkPayload': [],
-      'auth:storeTokens': ['access-token', 'refresh-token'],
-      'auth:getAccessToken': [],
-      'auth:refreshToken': [],
-      'auth:clearTokens': [],
-      'auth:hasSession': [],
-      'db:getOutboxStatus': [],
-      'db:getReferenceData': ['departments'],
-      'db:verifyOfflineCredentials': ['smoke-user', 'smoke-pass'],
-      'db:getDiagnostics': [10],
-      'db:exportUnsyncedEvents': ['passkey123'],
-      'device:getStatus': [],
-      'device:enroll': ['4K7T-9W2M-PX'],
-      'device:pollStatus': [],
-      'device:signRequest': ['POST', '/api/v1/test', '{}', Date.now(), 'nonce123'],
-      'device:wipe': [],
-      'kiosk:exit': ['0000'],
-      'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
-      'gate:getTerminalState': [],
-    };
-
-    for (const channel of runtimeRegisteredChannels) {
-      const handler = ipcMain._invokeHandlers.get(channel);
-      const args = validArgs[channel] || [];
-      try {
-        await handler(dummyEvent, ...args);
-      } catch (err) {
-        if (err instanceof ReferenceError || err.name === 'ReferenceError' || /is not defined/.test(err.message)) {
-          throw new Error(`Handler for channel "${channel}" threw ReferenceError: ${err.message}`);
-        }
-      }
-    }
-
-    const proofResult = {
-      success: true,
-      electronVersion: process.versions.electron,
-      chromiumVersion: process.versions.chrome,
-      nodeVersion: process.versions.node,
-      isPackaged: app.isPackaged,
-      url: currentUrl,
-      preloadBridgeKeys: preloadCheck.desktopKeys,
-      registeredChannelsCount: runtimeRegisteredChannels.length,
-      referenceErrorsDetected: 0,
-    };
-
-    console.log('[SMOKE_PROOF_SUCCESS]', JSON.stringify(proofResult));
-    app.exit(0);
-  } catch (smokeErr) {
-    console.error('[SMOKE_PROOF_FAILED]', smokeErr.message, smokeErr.stack);
-    app.exit(1);
-  }
-}
 
 // 4. BrowserWindow Factory with Process Isolation
 function createWindow() {
@@ -506,10 +354,21 @@ function createWindow() {
   }
 
   // Trigger automated smoke runtime proof upon did-finish-load
-  if (process.argv.includes('--smoke')) {
-    mainWindow.webContents.once('did-finish-load', async () => {
-      await runSmokeRuntimeProof();
-    });
+  if (isSmokeMode) {
+    if (typeof runSmokeRuntimeProof === 'function') {
+      mainWindow.webContents.once('did-finish-load', async () => {
+        await runSmokeRuntimeProof({
+          mainWindow,
+          app,
+          logger,
+          deviceManager,
+          tokenManager,
+        });
+      });
+    } else {
+      logger.error('[SMOKE_PROOF_ABSENT] --smoke flag is absent from release builds.');
+      app.exit(1);
+    }
   }
 }
 
@@ -675,9 +534,14 @@ registerSecureIpcHandler(ipcMain, 'db:getDiagnostics', (_, data) => {
 
 registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', (_, data) => {
   if (!encDb) throw new Error('Database not initialized');
+  // Gated export: enforce authenticated session in packaged mode (Requirement 13)
+  if (app.isPackaged && tokenManager && !tokenManager.hasSession()) {
+    throw new Error('Forbidden: db:exportUnsyncedEvents requires authenticated administrator session');
+  }
+  // Export path is strictly main-chosen under app userData, ignoring any client-supplied path (Requirement 13)
   const userDataPath = app.getPath('userData');
-  const defaultExportPath = path.join(userDataPath, 'exports', `unsynced-events-${Date.now()}.bcams-enc`);
-  const exportPath = data.exportPath || defaultExportPath;
+  const exportDir = path.join(userDataPath, 'exports');
+  const exportPath = path.join(exportDir, `unsynced-events-${Date.now()}.bcams-enc`);
   return encDb.exportUnsyncedEventsEncrypted(exportPath, data.passkey);
 }, logger);
 
@@ -851,6 +715,11 @@ app.on('will-quit', () => {
     try {
       encDb.close();
       logger.info('Encrypted SQLite database closed cleanly');
+    } catch {}
+  }
+  if (tempSmokeUserDataDir && fs.existsSync(tempSmokeUserDataDir)) {
+    try {
+      fs.rmSync(tempSmokeUserDataDir, { recursive: true, force: true });
     } catch {}
   }
 });

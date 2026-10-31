@@ -2,21 +2,45 @@
  * BCAMS Desktop — API Origin Configuration & Resolution
  * 
  * Defines where a packaged application resolves its backend API origin:
- * 1. Runtime environment variable: process.env.BCAMS_API_URL
- * 2. Provisioned institutional config file: <userData>/config/api-origin.json
- * 3. Packaged default: null (absent -> offline-only mode, CSP connect-src 'self' only)
- * 4. Development fallback: process.env.VITE_API_URL || 'http://localhost:8000'
+ * 1. In packaged builds (isPackaged === true):
+ *    - Environment variables (BCAMS_API_URL, VITE_API_URL) are STRICTLY IGNORED (env override only when !isPackaged).
+ *    - Reads provisioned machine-level admin-writable file:
+ *      * Windows: %ProgramData%\BCAMS\api-origin.json
+ *      * macOS:   /Library/Application Support/BCAMS/api-origin.json (or /etc/bcams/api-origin.json)
+ *      * Linux:   /etc/bcams/api-origin.json
+ *    - If machine-level file is absent, reads build-time constant (BUILD_TIME_API_ORIGIN).
+ *    - If both are absent, resolves to null (offline-only mode, CSP connect-src 'self' only).
+ *    - HTTPS is strictly required: any insecure HTTP origin is rejected fail-closed with SecurityError.
+ *    - Zero VITE_API_URL fallback in packaged mode.
  * 
- * Security constraints (Requirement 3):
- * - In packaged production builds (isPackaged === true), HTTPS is strictly required.
- *   Any insecure HTTP origin is rejected fail-closed with a SecurityError.
- * - When absent in packaged builds, resolves to null.
+ * 2. In unpackaged/development builds (isPackaged === false):
+ *    - Environment variable override: process.env.BCAMS_API_URL
+ *    - Provisioned config file: options.configPath
+ *    - Development fallback: process.env.VITE_API_URL || 'http://localhost:8000'
  * 
  * Satisfies: SR-031, SR-036, Locked Decision L7.
  */
 
 const fs = require('fs');
 const path = require('path');
+
+// Optional build-time constant injected during packaging
+const BUILD_TIME_API_ORIGIN = null;
+
+/**
+ * Returns the standard machine-level admin-writable config path for the current OS.
+ * @returns {string}
+ */
+function getMachineProvisionedConfigPath() {
+  if (process.platform === 'win32') {
+    const programData = process.env.ProgramData || 'C:\\ProgramData';
+    return path.join(programData, 'BCAMS', 'api-origin.json');
+  }
+  if (process.platform === 'darwin') {
+    return '/Library/Application Support/BCAMS/api-origin.json';
+  }
+  return '/etc/bcams/api-origin.json';
+}
 
 /**
  * Validates and normalizes an API origin URL.
@@ -52,59 +76,88 @@ function normalizeApiOrigin(rawUrl, isPackaged) {
 }
 
 /**
+ * Reads and parses an API origin candidate from a JSON file.
+ * @param {string} filePath
+ * @param {boolean} isPackaged
+ * @returns {string | null}
+ */
+function readOriginFromFile(filePath, isPackaged) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return null;
+  }
+
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    const candidate = parsed.apiUrl || parsed.apiOrigin || parsed.url;
+    if (candidate) {
+      return normalizeApiOrigin(candidate, isPackaged);
+    }
+  } catch (err) {
+    if (err.name === 'Error' && err.message.startsWith('SecurityError')) {
+      throw err;
+    }
+    console.warn(`[API Origin] Failed to parse config file at ${filePath}: ${err.message}`);
+  }
+  return null;
+}
+
+/**
  * Resolves the active backend API origin based on priority hierarchy.
  * 
  * @param {object} [options]
  * @param {boolean} [options.isPackaged=false]
  * @param {string} [options.configPath]
  * @param {string} [options.envUrl]
- * @param {string} [options.userDataPath]
+ * @param {string} [options.buildTimeConstant]
  * @returns {string | null} Resolved origin or null if absent in packaged mode
  */
 function resolveApiOrigin(options = {}) {
   const isPackaged = options.isPackaged ?? false;
-  const envUrl = options.envUrl ?? process.env.BCAMS_API_URL;
 
-  // 1. Environment variable override
-  if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-    return normalizeApiOrigin(envUrl, isPackaged);
-  }
-
-  // 2. Provisioned institutional config file
-  let provisionedPath = options.configPath;
-  if (!provisionedPath && options.userDataPath) {
-    provisionedPath = path.join(options.userDataPath, 'config', 'api-origin.json');
-  }
-
-  if (provisionedPath && fs.existsSync(provisionedPath)) {
-    try {
-      const raw = fs.readFileSync(provisionedPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      const urlCandidate = parsed.apiUrl || parsed.apiOrigin || parsed.url;
-      if (urlCandidate) {
-        return normalizeApiOrigin(urlCandidate, isPackaged);
-      }
-    } catch (err) {
-      if (err.name === 'Error' && err.message.startsWith('SecurityError')) {
-        throw err;
-      }
-      // Malformed json fallback
-      console.warn(`[API Origin] Failed to parse provisioned config at ${provisionedPath}: ${err.message}`);
-    }
-  }
-
-  // 3. Fallback when absent:
-  // - In packaged mode: null (offline-only mode)
-  // - In unpackaged/dev mode: local dev server
   if (isPackaged) {
+    // 1. Packaged: strictly ignore environment variables (env override only when !isPackaged)
+    // 2. Read provisioned machine-level admin-writable file (or explicit configPath)
+    const provisionedPath = options.configPath || getMachineProvisionedConfigPath();
+    const fromFile = readOriginFromFile(provisionedPath, true);
+    if (fromFile) {
+      return fromFile;
+    }
+
+    // Secondary fallback on unix-like systems (/etc/bcams/api-origin.json)
+    if (!options.configPath && process.platform === 'darwin') {
+      const unixFallback = '/etc/bcams/api-origin.json';
+      const fromUnix = readOriginFromFile(unixFallback, true);
+      if (fromUnix) return fromUnix;
+    }
+
+    // 3. Read build-time constant if present
+    const buildConstant = options.buildTimeConstant ?? BUILD_TIME_API_ORIGIN;
+    if (buildConstant) {
+      return normalizeApiOrigin(buildConstant, true);
+    }
+
+    // 4. Absent in packaged mode: resolves to null (enabling offline mode; NO VITE_API_URL fallback)
     return null;
   }
 
-  const devUrl = process.env.VITE_API_URL || 'http://localhost:8000';
-  return normalizeApiOrigin(devUrl, false);
+  // --- Development / Unpackaged Mode (!isPackaged) ---
+  const envUrl = options.envUrl ?? process.env.BCAMS_API_URL;
+  if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
+    return normalizeApiOrigin(envUrl, false);
+  }
+
+  if (options.configPath) {
+    const fromFile = readOriginFromFile(options.configPath, false);
+    if (fromFile) return fromFile;
+  }
+
+  const devFallback = process.env.VITE_API_URL || 'http://localhost:8000';
+  return normalizeApiOrigin(devFallback, false);
 }
 
 module.exports = {
   resolveApiOrigin,
   normalizeApiOrigin,
+  getMachineProvisionedConfigPath,
 };

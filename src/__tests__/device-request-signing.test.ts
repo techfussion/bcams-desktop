@@ -10,7 +10,6 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import * as crypto from 'crypto';
 import { RealApiClient } from '@/api/client';
 import { DeviceKeyManager } from '../../electron/device/device-key-manager';
 import * as path from 'path';
@@ -85,6 +84,7 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     await client.getCurrentUser();
 
     expect(interceptedHeaders).not.toBeNull();
+    expect(interceptedMethod).toBe('GET');
     const devId = interceptedHeaders!.get('x-device-id');
     const devTimestamp = interceptedHeaders!.get('x-device-timestamp');
     const devNonce = interceptedHeaders!.get('x-device-nonce');
@@ -112,9 +112,11 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     };
 
     let interceptedHeaders: Headers | null = null;
+    let interceptedMethod: string | null = null;
 
     globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       interceptedHeaders = new Headers(init?.headers);
+      interceptedMethod = init?.method || 'GET';
       return {
         ok: true,
         status: 200,
@@ -127,6 +129,7 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     await client.getCurrentUser();
 
     expect(interceptedHeaders).not.toBeNull();
+    expect(interceptedMethod).toBe('GET');
     expect(interceptedHeaders!.get('x-device-signature')).toBeNull();
     expect(interceptedHeaders!.get('Authorization')).toBe('Bearer user-bearer-token');
   });

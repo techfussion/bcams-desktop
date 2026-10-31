@@ -140,6 +140,25 @@ function updateHashChainState(db, deviceId, sequenceNumber, hash) {
   `).run(deviceId, sequenceNumber, hash, now);
 }
 
+/**
+ * Re-baselines the local hash chain after database recovery/loss (Requirement 13).
+ * @param {import('better-sqlite3-multiple-ciphers').Database} db
+ * @param {string} deviceId
+ * @param {number} serverLastSequence
+ * @param {string} serverLastHash
+ */
+function rebaselineHashChain(db, deviceId, serverLastSequence, serverLastHash) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO hash_chain_state (device_id, last_sequence_number, last_hash, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(device_id) DO UPDATE SET
+      last_sequence_number = excluded.last_sequence_number,
+      last_hash = excluded.last_hash,
+      updated_at = excluded.updated_at
+  `).run(deviceId, serverLastSequence, serverLastHash, now);
+}
+
 module.exports = {
   saveEvent,
   getPendingEvents,
@@ -148,5 +167,6 @@ module.exports = {
   getOutboxDiagnostics,
   getHashChainState,
   updateHashChainState,
+  rebaselineHashChain,
 };
 

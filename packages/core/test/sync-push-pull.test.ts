@@ -144,5 +144,196 @@ describe('Sync Engine — Push, Pull & Backoff', () => {
     const savedCursor = await storage.get(SYNC_META_TABLE, PULL_CURSOR_KEY);
     expect(savedCursor).toBe('502');
   });
+
+  describe('HTTP Error-Class Scenarios (Requirement 9)', () => {
+    it('handles HTTP 401 Unauthorized by halting dispatch without spamming server', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-401', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 401,
+        data: { message: 'Unauthorized: access token expired' },
+      }));
+
+      const res = await pushEngine.pushBatch();
+      expect(res.statusCode).toBe(401);
+      expect(res.errorCode).toBe('UNAUTHORIZED');
+      expect(res.acknowledgedCount).toBe(0);
+
+      // Event reverted to PENDING for when user re-authenticates
+      const item = await outbox.getItem('evt-401');
+      expect(item?.status).toBe(OutboxStatus.PENDING);
+    });
+
+    it('handles HTTP 403 Forbidden when device is suspended or revoked', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-403', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 403,
+        data: { message: 'Forbidden: device suspended' },
+      }));
+
+      const res = await pushEngine.pushBatch();
+      expect(res.statusCode).toBe(403);
+      expect(res.errorCode).toBe('FORBIDDEN');
+      expect(res.acknowledgedCount).toBe(0);
+      expect((await outbox.getItem('evt-403'))?.status).toBe(OutboxStatus.PENDING);
+    });
+
+    it('handles HTTP 409 Conflict on batch collision or sequence gap', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-409', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 409,
+        data: { message: 'Conflict: sequence gap detected' },
+      }));
+
+      const res = await pushEngine.pushBatch();
+      expect(res.statusCode).toBe(409);
+      expect(res.errorCode).toBe('CONFLICT');
+      expect(res.acknowledgedCount).toBe(0);
+      expect((await outbox.getItem('evt-409'))?.status).toBe(OutboxStatus.PENDING);
+    });
+
+    it('handles HTTP 413 Payload Too Large by suggesting batch bisection', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-413', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 413,
+        data: { message: 'Payload too large' },
+      }));
+
+      const res = await pushEngine.pushBatch(100);
+      expect(res.statusCode).toBe(413);
+      expect(res.errorCode).toBe('PAYLOAD_TOO_LARGE');
+      expect(res.suggestedBatchSize).toBe(50);
+      expect((await outbox.getItem('evt-413'))?.status).toBe(OutboxStatus.PENDING);
+    });
+
+    it('handles HTTP 426 Upgrade Required when client protocol is obsolete', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-426', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 426,
+        data: { message: 'Upgrade Required: protocol version 2 required' },
+      }));
+
+      const res = await pushEngine.pushBatch();
+      expect(res.statusCode).toBe(426);
+      expect(res.errorCode).toBe('UPGRADE_REQUIRED');
+      expect((await outbox.getItem('evt-426'))?.status).toBe(OutboxStatus.PENDING);
+    });
+
+    it('handles HTTP 429 Too Many Requests and honors Retry-After header', async () => {
+      storage.clear();
+      pushEngine.resetBackoff();
+      await outbox.enqueue(mockEnvelope('evt-429', 1));
+      network.registerRoute(pushEndpoint, () => ({
+        status: 429,
+        headers: { 'retry-after': '45' },
+        data: { message: 'Rate limit exceeded' },
+      }));
+
+      const res = await pushEngine.pushBatch();
+      expect(res.statusCode).toBe(429);
+      expect(res.errorCode).toBe('RATE_LIMITED');
+      expect(res.retryAfterMs).toBe(45000);
+      expect(pushEngine.isBackoffActive()).toBe(true);
+
+      // Blocked by Retry-After
+      const blockedRes = await pushEngine.pushBatch();
+      expect(blockedRes.networkError).toBe('Backoff active');
+
+      // Advance clock past 45s
+      clock.advance(46000);
+      expect(pushEngine.isBackoffActive()).toBe(false);
+    });
+  });
+
+  describe('Storage Crash Fault Injection at Boundaries (Requirement 9)', () => {
+    it('proves transactional atomicity when crash occurs during state transition', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('evt-crash-1', 1));
+
+      // Create a crashing proxy around storage that faults during put
+      let shouldCrash = true;
+      const faultStorage = {
+        ...storage,
+        get: storage.get.bind(storage),
+        put: storage.put.bind(storage),
+        delete: storage.delete.bind(storage),
+        list: storage.list.bind(storage),
+        transaction: async <R>(fn: any) => {
+          return storage.transaction(async (realTx) => {
+            const faultTx = {
+              get: realTx.get.bind(realTx),
+              put: async (table: string, key: string, value: any) => {
+                if (shouldCrash && key === 'evt-crash-1') {
+                  throw new Error('SIMULATED_POWER_FAILURE_DURING_PUT');
+                }
+                return realTx.put(table, key, value);
+              },
+              delete: realTx.delete.bind(realTx),
+              list: realTx.list.bind(realTx),
+            };
+            return fn(faultTx);
+          });
+        },
+      };
+
+      const faultOutbox = new OutboxStateMachine(faultStorage as any, clock);
+
+      // Transition attempts to mark sending; failure must rollback cleanly
+      await expect(faultOutbox.markSending(['evt-crash-1'])).rejects.toThrow('SIMULATED_POWER_FAILURE_DURING_PUT');
+
+      // Original state in storage must remain intact
+      const itemAfterCrash = await outbox.getItem('evt-crash-1');
+      expect(itemAfterCrash?.status).toBe(OutboxStatus.PENDING);
+
+      // Now disable crash and verify normal recovery
+      shouldCrash = false;
+      await faultOutbox.markSending(['evt-crash-1']);
+      expect((await outbox.getItem('evt-crash-1'))?.status).toBe(OutboxStatus.SENDING);
+    });
+  });
+
+  describe('Outbox Ordering & Idempotency Properties (Requirement 9)', () => {
+    it('maintains strict gapless sequence numbering and FIFO ordering', async () => {
+      storage.clear();
+      const count = 25;
+      for (let i = 1; i <= count; i++) {
+        await outbox.enqueue(mockEnvelope(`seq-evt-${i}`, i));
+      }
+
+      const pendingBatch = await outbox.getPendingBatch(50);
+      expect(pendingBatch).toHaveLength(count);
+
+      // Assert sequences are strictly monotonically increasing 1..25
+      for (let i = 0; i < count; i++) {
+        expect(pendingBatch[i].envelope.deviceSequenceNumber).toBe(i + 1);
+        expect(pendingBatch[i].id).toBe(`seq-evt-${i + 1}`);
+      }
+    });
+
+    it('acknowledges duplicate re-submissions idempotently without state loss', async () => {
+      storage.clear();
+      await outbox.enqueue(mockEnvelope('dup-evt-1', 1));
+
+      network.registerRoute(pushEndpoint, () => ({
+        status: 200,
+        data: { results: [{ id: 'dup-evt-1', status: 'duplicate' }] },
+      }));
+
+      // Server acknowledges as duplicate
+      const res = await pushEngine.pushBatch();
+      expect(res.acknowledgedCount).toBe(1);
+
+      const item = await outbox.getItem('dup-evt-1');
+      expect(item?.status).toBe(OutboxStatus.ACKNOWLEDGED);
+
+      // Re-running push on already acknowledged items processes 0 items
+      const res2 = await pushEngine.pushBatch();
+      expect(res2.totalProcessed).toBe(0);
+    });
+  });
 });
 

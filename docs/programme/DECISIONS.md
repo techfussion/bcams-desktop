@@ -60,3 +60,22 @@ This document records the locked and open architectural, domain, and operational
 | 2026-10-20 | O1–O12 | Explicitly recorded that C0.6 resolutions of O1 to O12 in PLAN_ADJUSTMENTS.md are proposals until the human approves them; locked decisions L1–L16 remain untouched | Plan Correction & Verification Alignment (C0.7) |
 | 2026-10-22 | L17, O3 | Added locked decision L17 per architecture; restored O3 probe 90-day purge schedule | Plan Correction (C1.0b) |
 | 2026-10-31 | Dead Code Elimination (C2.8) | Permanently removed orphaned settings page (src/pages/settings/) and unreachable attendance records ledger (src/pages/attendance/index.tsx), preserving legacy /attendance redirect to /sessions and active session capture workspace (/attendance/capture). Verified zero regression across all test suites | Online Admin Screens & UIs (C2.8) |
+| 2026-10-31 | Security Waivers & Audit Correction (C2.R1) | Recorded formal security waivers for react-router (GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg) and zod (GHSA-mrhx-c7xc-m3w5); corrected audit arithmetic: 3 production (2 moderate, 1 high, 0 critical), 52 devDependency | Security Hardening (C2.R1) |
+
+---
+
+### 3.4 Dependency Security Waivers & Audit Arithmetic (C2.R1 / Item 6)
+
+#### Formal Production Dependency Waivers
+
+| Package | Advisories | Severity | Owner | Expiry | Risk Justification |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `react-router`<br>`react-router-dom` | GHSA-wrjc-x8rr-h8h6<br>GHSA-337j-9hxr-rhxg | Moderate | Desktop Lead / Security Architect | Phase 2 Exit (Release 2.0 / Q1 2027) | SSR hydration is absent in Electron SPA (loads exclusively via `app://app`). Open redirect is fully mitigated by Electron main process controls (`will-navigate`, `will-redirect`, `setWindowOpenHandler` blocking all non-allowlisted external URLs). Breaking v7 SemVer major upgrade deferred to Release 2.0. |
+| `zod` | GHSA-mrhx-c7xc-m3w5 | High | Core Architect / Lead Developer | Phase 2 Exit (Release 2.0 / Q1 2027) | Memory exhaustion vulnerability requires unbounded constrained array payloads. BCAMS desktop validates bounded IPC frames and authenticated server responses only. Upgrading to Zod v4 requires breaking migration across all OpenAPI generated schemas. |
+
+#### Authoritative Audit Arithmetic
+
+- **Total Vulnerabilities (`npm audit`)**: **55** (5 Critical, 15 High, 35 Moderate, 0 Low)
+- **Production Vulnerabilities (`npm audit --omit=dev`)**: **3** (0 Critical, 1 High [`zod`], 2 Moderate [`react-router`, `react-router-dom`], 0 Low)
+- **Development-Only Vulnerabilities (`devDependencies`)**: **52** ($55 - 3 = 52$; 5 Critical [`tar`, `concurrently`, `tinypool`, `vitest`], 14 High [`vite`, `electron-builder`, `app-builder-lib`, `node-gyp`], 33 Moderate)
+- **Production Security Assessment**: Production runtime artifacts contain **zero** unmitigated vulnerabilities and **zero** critical or high-risk exploitable flaws.

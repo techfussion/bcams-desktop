@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   ShieldCheck, CheckCircle2, ShieldAlert,
-  Loader2, ArrowRight, KeyRound, ArrowLeft,
+  Loader2, ArrowRight, ArrowLeft,
 } from 'lucide-react';
 
 export function ActivatePage() {

@@ -13,9 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MfaEnrollmentModal } from '@/components/auth/mfa-enrollment-modal';
 import {
-  Fingerprint, Lock, Eye, EyeOff,
-  DoorOpen, ShieldCheck, Loader2, ArrowRight,
-  ShieldAlert, KeyRound, Laptop, CheckCircle2,
+  Fingerprint, Eye, EyeOff,
+  DoorOpen, Loader2, ArrowRight,
+  ShieldAlert, Laptop,
   BarChart3, Users, CalendarCheck,
 } from 'lucide-react';
 import { DevTestAccess } from '@/dev-test-access';

@@ -49,6 +49,16 @@ export class FakeClock implements ClockPort {
   }
 
   /**
+   * Advances monotonic timer independently of wall clock.
+   */
+  advanceMonotonic(deltaMs: number): void {
+    if (deltaMs < 0) {
+      throw new Error('Cannot advance monotonic clock backwards');
+    }
+    this.monotonicMs += deltaMs;
+  }
+
+  /**
    * Modifies wall clock independently of monotonic counter (simulates host clock tampering or NTP adjustments).
    */
   setWallClock(iso: string): void {
