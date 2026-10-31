@@ -3,7 +3,6 @@ export interface ResolveApiOriginOptions {
   configPath?: string;
   envUrl?: string;
   buildTimeConstant?: string;
-  userDataPath?: string;
 }
 
 export function normalizeApiOrigin(rawUrl: string, isPackaged: boolean): string | null;

@@ -88,6 +88,19 @@ describe('API Origin Resolution & Security Validation (Item 3)', () => {
       });
       expect(origin).toBe('https://machine-override.institution.edu');
     });
+
+    it('packaged mode never reads from userData, even if a config file is present in userData', () => {
+      const userDataConfig = path.join(tempDir, 'userData-api-origin.json');
+      fs.writeFileSync(userDataConfig, JSON.stringify({ apiUrl: 'https://user-data-attacker.institution.edu' }));
+
+      const origin = resolveApiOrigin({
+        isPackaged: true,
+        configPath: path.join(tempDir, 'nonexistent-machine.json'),
+        // @ts-expect-error userDataPath is prohibited in packaged mode
+        userDataPath: tempDir,
+      });
+      expect(origin).toBeNull();
+    });
   });
 
   describe('3. Packaged Mode HTTPS Enforcement', () => {
