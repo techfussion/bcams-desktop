@@ -49,8 +49,15 @@ const ENROLLMENT_AND_INFRA_CHANNELS = new Set([
   'device:enroll',
   'device:pollStatus',
   'device:signRequest',
-  'device:wipe',
 ]);
+
+class ApiOriginNotConfiguredError extends Error {
+  constructor(message = 'API origin not configured') {
+    super(message);
+    this.name = 'ApiOriginNotConfiguredError';
+    this.code = 'API_ORIGIN_NOT_CONFIGURED';
+  }
+}
 
 class DeviceManager {
   /**
@@ -189,6 +196,9 @@ class DeviceManager {
    * @param {string} apiBaseUrl
    */
   async requestEnrollmentChallenge(apiBaseUrl) {
+    if (!apiBaseUrl || typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) {
+      throw new ApiOriginNotConfiguredError('API origin not configured');
+    }
     const res = await fetch(`${apiBaseUrl}/devices/enroll/challenge`, {
       method: 'POST',
       headers: {
@@ -220,6 +230,10 @@ class DeviceManager {
     scannerSerial = 'ZK-4500-DESKTOP-01',
     scannerModel = 'ZKTeco Live20R',
   }) {
+    if (!apiBaseUrl || typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) {
+      throw new ApiOriginNotConfiguredError('API origin not configured');
+    }
+
     if (!enrollmentCode || typeof enrollmentCode !== 'string') {
       throw new Error('Valid Crockford Base32 enrollment code is required');
     }
@@ -306,6 +320,10 @@ class DeviceManager {
    * @param {string} apiBaseUrl
    */
   async pollStatus(apiBaseUrl) {
+    if (!apiBaseUrl || typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) {
+      throw new ApiOriginNotConfiguredError('API origin not configured');
+    }
+
     const record = this.getDeviceRecord();
     if (!record || !record.device_id) {
       return this.getState();
@@ -608,6 +626,7 @@ class DeviceManager {
 
 module.exports = {
   DeviceManager,
+  ApiOriginNotConfiguredError,
   WORKSTATION_ONLY_CHANNELS,
   GATE_ONLY_CHANNELS,
   ENROLLMENT_AND_INFRA_CHANNELS,

@@ -71,7 +71,6 @@ let resolvedApiOrigin = null;
 try {
   resolvedApiOrigin = resolveApiOrigin({
     isPackaged: app.isPackaged,
-    userDataPath: app.getPath('userData'),
   });
 } catch (originErr) {
   logger.error(`API Origin resolution error: ${originErr.message}`);
@@ -181,20 +180,20 @@ function initEncryptedDatabase() {
   }
 }
 
-// Isolate smoke test execution to a temporary isolated userData directory (Item 1)
-const isSmokeMode = process.argv.includes('--smoke');
-let tempSmokeUserDataDir = null;
-if (isSmokeMode) {
-  tempSmokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcams-smoke-userdata-'));
-  app.setPath('userData', tempSmokeUserDataDir);
-}
-
 // Smoke proof runner is conditionally loaded (absent from release builds via build-time packaging exclusion)
 let runSmokeRuntimeProof = null;
 try {
   ({ runSmokeRuntimeProof } = require('./smoke-proof'));
 } catch {
   // Excluded in release builds
+}
+
+// If smoke proof runner is absent, --smoke is completely inert (Item 3)
+const isSmokeMode = process.argv.includes('--smoke') && typeof runSmokeRuntimeProof === 'function';
+let tempSmokeUserDataDir = null;
+if (isSmokeMode) {
+  tempSmokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcams-smoke-userdata-'));
+  app.setPath('userData', tempSmokeUserDataDir);
 }
 
 // 1. Remove development switches in production
@@ -353,22 +352,18 @@ function createWindow() {
     mainWindow.loadURL('app://app/index.html');
   }
 
-  // Trigger automated smoke runtime proof upon did-finish-load
-  if (isSmokeMode) {
-    if (typeof runSmokeRuntimeProof === 'function') {
-      mainWindow.webContents.once('did-finish-load', async () => {
-        await runSmokeRuntimeProof({
-          mainWindow,
-          app,
-          logger,
-          deviceManager,
-          tokenManager,
-        });
+  // Trigger automated smoke runtime proof upon did-finish-load (when present)
+  if (isSmokeMode && typeof runSmokeRuntimeProof === 'function') {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      await runSmokeRuntimeProof({
+        mainWindow,
+        app,
+        logger,
+        deviceManager,
+        deviceKeyManager,
+        tokenManager,
       });
-    } else {
-      logger.error('[SMOKE_PROOF_ABSENT] --smoke flag is absent from release builds.');
-      app.exit(1);
-    }
+    });
   }
 }
 
@@ -532,12 +527,32 @@ registerSecureIpcHandler(ipcMain, 'db:getDiagnostics', (_, data) => {
   return diagnosticsRepo.getRecentDiagnostics(encDb.getRawDb(), data.limit);
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', (_, data) => {
+registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => {
   if (!encDb) throw new Error('Database not initialized');
-  // Gated export: enforce authenticated session in packaged mode (Requirement 13)
-  if (app.isPackaged && tokenManager && !tokenManager.hasSession()) {
-    throw new Error('Forbidden: db:exportUnsyncedEvents requires authenticated administrator session');
+
+  // Gating per Requirement 7:
+  // - Workstations require Super Admin step-up authorization
+  // - Gate terminals require local Admin PIN verification
+  const currentRole = deviceManager ? (deviceManager.getMode() || deviceManager.getState().deviceRole) : 'WORKSTATION';
+
+  if (currentRole === 'GATE_TERMINAL') {
+    if (!data.adminPin || typeof data.adminPin !== 'string') {
+      throw new Error('Forbidden: db:exportUnsyncedEvents on gate terminal requires admin PIN');
+    }
+    const isValidPin = await deviceManager.verifyAdminPin(data.adminPin);
+    if (!isValidPin) {
+      throw new Error('Forbidden: Invalid admin PIN for db:exportUnsyncedEvents on gate terminal');
+    }
+  } else {
+    // Workstation mode: Super Admin step-up required
+    if (!data.stepUpToken || typeof data.stepUpToken !== 'string' || !data.stepUpToken.trim()) {
+      throw new Error('Forbidden: db:exportUnsyncedEvents on workstation requires Super Admin step-up authorization');
+    }
+    if (app.isPackaged && tokenManager && !tokenManager.hasSession()) {
+      throw new Error('Forbidden: db:exportUnsyncedEvents requires authenticated administrator session');
+    }
   }
+
   // Export path is strictly main-chosen under app userData, ignoring any client-supplied path (Requirement 13)
   const userDataPath = app.getPath('userData');
   const exportDir = path.join(userDataPath, 'exports');
@@ -587,15 +602,6 @@ registerSecureIpcHandler(ipcMain, 'device:signRequest', (_, data) => {
     timestamp: data.timestamp,
     nonce: data.nonce,
   };
-}, logger);
-
-registerSecureIpcHandler(ipcMain, 'device:wipe', async () => {
-  if (!deviceManager) throw new Error('Device manager not initialized');
-  const result = await deviceManager.wipeDevice(API_BASE_URL);
-  if (mainWindow) {
-    applyDeviceModeToWindow(mainWindow, null);
-  }
-  return result;
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {

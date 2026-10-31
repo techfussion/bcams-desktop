@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import Database from 'better-sqlite3-multiple-ciphers';
-import { DeviceManager } from '../../electron/device/device-manager';
+import { DeviceManager, ApiOriginNotConfiguredError } from '../../electron/device/device-manager';
 import { DeviceKeyManager } from '../../electron/device/device-key-manager';
 import { runMigrations } from '../../electron/storage/migrations';
 
@@ -181,5 +181,33 @@ describe('Device Revocation & Atomic Wipe Verification (C2.5 / L3, L4)', () => {
     expect(resultState.status).toBe('UNENROLLED');
     expect(keyManager.hasKey()).toBe(false);
     expect(fs.existsSync(deviceKeyPath)).toBe(false);
+  });
+
+  it('rejects device enrollment and status calls with typed ApiOriginNotConfiguredError when origin is unconfigured (Item 1)', async () => {
+    const deviceManager = new DeviceManager({
+      keyManager,
+      getRawDb: () => rawDb,
+      appVersion: '1.0.0',
+    });
+
+    // 1. enrollDevice without apiBaseUrl
+    await expect(
+      deviceManager.enrollDevice({ apiBaseUrl: '', enrollmentCode: '4K7T-9W2M-PX' })
+    ).rejects.toThrow(ApiOriginNotConfiguredError);
+
+    try {
+      await deviceManager.enrollDevice({ apiBaseUrl: '', enrollmentCode: '4K7T-9W2M-PX' });
+      expect.fail('Should have thrown');
+    } catch (err: any) {
+      expect(err).toBeInstanceOf(ApiOriginNotConfiguredError);
+      expect(err.message).toBe('API origin not configured');
+      expect(err.code).toBe('API_ORIGIN_NOT_CONFIGURED');
+    }
+
+    // 2. requestEnrollmentChallenge without apiBaseUrl
+    await expect(deviceManager.requestEnrollmentChallenge('')).rejects.toThrow(ApiOriginNotConfiguredError);
+
+    // 3. pollStatus without apiBaseUrl
+    await expect(deviceManager.pollStatus('')).rejects.toThrow(ApiOriginNotConfiguredError);
   });
 });

@@ -140,7 +140,6 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'device:enroll',
   'device:pollStatus',
   'device:signRequest',
-  'device:wipe',
   'kiosk:exit',
   'gate:clock',
   'gate:getTerminalState',
@@ -343,22 +342,52 @@ const IPC_SCHEMAS = {
   },
   'db:exportUnsyncedEvents': {
     validate: (args) => {
-      const passkey = args && args[0];
+      let passkey;
+      let stepUpToken;
+      let adminPin;
+      let exportPath;
+
+      if (args && typeof args[0] === 'object' && args[0] !== null) {
+        passkey = args[0].passkey;
+        stepUpToken = args[0].stepUpToken;
+        adminPin = args[0].adminPin;
+        exportPath = args[0].exportPath;
+        if (args.length > 1) {
+          return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
+        }
+      } else {
+        passkey = args && args[0];
+        if (args && args[1] && typeof args[1] === 'object') {
+          stepUpToken = args[1].stepUpToken;
+          adminPin = args[1].adminPin;
+          exportPath = args[1].exportPath;
+          if (args.length > 2) {
+            return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
+          }
+        } else if (args && args[1] !== undefined) {
+          exportPath = String(args[1]);
+          if (args && args[2] && typeof args[2] === 'object') {
+            stepUpToken = args[2].stepUpToken;
+            adminPin = args[2].adminPin;
+            if (args.length > 3) {
+              return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
+            }
+          } else if (args.length > 2) {
+            return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
+          }
+        }
+      }
+
       if (typeof passkey !== 'string' || passkey.length < 8 || passkey.length > 256) {
         return { valid: false, error: 'Invalid passkey: must be string between 8 and 256 characters.' };
       }
-      const exportPath = args && args[1] !== undefined ? String(args[1]) : undefined;
-      if (args && args.length > 2) {
-        return { valid: false, error: 'Unexpected extra arguments for db:exportUnsyncedEvents.' };
-      }
-      return { valid: true, data: { passkey, exportPath } };
+      return { valid: true, data: { passkey, exportPath, stepUpToken, adminPin } };
     },
   },
 
   // Device Identity & Mode Management
   'device:getStatus': NO_PAYLOAD_SCHEMA,
   'device:pollStatus': NO_PAYLOAD_SCHEMA,
-  'device:wipe': NO_PAYLOAD_SCHEMA,
 
   'device:enroll': {
     validate: (args) => {

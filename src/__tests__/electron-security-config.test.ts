@@ -264,7 +264,6 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
         'db:getOutboxStatus',
         'device:getStatus',
         'device:pollStatus',
-        'device:wipe',
         'gate:getTerminalState',
       ];
 
@@ -282,6 +281,14 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
 
     it('fails when validating an unregistered channel', () => {
       const res = validateIpcPayload('storage:encryptString', ['foo']);
+      expect(res.valid).toBe(false);
+      expect(res.error).toContain('Unauthorized IPC channel');
+    });
+
+    it('verifies device:wipe channel is completely removed from IPC and schemas (Requirement 2)', () => {
+      expect(ALLOWED_IPC_CHANNELS.has('device:wipe')).toBe(false);
+      expect((IPC_SCHEMAS as any)['device:wipe']).toBeUndefined();
+      const res = validateIpcPayload('device:wipe', []);
       expect(res.valid).toBe(false);
       expect(res.error).toContain('Unauthorized IPC channel');
     });

@@ -51,6 +51,10 @@ export declare class DeviceManager {
   verifyAdminPin(pin: string): Promise<boolean>;
 }
 
+export declare class ApiOriginNotConfiguredError extends Error {
+  code: string;
+}
+
 export declare const WORKSTATION_ONLY_CHANNELS: Set<string>;
 export declare const GATE_ONLY_CHANNELS: Set<string>;
 export declare const ENROLLMENT_AND_INFRA_CHANNELS: Set<string>;

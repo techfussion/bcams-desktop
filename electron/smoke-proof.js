@@ -17,6 +17,7 @@
 
 const { protocol, ipcMain } = require('electron');
 const { APP_CUSTOM_SCHEME, isNavigationAllowed, shouldAllowWindowOpen, IPC_SCHEMAS } = require('./security-config');
+const { WORKSTATION_ONLY_CHANNELS, GATE_ONLY_CHANNELS } = require('./device/device-manager');
 
 const EXPECTED_PRELOAD_KEYS = [
   'auth',
@@ -42,7 +43,7 @@ const EXPECTED_PRELOAD_KEYS = [
 ].sort();
 
 async function runSmokeRuntimeProof(context) {
-  const { mainWindow, app, logger, deviceManager, tokenManager } = context;
+  const { mainWindow, app, logger, deviceManager, deviceKeyManager, tokenManager } = context;
 
   try {
     logger.info('Executing automated Electron smoke runtime proof...');
@@ -182,18 +183,69 @@ async function runSmokeRuntimeProof(context) {
       coveragePercentage: Math.round((channelsWithSchemaCount / runtimeRegisteredChannels.length) * 100),
     };
 
-    // 9. Execute Every IPC Handler with 0 ReferenceErrors (Stub destructive handlers)
-    // Stub destructive handlers to preserve state and avoid double SQLite init (Item 1)
+    // 9. Dual-Sweep Handler Execution (Item 1):
+    // Run every handler body with DeviceManager stubbed ACTIVE as workstation, then as gate_terminal, network stubbed.
+    // Any non-mode error is a failure listed in failedChannels.
+    const originalFetch = global.fetch;
+    global.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        challenge: 'smoke-challenge',
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        deviceId: 'smoke-device-id',
+        status: 'ACTIVE',
+        deviceRole: 'WORKSTATION',
+        deviceToken: 'smoke-token',
+      }),
+      text: async () => JSON.stringify({ status: 'ACTIVE' }),
+    });
+
     const originalWipe = deviceManager?.wipeDevice;
     const originalVerifyPin = deviceManager?.verifyAdminPin;
+    const originalGetState = deviceManager?.getState;
+    const originalGetMode = deviceManager?.getMode;
+    const originalAssertAllowed = deviceManager?.assertChannelAllowed;
+    const originalEnroll = deviceManager?.enrollDevice;
+    const originalPoll = deviceManager?.pollStatus;
+    const originalSign = deviceManager?.signRequest;
+
     const originalClearTokens = tokenManager?.clearTokens;
+    const originalHasSession = tokenManager?.hasSession;
+    const originalStoreTokens = tokenManager?.storeTokens;
+    const originalGetAccess = tokenManager?.getAccessToken;
+    const originalGetRefresh = tokenManager?.getRefreshToken;
+    const originalRotateTokens = tokenManager?.rotateTokens;
+
+    const originalKeyManagerSign = deviceKeyManager?.signRequest;
+    const originalWinClose = mainWindow?.close;
+    const originalWinMin = mainWindow?.minimize;
+    const originalWinMax = mainWindow?.maximize;
+
+    if (mainWindow) {
+      mainWindow.close = () => {};
+      mainWindow.minimize = () => {};
+      mainWindow.maximize = () => {};
+    }
+
+    if (tokenManager) {
+      tokenManager.hasSession = () => true;
+      tokenManager.getAccessToken = () => 'smoke-access-token';
+      tokenManager.getRefreshToken = () => 'smoke-refresh-token';
+      tokenManager.rotateTokens = async () => ({ accessToken: 'smoke-access', refreshToken: 'smoke-refresh' });
+      tokenManager.storeTokens = () => ({ success: true });
+      tokenManager.clearTokens = () => ({ success: true, dryRun: true });
+    }
+
+    if (deviceKeyManager) {
+      deviceKeyManager.signRequest = () => 'smoke-signature';
+    }
 
     if (deviceManager) {
-      deviceManager.wipeDevice = async () => ({ success: true, wiped: false, dryRun: true });
       deviceManager.verifyAdminPin = async () => true;
-    }
-    if (tokenManager) {
-      tokenManager.clearTokens = () => ({ success: true, dryRun: true });
+      deviceManager.enrollDevice = async () => ({ isEnrolled: true, status: 'ACTIVE' });
+      deviceManager.pollStatus = async () => ({ isEnrolled: true, status: 'ACTIVE' });
+      deviceManager.signRequest = async () => 'smoke-signature';
     }
 
     const dummyEvent = {
@@ -230,47 +282,142 @@ async function runSmokeRuntimeProof(context) {
       'db:getReferenceData': ['departments'],
       'db:verifyOfflineCredentials': ['smoke-user', 'smoke-pass'],
       'db:getDiagnostics': [10],
-      'db:exportUnsyncedEvents': ['passkey123'],
+      'db:exportUnsyncedEvents': [{ passkey: 'passkey123', stepUpToken: 'stepup-valid-token', adminPin: '0000' }],
       'device:getStatus': [],
       'device:enroll': ['4K7T-9W2M-PX'],
       'device:pollStatus': [],
       'device:signRequest': ['POST', '/api/v1/test', '{}', Date.now(), 'nonce123'],
-      'device:wipe': [],
       'kiosk:exit': ['0000'],
       'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
       'gate:getTerminalState': [],
     };
 
-    let referenceErrorsCount = 0;
     const failedChannels = [];
+
+    // Sweep 1: WORKSTATION mode
+    if (deviceManager) {
+      deviceManager.getState = () => ({
+        isEnrolled: true,
+        status: 'ACTIVE',
+        deviceRole: 'WORKSTATION',
+        deviceId: 'smoke-device-1',
+        humanDeviceId: 'DEV-WS-01',
+      });
+      deviceManager.getMode = () => 'WORKSTATION';
+      deviceManager.assertChannelAllowed = (channel) => {
+        if (GATE_ONLY_CHANNELS.has(channel)) {
+          throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Workstation devices.`);
+        }
+      };
+    }
 
     for (const channel of runtimeRegisteredChannels) {
       const handler = ipcMain._invokeHandlers.get(channel);
       const args = validArgs[channel] || [];
+      const isGateOnly = GATE_ONLY_CHANNELS.has(channel);
+
       try {
         await handler(dummyEvent, ...args);
+        if (isGateOnly) {
+          failedChannels.push({
+            channel,
+            mode: 'WORKSTATION',
+            error: 'Expected DEVICE_MODE_VIOLATION for gate-only channel on workstation, but handler succeeded',
+          });
+        }
       } catch (err) {
-        if (err instanceof ReferenceError || err.name === 'ReferenceError' || /is not defined/.test(err.message)) {
-          referenceErrorsCount++;
-          failedChannels.push({ channel, error: err.message });
+        const msg = err.message || String(err);
+        if (isGateOnly) {
+          if (!msg.includes('DEVICE_MODE_VIOLATION')) {
+            failedChannels.push({ channel, mode: 'WORKSTATION', error: `Non-mode error on gate channel: ${msg}` });
+          }
+        } else {
+          failedChannels.push({ channel, mode: 'WORKSTATION', error: `Unexpected error on allowed channel: ${msg}` });
         }
       }
     }
 
-    // Restore stubbed handlers
-    if (deviceManager && originalWipe) deviceManager.wipeDevice = originalWipe;
-    if (deviceManager && originalVerifyPin) deviceManager.verifyAdminPin = originalVerifyPin;
-    if (tokenManager && originalClearTokens) tokenManager.clearTokens = originalClearTokens;
+    // Sweep 2: GATE_TERMINAL mode
+    if (deviceManager) {
+      deviceManager.getState = () => ({
+        isEnrolled: true,
+        status: 'ACTIVE',
+        deviceRole: 'GATE_TERMINAL',
+        deviceId: 'smoke-device-1',
+        humanDeviceId: 'DEV-GATE-01',
+      });
+      deviceManager.getMode = () => 'GATE_TERMINAL';
+      deviceManager.assertChannelAllowed = (channel) => {
+        if (WORKSTATION_ONLY_CHANNELS.has(channel)) {
+          throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
+        }
+      };
+    }
+
+    for (const channel of runtimeRegisteredChannels) {
+      const handler = ipcMain._invokeHandlers.get(channel);
+      const args = validArgs[channel] || [];
+      const isWorkstationOnly = WORKSTATION_ONLY_CHANNELS.has(channel);
+
+      try {
+        await handler(dummyEvent, ...args);
+        if (isWorkstationOnly) {
+          failedChannels.push({
+            channel,
+            mode: 'GATE_TERMINAL',
+            error: 'Expected DEVICE_MODE_VIOLATION for workstation-only channel on gate terminal, but handler succeeded',
+          });
+        }
+      } catch (err) {
+        const msg = err.message || String(err);
+        if (isWorkstationOnly) {
+          if (!msg.includes('DEVICE_MODE_VIOLATION')) {
+            failedChannels.push({ channel, mode: 'GATE_TERMINAL', error: `Non-mode error on workstation channel: ${msg}` });
+          }
+        } else {
+          failedChannels.push({ channel, mode: 'GATE_TERMINAL', error: `Unexpected error on allowed channel: ${msg}` });
+        }
+      }
+    }
+
+    // Restore stubbed functions and globals
+    global.fetch = originalFetch;
+    if (mainWindow) {
+      if (originalWinClose) mainWindow.close = originalWinClose;
+      if (originalWinMin) mainWindow.minimize = originalWinMin;
+      if (originalWinMax) mainWindow.maximize = originalWinMax;
+    }
+    if (deviceKeyManager && originalKeyManagerSign) {
+      deviceKeyManager.signRequest = originalKeyManagerSign;
+    }
+    if (deviceManager) {
+      if (originalWipe) deviceManager.wipeDevice = originalWipe;
+      if (originalVerifyPin) deviceManager.verifyAdminPin = originalVerifyPin;
+      if (originalGetState) deviceManager.getState = originalGetState;
+      if (originalGetMode) deviceManager.getMode = originalGetMode;
+      if (originalAssertAllowed) deviceManager.assertChannelAllowed = originalAssertAllowed;
+      if (originalEnroll) deviceManager.enrollDevice = originalEnroll;
+      if (originalPoll) deviceManager.pollStatus = originalPoll;
+      if (originalSign) deviceManager.signRequest = originalSign;
+    }
+    if (tokenManager) {
+      if (originalClearTokens) tokenManager.clearTokens = originalClearTokens;
+      if (originalHasSession) tokenManager.hasSession = originalHasSession;
+      if (originalStoreTokens) tokenManager.storeTokens = originalStoreTokens;
+      if (originalGetAccess) tokenManager.getAccessToken = originalGetAccess;
+      if (originalGetRefresh) tokenManager.getRefreshToken = originalGetRefresh;
+      if (originalRotateTokens) tokenManager.rotateTokens = originalRotateTokens;
+    }
 
     checks.handlersExecuted = {
       tested: true,
       totalExecuted: runtimeRegisteredChannels.length,
-      referenceErrors: referenceErrorsCount,
+      sweepsTested: ['WORKSTATION', 'GATE_TERMINAL'],
       failedChannels,
     };
 
-    if (referenceErrorsCount > 0) {
-      throw new Error(`ReferenceErrors detected in handlers: ${JSON.stringify(failedChannels)}`);
+    if (failedChannels.length > 0) {
+      throw new Error(`Smoke sweep failed with non-mode errors or unexpected responses: ${JSON.stringify(failedChannels)}`);
     }
 
     const proofResult = {

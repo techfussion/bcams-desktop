@@ -130,28 +130,8 @@ export const useDeviceStore = create<DeviceState>((set) => ({
   },
 
   wipe: async () => {
-    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.device?.wipe) {
-      try {
-        set({ isLoading: true });
-        await (window as any).bcamsDesktop.device.wipe();
-        set({
-          isEnrolled: false,
-          status: 'UNENROLLED',
-          deviceRole: null,
-          deviceId: null,
-          humanDeviceId: null,
-          publicKeyFingerprint: null,
-          scannerSerial: null,
-          assignedLocation: null,
-          isLoading: false,
-        });
-      } catch (err) {
-        set({
-          isLoading: false,
-          error: err instanceof Error ? err.message : 'Wipe failed',
-        });
-      }
-    }
+    // Note: Local device wipe is strictly restricted to main process upon verified server REVOKED directive (Requirement 2)
+    throw new Error('Renderer-initiated device wipe is prohibited; device wipe is executed only by main process on verified server revocation');
   },
 
   clearError: () => set({ error: null }),

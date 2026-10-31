@@ -88,7 +88,6 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     pollStatus: () => ipcRenderer.invoke('device:pollStatus'),
     signRequest: (method, path, body, timestamp, nonce) =>
       ipcRenderer.invoke('device:signRequest', method, path, body, timestamp, nonce),
-    wipe: () => ipcRenderer.invoke('device:wipe'),
     onStatusChanged: (callback) => {
       const listener = (_, state) => callback(state);
       ipcRenderer.on('device:statusChanged', listener);
