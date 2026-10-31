@@ -7,7 +7,8 @@ import { StaffPage } from '@/pages/people/staff';
 import { AttendanceCapturePage } from '@/pages/attendance/capture';
 import { useAuthStore } from '@/stores/auth-store';
 import { useSyncStore } from '@/stores/sync-store';
-import { mockApi } from '@/api';
+import { api } from '@/api';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
   beforeEach(() => {
@@ -20,7 +21,7 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
 
   describe('1. Staff Page — Department Filter Visibility', () => {
     it('displays the department filter dropdown for Super Admin', async () => {
-      useAuthStore.getState().login('user-sa');
+      setTestAuthUser('user-sa');
 
       render(
         <MemoryRouter>
@@ -39,7 +40,7 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
     });
 
     it('hides the department filter dropdown for HOD while preserving scoped departmental staff', async () => {
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
 
       render(
         <MemoryRouter>
@@ -66,11 +67,11 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
 
   describe('2. Session Capturer — Rendering Stability', () => {
     beforeEach(() => {
-      useAuthStore.getState().login('user-stu-capturer');
+      setTestAuthUser('user-stu-capturer');
     });
 
     it('renders stably without triggering an infinite loadData / PageSkeleton loop', async () => {
-      const getSessionsSpy = vi.spyOn(mockApi, 'getSessions');
+      const getSessionsSpy = vi.spyOn(api, 'getSessions');
 
       render(
         <MemoryRouter initialEntries={['/attendance/capture']}>

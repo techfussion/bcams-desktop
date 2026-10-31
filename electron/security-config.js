@@ -69,6 +69,11 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'storage:encryptString',
   'storage:decryptString',
   'auth:getDeepLinkPayload',
+  'auth:storeTokens',
+  'auth:getAccessToken',
+  'auth:refreshToken',
+  'auth:clearTokens',
+  'auth:hasSession',
   'db:getOutboxStatus',
   'db:getReferenceData',
   'db:verifyOfflineCredentials',
@@ -113,6 +118,19 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid ciphertextHex: must be non-empty even-length hexadecimal string.' };
       }
       return { valid: true, data: { ciphertextHex } };
+    },
+  },
+  'auth:storeTokens': {
+    validate: (args) => {
+      const accessToken = args && args[0];
+      const refreshToken = args && args[1];
+      if (typeof accessToken !== 'string' || accessToken.length === 0) {
+        return { valid: false, error: 'Invalid accessToken: must be non-empty string.' };
+      }
+      if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
+        return { valid: false, error: 'Invalid refreshToken: must be non-empty string.' };
+      }
+      return { valid: true, data: { accessToken, refreshToken } };
     },
   },
   'db:getReferenceData': {

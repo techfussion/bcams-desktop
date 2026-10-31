@@ -141,6 +141,11 @@ describe('Electron Hardening & Security Configuration (C2.1 / SR-032 / SR-036)',
         'storage:encryptString',
         'storage:decryptString',
         'auth:getDeepLinkPayload',
+        'auth:storeTokens',
+        'auth:getAccessToken',
+        'auth:refreshToken',
+        'auth:clearTokens',
+        'auth:hasSession',
       ];
 
       for (const channel of expectedChannels) {

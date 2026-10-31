@@ -40,12 +40,15 @@ const {
     diagnostics: diagnosticsRepo,
   },
 } = require('./storage');
+const { TokenManager } = require('./auth/token-manager');
 
 const logger = createRedactingLogger(console);
 const safeStorageWrapper = new SafeStorageWrapper();
 
 let encDb = null;
 let storageAdapter = null;
+let tokenManager = null;
+const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
 
 function initEncryptedDatabase() {
   try {
@@ -53,12 +56,18 @@ function initEncryptedDatabase() {
     const dbDir = path.join(userDataPath, 'storage');
     const dbPath = path.join(dbDir, 'bcams-data.db');
     const keyPath = path.join(dbDir, 'keys', 'db.key.enc');
+    const tokenPath = path.join(dbDir, 'keys', 'refresh.token.enc');
 
     const dbKeyManager = new DbKeyManager(keyPath, safeStorageWrapper);
     encDb = new EncryptedDatabase(dbPath, dbKeyManager);
     encDb.open();
     storageAdapter = new SqliteStorageAdapter(encDb);
-    logger.info('Encrypted SQLite database successfully initialized in WAL mode');
+
+    tokenManager = new TokenManager(tokenPath, safeStorageWrapper, {
+      getMainWindow: () => mainWindow,
+    });
+
+    logger.info('Encrypted SQLite database and TokenManager successfully initialized in WAL mode');
   } catch (err) {
     logger.error(`Failed to initialize encrypted database: ${err.message}`);
   }
@@ -349,6 +358,32 @@ registerSecureIpcHandler(ipcMain, 'auth:getDeepLinkPayload', () => {
   return payload;
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'auth:storeTokens', (_, data) => {
+  if (!tokenManager) throw new Error('Token manager not initialized');
+  tokenManager.storeTokens(data.accessToken, data.refreshToken);
+  return { success: true };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'auth:getAccessToken', () => {
+  if (!tokenManager) return null;
+  return tokenManager.getAccessToken();
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'auth:refreshToken', async () => {
+  if (!tokenManager) throw new Error('Token manager not initialized');
+  return tokenManager.rotateTokens(API_BASE_URL);
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'auth:clearTokens', () => {
+  if (tokenManager) tokenManager.clearTokens();
+  return { success: true };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'auth:hasSession', () => {
+  if (!tokenManager) return false;
+  return tokenManager.hasSession();
+}, logger);
+
 // 6b. Encrypted Database & Local Persistence Handlers (C2.3)
 registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
   if (!encDb) throw new Error('Database not initialized');
@@ -397,7 +432,7 @@ app.whenReady().then(() => {
         decodedPath = '/index.html';
       }
       const distDir = path.resolve(__dirname, '../dist');
-      const safePath = path.normalize(decodedPath).replace(/^(\.\.[\/\\])+/, '');
+      const safePath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
       const filePath = path.join(distDir, safePath);
 
       if (!filePath.startsWith(distDir)) {

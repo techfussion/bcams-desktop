@@ -5,7 +5,7 @@
  * Supports scoped queries, academic enrollments, student eligibility,
  * same-lecturer session closure, and trusted physical endpoint lifecycles.
  */
-import type { BcamsApi } from './types';
+import type { BcamsApi } from '@/api/types';
 import type {
   FingerEnrollment, Student, AcademicEnrollment, Lecturer, Staff,
   Session, Device, Policy, Department, Course, CourseOffering,

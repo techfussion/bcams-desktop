@@ -6,11 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { LecturersPage } from '@/pages/people/lecturers';
 import { StaffPage } from '@/pages/people/staff';
 import { useAuthStore } from '@/stores/auth-store';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
   beforeEach(() => {
     // Default login as Super Admin
-    useAuthStore.getState().login('user-sa');
+    setTestAuthUser('user-sa');
   });
 
   afterEach(() => {
@@ -44,7 +45,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
     });
 
     it('locks department selection and enforces department scoping for HOD in Lecturer export modal', async () => {
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
 
       render(
         <MemoryRouter>
@@ -168,7 +169,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
     });
 
     it('locks department selection and enforces department scoping for HOD in Staff export modal', async () => {
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
 
       render(
         <MemoryRouter>

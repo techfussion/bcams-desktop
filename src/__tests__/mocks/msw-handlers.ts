@@ -1,0 +1,521 @@
+/**
+ * BCAMS Desktop — Mock Service Worker (MSW) Handlers (C2.4 / L7)
+ *
+ * Intercepts HTTP calls made by RealApiClient during UI integration tests.
+ * Bridges requests to the verified in-memory dataset in mock-adapter.ts.
+ * Exclusively used in test environments; never included in production bundle.
+ */
+
+import { http, HttpResponse } from 'msw';
+import { mockApi } from './mock-adapter';
+import type {
+  Session, Student, Lecturer, Staff, Course, Department, Policy, AcademicSession,
+} from '@/types';
+
+const BASE_URL = 'http://localhost:8000';
+
+export const handlers = [
+  // ─── AUTHENTICATION ───────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/auth/me`, async () => {
+    try {
+      const user = await mockApi.getCurrentUser();
+      return HttpResponse.json(user);
+    } catch {
+      return new HttpResponse(null, { status: 401 });
+    }
+  }),
+
+  http.post(`${BASE_URL}/auth/login`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      usernameOrEmail?: string;
+      password?: string;
+    };
+    if (body.usernameOrEmail === 'invalid') {
+      return HttpResponse.json(
+        { statusCode: 401, message: 'Invalid credentials', error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+    return HttpResponse.json({
+      accessToken: 'test-jwt-access-token',
+      refreshToken: 'test-jwt-refresh-token',
+      mfaRequired: false,
+      user: {
+        id: 'usr-sa',
+        email: body.usernameOrEmail || 'admin@institution.edu',
+        role: 'super_admin',
+      },
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/logout`, async () => {
+    return HttpResponse.json({ success: true });
+  }),
+
+  http.post(`${BASE_URL}/auth/refresh`, async () => {
+    return HttpResponse.json({
+      accessToken: 'refreshed-jwt-access-token',
+      refreshToken: 'refreshed-jwt-refresh-token',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/invitations/activate`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    if (!body.token || body.token === 'invalid-token') {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired invitation token' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Account activated successfully',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/activation-code/confirm`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { code?: string; identifier?: string };
+    if (!body.code || body.code.length !== 12) {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid 12-character activation code' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Account activated successfully via offline code',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/password-reset/request`, async () => {
+    return HttpResponse.json({
+      success: true,
+      message: 'Password reset link sent if account exists',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/password-reset/confirm`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    if (body.token === 'invalid') {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired reset token' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Password has been reset successfully',
+    });
+  }),
+
+  // ─── DASHBOARD ────────────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/dashboard/stats`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const isInstitutionWide = url.searchParams.get('isInstitutionWide') === 'true';
+    const lecturerId = url.searchParams.get('lecturerId') || undefined;
+    const academicSession = url.searchParams.get('academicSession') || undefined;
+
+    const stats = await mockApi.getDashboardStats({
+      departmentId,
+      isInstitutionWide,
+      lecturerId,
+      academicSession,
+    });
+    return HttpResponse.json(stats);
+  }),
+
+  // ─── DEPARTMENTS ──────────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/departments`, async () => {
+    const depts = await mockApi.getDepartments();
+    return HttpResponse.json(depts);
+  }),
+
+  http.get(`${BASE_URL}/departments/:id`, async ({ params }) => {
+    const dept = await mockApi.getDepartment(params.id as string);
+    return HttpResponse.json(dept);
+  }),
+
+  http.post(`${BASE_URL}/departments`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Department>;
+    const created = await mockApi.createDepartment(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/departments/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Department>;
+    const updated = await mockApi.updateDepartment(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  // ─── SESSIONS & ATTENDANCE ────────────────────────────────────────────────
+  http.get(`${BASE_URL}/sessions`, async ({ request }) => {
+    const url = new URL(request.url);
+    const courseOfferingId = url.searchParams.get('courseOfferingId') || undefined;
+    const lecturerId = url.searchParams.get('lecturerId') || undefined;
+    const sessions = await mockApi.getSessions(courseOfferingId, lecturerId);
+    return HttpResponse.json(sessions);
+  }),
+
+  http.get(`${BASE_URL}/sessions/:id`, async ({ params }) => {
+    const session = await mockApi.getSession(params.id as string);
+    return HttpResponse.json(session);
+  }),
+
+  http.post(`${BASE_URL}/sessions`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Session>;
+    const created = await mockApi.createSession(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.post(`${BASE_URL}/sessions/:id/authorize`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { lecturerId?: string };
+    const session = await mockApi.authorizeSession(params.id as string, body.lecturerId || '');
+    return HttpResponse.json(session);
+  }),
+
+  http.post(`${BASE_URL}/sessions/:id/activate`, async ({ params }) => {
+    const session = await mockApi.activateSession(params.id as string);
+    return HttpResponse.json(session);
+  }),
+
+  http.post(`${BASE_URL}/sessions/:id/close`, async ({ params }) => {
+    const session = await mockApi.closeSession(params.id as string);
+    return HttpResponse.json(session);
+  }),
+
+  http.post(`${BASE_URL}/sessions/:id/close-authorized`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { lecturerFingerprintId?: string };
+    const result = await mockApi.closeSessionWithLecturer(
+      params.id as string,
+      body.lecturerFingerprintId || ''
+    );
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/attendance/sessions/:sessionId`, async ({ params }) => {
+    const events = await mockApi.getAttendanceEvents(params.sessionId as string);
+    return HttpResponse.json(events);
+  }),
+
+  http.post(`${BASE_URL}/attendance/capture`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.submitAttendanceCapture(body);
+    return HttpResponse.json(result);
+  }),
+
+  // ─── STUDENTS ─────────────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/students`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const students = await mockApi.getStudents(departmentId);
+    return HttpResponse.json(students);
+  }),
+
+  http.get(`${BASE_URL}/students/:id`, async ({ params }) => {
+    const student = await mockApi.getStudent(params.id as string);
+    return HttpResponse.json(student);
+  }),
+
+  http.post(`${BASE_URL}/students`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Student>;
+    const created = await mockApi.createStudent(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/students/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Student>;
+    const updated = await mockApi.updateStudent(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/students/bulk-import`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const records = Array.isArray(body) ? body : body?.records || [];
+    const result = await mockApi.bulkImportStudents(records);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/students/:id/assign-capturer`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { assign?: boolean };
+    const result = await mockApi.assignSessionCapturer(params.id as string, body.assign ?? true);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/students/:id/session-capturer`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { assign?: boolean };
+    const result = await mockApi.assignSessionCapturer(params.id as string, body.assign ?? true);
+    return HttpResponse.json(result);
+  }),
+
+  // ─── ACADEMIC PROGRESSION & SESSIONS ──────────────────────────────────────
+  http.get(`${BASE_URL}/academic-enrollments`, async ({ request }) => {
+    const url = new URL(request.url);
+    const studentId = url.searchParams.get('studentId') || undefined;
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const enrollments = await mockApi.getAcademicEnrollments(studentId, departmentId);
+    return HttpResponse.json(enrollments);
+  }),
+
+  http.get(`${BASE_URL}/academic-sessions`, async () => {
+    const sessions = await mockApi.getAcademicSessions();
+    return HttpResponse.json(sessions);
+  }),
+
+  http.get(`${BASE_URL}/academic/sessions`, async () => {
+    const sessions = await mockApi.getAcademicSessions();
+    return HttpResponse.json(sessions);
+  }),
+
+  http.post(`${BASE_URL}/academic-sessions`, async ({ request }) => {
+    try {
+      const body = (await request.json()) as Partial<AcademicSession>;
+      const created = await mockApi.createAcademicSession(body);
+      return HttpResponse.json(created);
+    } catch (err) {
+      return HttpResponse.json(
+        { statusCode: 400, message: err instanceof Error ? err.message : 'Invalid academic session' },
+        { status: 400 }
+      );
+    }
+  }),
+
+  http.patch(`${BASE_URL}/academic-sessions/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<AcademicSession>;
+    const updated = await mockApi.updateAcademicSession(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/academic-sessions/:id/set-current`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { semester?: 1 | 2 };
+    const updated = await mockApi.setCurrentAcademicSession(params.id as string, body.semester);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/academic-progression/preview`, async ({ request }) => {
+    const body = (await request.json()) as { targetSession: string; targetSemester: number };
+    const preview = await mockApi.previewBulkProgression(body.targetSession, body.targetSemester);
+    return HttpResponse.json(preview);
+  }),
+
+  http.post(`${BASE_URL}/academic-progression/execute`, async ({ request }) => {
+    const body = (await request.json()) as { targetSession: string; targetSemester: number };
+    const result = await mockApi.executeBulkProgression(body.targetSession, body.targetSemester);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/academic-sessions/bulk-progression/preview`, async ({ request }) => {
+    const body = (await request.json()) as { targetSession: string; targetSemester: number };
+    const preview = await mockApi.previewBulkProgression(body.targetSession, body.targetSemester);
+    return HttpResponse.json(preview);
+  }),
+
+  http.post(`${BASE_URL}/academic-sessions/bulk-progression/execute`, async ({ request }) => {
+    const body = (await request.json()) as { targetSession: string; targetSemester: number };
+    const result = await mockApi.executeBulkProgression(body.targetSession, body.targetSemester);
+    return HttpResponse.json(result);
+  }),
+
+  // ─── LECTURERS & STAFF ────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/lecturers`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const lecturers = await mockApi.getLecturers(departmentId);
+    return HttpResponse.json(lecturers);
+  }),
+
+  http.get(`${BASE_URL}/lecturers/:id`, async ({ params }) => {
+    const lecturer = await mockApi.getLecturer(params.id as string);
+    return HttpResponse.json(lecturer);
+  }),
+
+  http.post(`${BASE_URL}/lecturers`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Lecturer>;
+    const created = await mockApi.createLecturer(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/lecturers/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Lecturer>;
+    const updated = await mockApi.updateLecturer(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/lecturers/bulk-import`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const records = Array.isArray(body) ? body : body?.records || [];
+    const result = await mockApi.bulkImportLecturers(records);
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/staff`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const staff = await mockApi.getStaff(departmentId);
+    return HttpResponse.json(staff);
+  }),
+
+  http.get(`${BASE_URL}/staff/:id`, async ({ params }) => {
+    const member = await mockApi.getStaffMember(params.id as string);
+    return HttpResponse.json(member);
+  }),
+
+  http.post(`${BASE_URL}/staff`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Staff>;
+    const created = await mockApi.createStaff(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/staff/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Staff>;
+    const updated = await mockApi.updateStaff(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/staff/bulk-import`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const records = Array.isArray(body) ? body : body?.records || [];
+    const result = await mockApi.bulkImportStaff(records);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/staff/:id/assign-hod`, async ({ params, request }) => {
+    const body = (await request.json()) as { departmentId: string; remove?: boolean };
+    const updated = await mockApi.assignHOD(params.id as string, body.departmentId, body.remove);
+    return HttpResponse.json(updated);
+  }),
+
+  // ─── COURSES ──────────────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/courses`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const lecturerId = url.searchParams.get('lecturerId') || undefined;
+    const courses = await mockApi.getCourses(departmentId, lecturerId);
+    return HttpResponse.json(courses);
+  }),
+
+  http.get(`${BASE_URL}/course-offerings`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const lecturerId = url.searchParams.get('lecturerId') || undefined;
+    const offerings = await mockApi.getCourseOfferings(departmentId, lecturerId);
+    return HttpResponse.json(offerings);
+  }),
+
+  http.post(`${BASE_URL}/courses`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Course>;
+    const created = await mockApi.createCourse(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/courses/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Course>;
+    const updated = await mockApi.updateCourse(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/courses/bulk-import`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const records = Array.isArray(body) ? body : body?.records || [];
+    const result = await mockApi.bulkImportCourses(records);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/courses/:id/assign-lecturer`, async ({ params, request }) => {
+    const body = (await request.json()) as any;
+    const updated = await mockApi.assignLecturerToCourse(
+      params.id as string,
+      body.payload || body,
+      body.isPrimary,
+      body.isSubstitute
+    );
+    return HttpResponse.json(updated);
+  }),
+
+  // ─── GATE ATTENDANCE ──────────────────────────────────────────────────────
+  http.get(`${BASE_URL}/gate/events`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const date = url.searchParams.get('date') || undefined;
+    const events = await mockApi.getClockEvents(departmentId, date);
+    return HttpResponse.json(events);
+  }),
+
+  http.get(`${BASE_URL}/clock-records/daily`, async ({ request }) => {
+    const url = new URL(request.url);
+    const departmentId = url.searchParams.get('departmentId') || undefined;
+    const date = url.searchParams.get('date') || undefined;
+    const records = await mockApi.getDailyClockRecords(departmentId, date);
+    return HttpResponse.json(records);
+  }),
+
+  http.get(`${BASE_URL}/gate/records`, async ({ request }) => {
+    const url = new URL(request.url);
+    const filters = {
+      startDate: url.searchParams.get('startDate') || undefined,
+      endDate: url.searchParams.get('endDate') || undefined,
+      departmentId: url.searchParams.get('departmentId') || undefined,
+      punctuality: url.searchParams.get('punctuality') || undefined,
+    };
+    const records = await mockApi.getGateRecords(filters);
+    return HttpResponse.json(records);
+  }),
+
+  http.post(`${BASE_URL}/gate/clock`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const result = await mockApi.recordClockEvent(body);
+    return HttpResponse.json(result);
+  }),
+
+  // ─── DEVICES & POLICIES ───────────────────────────────────────────────────
+  http.get(`${BASE_URL}/devices`, async () => {
+    const devices = await mockApi.getDevices();
+    return HttpResponse.json(devices);
+  }),
+
+  http.get(`${BASE_URL}/policies`, async () => {
+    const policies = await mockApi.getPolicies();
+    return HttpResponse.json(policies);
+  }),
+
+  http.post(`${BASE_URL}/policies`, async ({ request }) => {
+    const body = (await request.json()) as Partial<Policy>;
+    const created = await mockApi.createPolicy(body);
+    return HttpResponse.json(created);
+  }),
+
+  http.patch(`${BASE_URL}/policies/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Partial<Policy>;
+    const updated = await mockApi.updatePolicy(params.id as string, body);
+    return HttpResponse.json(updated);
+  }),
+
+  http.put(`${BASE_URL}/policies/batch`, async ({ request }) => {
+    const body = (await request.json()) as { policies: Partial<Policy>[] };
+    const saved = await mockApi.saveInstitutionalPolicies(body.policies || []);
+    return HttpResponse.json(saved);
+  }),
+
+  http.get(`${BASE_URL}/audit`, async ({ request }) => {
+    const url = new URL(request.url);
+    const limit = url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined;
+    const entries = await mockApi.getAuditEntries(limit);
+    return HttpResponse.json(entries);
+  }),
+
+  http.get(`${BASE_URL}/identity/persons/:personId/biometrics`, async ({ params }) => {
+    const enrollments = await mockApi.getFingerEnrollments(params.personId as string);
+    return HttpResponse.json(enrollments);
+  }),
+
+  http.post(`${BASE_URL}/identity/persons/:personId/biometrics`, async ({ params, request }) => {
+    const body = (await request.json()) as any;
+    const saved = await mockApi.saveFingerEnrollment(params.personId as string, body);
+    return HttpResponse.json(saved);
+  }),
+
+  http.get(`${BASE_URL}/sync/health`, async () => {
+    const syncState = await mockApi.getSyncState();
+    return HttpResponse.json(syncState);
+  }),
+];

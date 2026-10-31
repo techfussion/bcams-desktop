@@ -63,11 +63,11 @@ describe('Crash Durability & WAL Mode Mid-Write SIGKILL Verification (C2.3)', ()
         child.stdout.on('data', (chunk) => {
           const str = chunk.toString();
           if (str.includes('READY') && !isKilled) {
-            // Let the child write for 25 milliseconds, then abruptly SIGKILL
+            // Let the child write for 80 milliseconds, then abruptly SIGKILL
             setTimeout(() => {
               isKilled = true;
               child.kill('SIGKILL');
-            }, 25);
+            }, 80);
           }
         });
 

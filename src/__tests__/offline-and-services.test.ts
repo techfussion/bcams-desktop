@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { offlineQueue } from '@/services/offline-queue-service';
-import { HttpApiAdapter, ApiError } from '@/api/http-adapter';
+import { RealApiClient, ApiError } from '@/api/client';
 import { wsService } from '@/services/websocket-service';
 import {
   isElectron,
@@ -84,29 +84,21 @@ describe('Offline Queue Service (FR-3 IndexedDB & Memory Fallback)', () => {
   });
 });
 
-describe('HTTP REST Client Adapter (Priority 5)', () => {
+describe('Real HTTP API Client (C2.4 / L7)', () => {
   it('manages baseUrl and trims trailing slashes', () => {
-    const adapter = new HttpApiAdapter('http://api.unilag.edu.ng/v1/');
-    expect(adapter.getBaseUrl()).toBe('http://api.unilag.edu.ng/v1');
+    const client = new RealApiClient('http://api.unilag.edu.ng/v1/');
+    expect(client.getBaseUrl()).toBe('http://api.unilag.edu.ng/v1');
 
-    adapter.setBaseUrl('https://bcams.unilag.edu.ng/api/v2/');
-    expect(adapter.getBaseUrl()).toBe('https://bcams.unilag.edu.ng/api/v2');
+    client.setBaseUrl('https://bcams.unilag.edu.ng/api/v2/');
+    expect(client.getBaseUrl()).toBe('https://bcams.unilag.edu.ng/api/v2');
   });
 
-  it('manages JWT auth token', () => {
-    const adapter = new HttpApiAdapter('http://localhost:8000');
-    adapter.setToken('jwt-sample-token-xyz');
-    expect(adapter.getToken()).toBe('jwt-sample-token-xyz');
-
-    adapter.setToken(null);
-    expect(adapter.getToken()).toBeNull();
-  });
-
-  it('constructs ApiError with status and custom data', () => {
-    const err = new ApiError('Course not found', 404, { code: 'COURSE_NOT_FOUND' });
+  it('constructs ApiError with status, code, message and details', () => {
+    const err = new ApiError(404, 'COURSE_NOT_FOUND', 'Course not found', { resourceId: 'c-101' });
     expect(err.message).toBe('Course not found');
-    expect(err.statusCode).toBe(404);
-    expect(err.responseData).toEqual({ code: 'COURSE_NOT_FOUND' });
+    expect(err.status).toBe(404);
+    expect(err.code).toBe('COURSE_NOT_FOUND');
+    expect(err.details).toEqual({ resourceId: 'c-101' });
   });
 });
 

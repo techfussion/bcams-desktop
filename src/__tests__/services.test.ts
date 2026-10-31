@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { scannerService } from '@/services/scanner-service';
 import { useAuthStore } from '@/stores/auth-store';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('Scanner Service Abstraction', () => {
   it('initializes in ready state upon connection', async () => {
@@ -20,8 +21,7 @@ describe('Scanner Service Abstraction', () => {
 
 describe('Auth Store & Role Boundaries', () => {
   it('supports role switching and identity establishing', async () => {
-    const auth = useAuthStore.getState();
-    await auth.login('user-sa');
+    setTestAuthUser('user-sa');
     const stateAfterLogin = useAuthStore.getState();
     expect(stateAfterLogin.isAuthenticated).toBe(true);
     expect(stateAfterLogin.user?.role).toBe('super_admin');

@@ -4,7 +4,7 @@ import React from 'react';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAuthStore } from '@/stores/auth-store';
-import { setMockUser } from '@/api/mock-adapter';
+import { setMockUser } from './mocks/mock-adapter';
 import { SessionDetailsPage } from '@/pages/sessions/details';
 import { GateRecordsPage } from '@/pages/gate/records';
 import { StaffPage } from '@/pages/people/staff';

@@ -35,7 +35,6 @@ export function useKeyboardShortcut(
     ignoreInputs = true,
   } = options;
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const memoizedCallback = useCallback(callback, deps);
 
   useEffect(() => {

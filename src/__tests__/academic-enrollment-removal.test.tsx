@@ -9,11 +9,12 @@ import { StudentsPage } from '@/pages/people/students';
 import { App } from '@/App';
 import { useAuthStore } from '@/stores/auth-store';
 import { api } from '@/api';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', () => {
   beforeEach(async () => {
     // Authenticate as Super Admin
-    await useAuthStore.getState().login('user-sa');
+    setTestAuthUser('user-sa');
   });
 
   afterEach(() => {

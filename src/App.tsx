@@ -25,6 +25,10 @@ import { AcademiaPage } from '@/pages/academic/academia';
 import { CoursesPage } from '@/pages/academic/courses';
 import { ReportsPage } from '@/pages/reports';
 import { LoginPage } from '@/pages/auth/login';
+import { ActivatePage } from '@/pages/auth/activate';
+import { ForgotPasswordPage } from '@/pages/auth/forgot-password';
+import { ResetPasswordPage } from '@/pages/auth/reset-password';
+import { IdleLockModal } from '@/components/auth/idle-lock-modal';
 import { RoleGuard } from '@/components/common/role-guard';
 
 import { useSyncStore } from '@/stores/sync-store';
@@ -45,23 +49,35 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 export function App() {
-  const { login, isAuthenticated } = useAuthStore();
+  const { checkSession } = useAuthStore();
 
   useEffect(() => {
     // Initialize offline sync queue from persistent IndexedDB
     useSyncStore.getState().initializeQueue().catch(() => { });
 
-    // Automatically initialize authenticated session with default super admin for instant operational readiness
-    if (!isAuthenticated) {
-      login('user-sa');
-    }
-  }, [login, isAuthenticated]);
+    // Validate existing session from secure token store on startup
+    checkSession().catch(() => {});
+
+    // Listen for session expiry broadcasts from Electron main process
+    const unbindExpiry = (window as unknown as { bcamsDesktop?: { auth?: { onSessionExpired?: (cb: () => void) => () => void } } })
+      ?.bcamsDesktop?.auth?.onSessionExpired?.(() => {
+        useAuthStore.getState().logout();
+      });
+
+    return () => {
+      unbindExpiry?.();
+    };
+  }, [checkSession]);
 
   return (
     <HashRouter>
+      <IdleLockModal />
       <Routes>
-        {/* Public Login Route */}
+        {/* Public Authentication Routes */}
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/activate" element={<ActivatePage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* Standalone Gate Terminal Route (Self-Service Physical Turnstile Unit — No Role Login Required) */}
         <Route path="/gate" element={<GateAttendancePage />} />

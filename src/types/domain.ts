@@ -32,6 +32,7 @@ export interface User {
   isHOD?: boolean;      // Appointed Head of Department
   avatarUrl?: string;
   lastLogin?: string;
+  username?: string;
 }
 
 // ─── Person Hierarchy ───────────────────────────────────────────────────────

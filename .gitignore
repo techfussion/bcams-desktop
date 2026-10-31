@@ -24,6 +24,7 @@ dist/
 dist-electron/
 release/
 out/
+.vite/
 
 # TypeScript cache
 *.tsbuildinfo

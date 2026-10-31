@@ -8,7 +8,7 @@ import { LoginPage } from '@/pages/auth/login';
 import { Sidebar } from '@/components/layout/sidebar';
 import { useAuthStore } from '@/stores/auth-store';
 import { api } from '@/api';
-import { TEST_ROLE_PROFILES } from '@/pages/auth/dev-test-access';
+import { TEST_ROLE_PROFILES } from './mocks/dev-test-access';
 import {
   captureCurrentCoordinates,
   calculateHaversineDistanceMeters,

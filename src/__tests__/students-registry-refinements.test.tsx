@@ -5,11 +5,12 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { StudentsPage } from '@/pages/people/students';
 import { useAuthStore } from '@/stores/auth-store';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('Student Registry Refinements — Export, Truncation, SC Badge, and Action Cleanup', () => {
   beforeEach(() => {
     // Default to Super Admin
-    useAuthStore.getState().login('user-sa');
+    setTestAuthUser('user-sa');
   });
 
   afterEach(() => {
@@ -46,7 +47,7 @@ describe('Student Registry Refinements — Export, Truncation, SC Badge, and Act
     });
 
     it('restricts HOD to authorized department and locks department selection in export modal', async () => {
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
 
       render(
         <MemoryRouter>

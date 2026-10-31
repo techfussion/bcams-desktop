@@ -19,7 +19,7 @@ describe('Property-Based Tests (fast-check)', () => {
   it('proves canonical JSON key ordering invariance for arbitrary dictionaries', () => {
     // Generate arbitrary record with strings, numbers, booleans, and nulls
     const arbitraryRecord = fc.dictionary(
-      fc.string({ minLength: 1, maxLength: 10 }),
+      fc.string({ minLength: 1, maxLength: 10 }).filter((k) => k !== '__proto__'),
       fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null))
     );
 

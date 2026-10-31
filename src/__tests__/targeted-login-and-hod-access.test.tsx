@@ -4,7 +4,7 @@ import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LoginPage } from '@/pages/auth/login';
-import { DevTestAccess, TEST_ROLE_PROFILES } from '@/pages/auth/dev-test-access';
+import { DevTestAccess, TEST_ROLE_PROFILES } from './mocks/dev-test-access';
 import { Sidebar } from '@/components/layout/sidebar';
 import { DashboardPage } from '@/pages/dashboard';
 import { GateAttendancePage } from '@/pages/gate';

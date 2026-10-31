@@ -19,6 +19,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
+      "@/dev-test-access": ["./src/components/auth/dev-test-access.empty.tsx"],
       "@bcams/core": ["./packages/core/src"],
       "@bcams/core/*": ["./packages/core/src/*"]
     }

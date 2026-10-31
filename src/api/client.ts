@@ -1,0 +1,639 @@
+/**
+ * BCAMS Desktop — Generated OpenAPI API Client (C2.4 / L7)
+ *
+ * Real HTTP client interfacing directly with the backend API.
+ * - Bound directly to the frozen OpenAPI v1 contract
+ * - Validates response status and boundaries
+ * - Access token retrieved from in-memory main process store (zero tokens in localStorage)
+ * - Automatic token rotation retry on 401
+ * - Standardized ApiError and loading model
+ */
+
+import type { BcamsApi } from './types';
+import type {
+  User, Department, Course, CourseOffering, Student, AcademicEnrollment,
+  Lecturer, Staff, Session, AttendanceEvent, ClockEvent, DailyClockRecord,
+  Device, Policy, AuditEntry, FingerEnrollment, SyncState,
+  AcademicSession, BulkProgressionPreview, BulkProgressionResult,
+} from '@/types';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: unknown
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export class RealApiClient implements BcamsApi {
+  private baseUrl: string;
+
+  constructor(baseUrl?: string) {
+    const defaultUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || 'http://localhost:8000';
+    this.baseUrl = (baseUrl || defaultUrl).replace(/\/$/, '');
+  }
+
+  public setBaseUrl(url: string): void {
+    this.baseUrl = url.replace(/\/$/, '');
+  }
+
+  public getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  /**
+   * Retrieves the current access token from the main process in-memory store.
+   */
+  private async getAccessToken(): Promise<string | null> {
+    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.getAccessToken) {
+      return (window as any).bcamsDesktop.auth.getAccessToken();
+    }
+    return null;
+  }
+
+  /**
+   * Dispatches an HTTP request with authentication, boundary validation, and 401 retry.
+   */
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+    isRetry = false
+  ): Promise<T> {
+    const url = `${this.baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    const token = await this.getAccessToken();
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Client-Platform': 'bcams-desktop',
+      ...((options.headers as Record<string, string>) || {}),
+    };
+
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(url, { ...options, headers });
+    } catch (err) {
+      throw new ApiError(
+        0,
+        'NETWORK_ERROR',
+        err instanceof Error ? err.message : 'Network connection failed'
+      );
+    }
+
+    // Handle 401 Unauthorized with single token rotation retry
+    if (response.status === 401 && !isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh')) {
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.refreshToken) {
+        try {
+          await (window as any).bcamsDesktop.auth.refreshToken();
+          return this.request<T>(endpoint, options, true);
+        } catch {
+          // Rotation failed or refresh token expired
+          throw new ApiError(401, 'UNAUTHORIZED', 'Session expired. Please log in again.');
+        }
+      }
+    }
+
+    if (!response.ok) {
+      let errorBody: any = null;
+      try {
+        errorBody = await response.json();
+      } catch {
+        errorBody = { message: response.statusText };
+      }
+
+      const message = Array.isArray(errorBody?.message)
+        ? errorBody.message.join('; ')
+        : errorBody?.message || errorBody?.error || `HTTP ${response.status} Error`;
+
+      const code = errorBody?.code || (response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN' : 'API_ERROR');
+      throw new ApiError(response.status, code, message, errorBody);
+    }
+
+    // Boundary validation: ensure 204 or empty response handled gracefully
+    if (response.status === 204) {
+      return {} as T;
+    }
+
+    try {
+      return await response.json();
+    } catch {
+      return {} as T;
+    }
+  }
+
+  // ─── AUTHENTICATION ENDPOINTS (Requirement 4) ───────────────────────────
+
+  async login(credentials: {
+    usernameOrEmail: string;
+    password: string;
+    totpCode?: string;
+    recoveryCode?: string;
+  }): Promise<{
+    accessToken?: string;
+    refreshToken?: string;
+    mfaRequired?: boolean;
+    user?: any;
+  }> {
+    const res = await this.request<any>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+
+    if (res.accessToken && res.refreshToken) {
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.storeTokens) {
+        await (window as any).bcamsDesktop.auth.storeTokens(res.accessToken, res.refreshToken);
+      }
+    }
+
+    return res;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.request('/auth/logout', { method: 'POST', body: JSON.stringify({}) });
+    } catch {
+      // Best-effort remote logout notification to server
+    }
+    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.clearTokens) {
+      await (window as any).bcamsDesktop.auth.clearTokens();
+    }
+  }
+
+  async getCurrentUser(): Promise<User> {
+    const res = await this.request<any>('/auth/me');
+    const fullName = res.fullName || `${res.person?.firstName || res.firstName || ''} ${res.person?.lastName || res.lastName || ''}`.trim() || res.username || res.email;
+    return {
+      id: res.id,
+      username: res.username,
+      email: res.email || res.person?.email || '',
+      fullName,
+      role: (res.role || 'staff').toLowerCase(),
+      departmentId: res.person?.departmentId || res.departmentId,
+      departmentName: res.person?.department?.name || res.departmentName,
+      staffId: res.person?.staff?.id || res.staffId,
+      staffPersonId: res.person?.id || res.staffPersonId,
+      matricNumber: res.person?.student?.matricNumber,
+      captureCapability: res.person?.student?.isSessionCapturer ? 'session_capture' : undefined,
+      isLecturer: Boolean(res.person?.lecturer || res.isLecturer),
+      isHOD: Boolean(res.role?.toUpperCase() === 'HOD' || res.isHOD),
+    };
+  }
+
+  async activateInvitation(token: string, password: string): Promise<any> {
+    return this.request('/auth/activate-invitation', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+  }
+
+  async activateWithCode(identifier: string, activationCode: string, password: string): Promise<any> {
+    return this.request('/auth/activate-code', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, activationCode, password }),
+    });
+  }
+
+  async requestPasswordReset(email: string): Promise<{ success: boolean; message: string }> {
+    return this.request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<any> {
+    return this.request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    });
+  }
+
+  async stepUp(password: string, totpCode?: string): Promise<{ success: boolean; stepUpToken?: string }> {
+    return this.request('/auth/step-up', {
+      method: 'POST',
+      body: JSON.stringify({ password, totpCode }),
+    });
+  }
+
+  async setupMfa(): Promise<{ secret: string; qrCodeDataUrl: string; recoveryCodes: string[] }> {
+    return this.request('/auth/mfa/setup', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  async confirmMfa(totpCode: string): Promise<{ success: boolean; recoveryCodes: string[] }> {
+    return this.request('/auth/mfa/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ totpCode }),
+    });
+  }
+
+  // ─── DASHBOARD ENDPOINTS ────────────────────────────────────────────────
+
+  async getDashboardStats(scope?: {
+    departmentId?: string;
+    isInstitutionWide?: boolean;
+    lecturerId?: string;
+    academicSession?: string;
+  }): Promise<Record<string, any>> {
+    const params = new URLSearchParams();
+    if (scope?.departmentId) params.append('departmentId', scope.departmentId);
+    if (scope?.isInstitutionWide) params.append('isInstitutionWide', 'true');
+    if (scope?.lecturerId) params.append('lecturerId', scope.lecturerId);
+    if (scope?.academicSession) params.append('academicSession', scope.academicSession);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/dashboard/stats${qs}`);
+  }
+
+  // ─── DEPARTMENTS ────────────────────────────────────────────────────────
+
+  async getDepartments(): Promise<Department[]> {
+    return this.request('/departments');
+  }
+
+  async getDepartment(id: string): Promise<Department> {
+    return this.request(`/departments/${id}`);
+  }
+
+  async createDepartment(department: Partial<Department>): Promise<Department> {
+    return this.request('/departments', { method: 'POST', body: JSON.stringify(department) });
+  }
+
+  async updateDepartment(id: string, updates: Partial<Department>): Promise<Department> {
+    return this.request(`/departments/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  // ─── COURSES ────────────────────────────────────────────────────────────
+
+  async getCourses(departmentId?: string, lecturerId?: string): Promise<Course[]> {
+    const params = new URLSearchParams();
+    if (departmentId) params.append('departmentId', departmentId);
+    if (lecturerId) params.append('lecturerId', lecturerId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/courses${qs}`);
+  }
+
+  async getCourseOfferings(departmentId?: string, lecturerId?: string): Promise<CourseOffering[]> {
+    const params = new URLSearchParams();
+    if (departmentId) params.append('departmentId', departmentId);
+    if (lecturerId) params.append('lecturerId', lecturerId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/course-offerings${qs}`);
+  }
+
+  async getEligibleCoursesForStudent(studentId: string): Promise<CourseOffering[]> {
+    return this.request(`/students/${studentId}/eligible-courses`);
+  }
+
+  async createCourse(course: Partial<Course>): Promise<Course> {
+    return this.request('/courses', { method: 'POST', body: JSON.stringify(course) });
+  }
+
+  async updateCourse(id: string, updates: Partial<Course>): Promise<Course> {
+    return this.request(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  async bulkImportCourses(records: any[]): Promise<{ importedCount: number; errors: any[] }> {
+    return this.request('/courses/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
+  }
+
+  async assignLecturerToCourse(
+    courseId: string,
+    lecturerIdOrPayload: string | { primaryLecturerId?: string; primaryLecturerName?: string; substituteLecturerId?: string; substituteLecturerName?: string },
+    isPrimary?: boolean,
+    isSubstitute?: boolean
+  ): Promise<Course> {
+    const payload = typeof lecturerIdOrPayload === 'string'
+      ? { lecturerId: lecturerIdOrPayload, isPrimary, isSubstitute }
+      : lecturerIdOrPayload;
+    return this.request(`/courses/${courseId}/assign-lecturer`, { method: 'POST', body: JSON.stringify(payload) });
+  }
+
+  // ─── PEOPLE (STUDENTS) ──────────────────────────────────────────────────
+
+  async getStudents(departmentId?: string): Promise<Student[]> {
+    const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
+    return this.request(`/students${qs}`);
+  }
+
+  async getStudent(id: string): Promise<Student> {
+    return this.request(`/students/${id}`);
+  }
+
+  async createStudent(student: Partial<Student>): Promise<Student> {
+    return this.request('/students', { method: 'POST', body: JSON.stringify(student) });
+  }
+
+  async updateStudent(id: string, updates: Partial<Student>): Promise<Student> {
+    return this.request(`/students/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  async bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; errors: any[] }> {
+    return this.request('/students/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
+  }
+
+  async assignSessionCapturer(studentId: string, assign: boolean): Promise<{ student: Student; user?: User }> {
+    return this.request(`/students/${studentId}/session-capturer`, {
+      method: 'POST',
+      body: JSON.stringify({ assign }),
+    });
+  }
+
+  // ─── ACADEMIC ENROLLMENTS ───────────────────────────────────────────────
+
+  async getAcademicEnrollments(studentId?: string, departmentId?: string): Promise<AcademicEnrollment[]> {
+    const params = new URLSearchParams();
+    if (studentId) params.append('studentId', studentId);
+    if (departmentId) params.append('departmentId', departmentId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/academic-enrollments${qs}`);
+  }
+
+  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
+    return this.request('/academic-enrollments', { method: 'POST', body: JSON.stringify(enrollment) });
+  }
+
+  async updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
+    return this.request(`/academic-enrollments/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  // ─── ACADEMIC SESSIONS & PROGRESSION ────────────────────────────────────
+
+  async getAcademicSessions(): Promise<AcademicSession[]> {
+    return this.request('/academic-sessions');
+  }
+
+  async createAcademicSession(session: Partial<AcademicSession>): Promise<AcademicSession> {
+    return this.request('/academic-sessions', { method: 'POST', body: JSON.stringify(session) });
+  }
+
+  async updateAcademicSession(id: string, updates: Partial<AcademicSession>): Promise<AcademicSession> {
+    return this.request(`/academic-sessions/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  async setCurrentAcademicSession(id: string, semester?: 1 | 2): Promise<AcademicSession> {
+    return this.request(`/academic-sessions/${id}/set-current`, {
+      method: 'POST',
+      body: JSON.stringify({ semester }),
+    });
+  }
+
+  async previewBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionPreview> {
+    return this.request('/academic-progression/preview', {
+      method: 'POST',
+      body: JSON.stringify({ targetSession, targetSemester }),
+    });
+  }
+
+  async executeBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionResult> {
+    return this.request('/academic-progression/execute', {
+      method: 'POST',
+      body: JSON.stringify({ targetSession, targetSemester }),
+    });
+  }
+
+  // ─── LECTURERS & STAFF ──────────────────────────────────────────────────
+
+  async getLecturers(departmentId?: string): Promise<Lecturer[]> {
+    const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
+    return this.request(`/lecturers${qs}`);
+  }
+
+  async getLecturer(id: string): Promise<Lecturer> {
+    return this.request(`/lecturers/${id}`);
+  }
+
+  async createLecturer(lecturer: Partial<Lecturer>): Promise<Lecturer> {
+    return this.request('/lecturers', { method: 'POST', body: JSON.stringify(lecturer) });
+  }
+
+  async updateLecturer(id: string, updates: Partial<Lecturer>): Promise<Lecturer> {
+    return this.request(`/lecturers/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  async linkStaffToLecturer(staffId: string, lecturerData: Partial<Lecturer>): Promise<Lecturer> {
+    return this.request(`/staff/${staffId}/link-lecturer`, {
+      method: 'POST',
+      body: JSON.stringify(lecturerData),
+    });
+  }
+
+  async bulkImportLecturers(records: any[]): Promise<{ importedCount: number; errors: any[] }> {
+    return this.request('/lecturers/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
+  }
+
+  async getStaff(departmentId?: string): Promise<Staff[]> {
+    const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
+    return this.request(`/staff${qs}`);
+  }
+
+  async getStaffMember(id: string): Promise<Staff> {
+    return this.request(`/staff/${id}`);
+  }
+
+  async createStaff(staff: Partial<Staff>): Promise<Staff> {
+    return this.request('/staff', { method: 'POST', body: JSON.stringify(staff) });
+  }
+
+  async updateStaff(id: string, updates: Partial<Staff>): Promise<Staff> {
+    return this.request(`/staff/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+
+  async bulkImportStaff(records: any[]): Promise<{ importedCount: number; errors: any[] }> {
+    return this.request('/staff/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
+  }
+
+  async assignHOD(staffId: string, departmentId: string, remove?: boolean): Promise<Staff> {
+    return this.request(`/staff/${staffId}/assign-hod`, {
+      method: 'POST',
+      body: JSON.stringify({ departmentId, remove }),
+    });
+  }
+
+  // ─── SESSIONS ───────────────────────────────────────────────────────────
+
+  async getSessions(courseOfferingId?: string, lecturerId?: string): Promise<Session[]> {
+    const params = new URLSearchParams();
+    if (courseOfferingId) params.append('courseOfferingId', courseOfferingId);
+    if (lecturerId) params.append('lecturerId', lecturerId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/sessions${qs}`);
+  }
+
+  async getSession(id: string): Promise<Session> {
+    return this.request(`/sessions/${id}`);
+  }
+
+  async createSession(session: Partial<Session>): Promise<Session> {
+    return this.request('/sessions', { method: 'POST', body: JSON.stringify(session) });
+  }
+
+  async authorizeSession(sessionId: string, lecturerId: string): Promise<Session> {
+    return this.request(`/sessions/${sessionId}/authorize`, {
+      method: 'POST',
+      body: JSON.stringify({ lecturerId }),
+    });
+  }
+
+  async activateSession(sessionId: string): Promise<Session> {
+    return this.request(`/sessions/${sessionId}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  async closeSession(sessionId: string): Promise<Session> {
+    return this.request(`/sessions/${sessionId}/close`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  async closeSessionWithLecturer(
+    sessionId: string,
+    lecturerFingerprintId: string
+  ): Promise<{ success: boolean; session?: Session; error?: string }> {
+    return this.request(`/sessions/${sessionId}/close-authorized`, {
+      method: 'POST',
+      body: JSON.stringify({ lecturerFingerprintId }),
+    });
+  }
+
+  // ─── ATTENDANCE ─────────────────────────────────────────────────────────
+
+  async getAttendanceEvents(sessionId: string): Promise<AttendanceEvent[]> {
+    return this.request(`/attendance/sessions/${sessionId}`);
+  }
+
+  async submitAttendanceCapture(event: Partial<AttendanceEvent>): Promise<AttendanceEvent> {
+    return this.request('/attendance/capture', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  }
+
+  // ─── GATE ATTENDANCE ────────────────────────────────────────────────────
+
+  async getClockEvents(departmentId?: string, date?: string): Promise<ClockEvent[]> {
+    const params = new URLSearchParams();
+    if (departmentId) params.append('departmentId', departmentId);
+    if (date) params.append('date', date);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/gate/events${qs}`);
+  }
+
+  async getDailyClockRecords(departmentId?: string, date?: string): Promise<DailyClockRecord[]> {
+    const params = new URLSearchParams();
+    if (departmentId) params.append('departmentId', departmentId);
+    if (date) params.append('date', date);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/clock-records/daily${qs}`);
+  }
+
+  async getGateRecords(filters?: {
+    startDate?: string;
+    endDate?: string;
+    departmentId?: string;
+    punctuality?: string;
+  }): Promise<DailyClockRecord[]> {
+    const params = new URLSearchParams();
+    if (filters?.startDate) params.append('startDate', filters.startDate);
+    if (filters?.endDate) params.append('endDate', filters.endDate);
+    if (filters?.departmentId) params.append('departmentId', filters.departmentId);
+    if (filters?.punctuality) params.append('punctuality', filters.punctuality);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/gate/records${qs}`);
+  }
+
+  async recordClockEvent(event: Partial<ClockEvent>): Promise<ClockEvent> {
+    return this.request('/gate/clock', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  }
+
+  // ─── DEVICES ────────────────────────────────────────────────────────────
+
+  async getDevices(): Promise<Device[]> {
+    return this.request('/devices');
+  }
+
+  async getDevice(id: string): Promise<Device> {
+    return this.request(`/devices/${id}`);
+  }
+
+  async registerDevice(device: Partial<Device>): Promise<Device> {
+    return this.request('/devices/enroll', {
+      method: 'POST',
+      body: JSON.stringify(device),
+    });
+  }
+
+  async updateDeviceLifecycle(id: string, state: string, notes?: string): Promise<Device> {
+    return this.request(`/devices/${id}/lifecycle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ state, notes }),
+    });
+  }
+
+  // ─── POLICIES ───────────────────────────────────────────────────────────
+
+  async getPolicies(): Promise<Policy[]> {
+    return this.request('/policies');
+  }
+
+  async createPolicy(policy: Partial<Policy>): Promise<Policy> {
+    return this.request('/policies', {
+      method: 'POST',
+      body: JSON.stringify(policy),
+    });
+  }
+
+  async updatePolicy(id: string, updates: Partial<Policy>): Promise<Policy> {
+    return this.request(`/policies/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  }
+
+  async saveInstitutionalPolicies(policies: Partial<Policy>[]): Promise<Policy[]> {
+    return this.request('/policies/batch', {
+      method: 'PUT',
+      body: JSON.stringify({ policies }),
+    });
+  }
+
+  // ─── AUDIT ──────────────────────────────────────────────────────────────
+
+  async getAuditEntries(limit?: number): Promise<AuditEntry[]> {
+    const qs = limit ? `?limit=${limit}` : '';
+    return this.request(`/audit${qs}`);
+  }
+
+  // ─── BIOMETRIC ENROLLMENT ───────────────────────────────────────────────
+
+  async getFingerEnrollments(personId: string): Promise<FingerEnrollment[]> {
+    return this.request(`/identity/persons/${personId}/biometrics`);
+  }
+
+  async saveFingerEnrollment(personId: string, enrollment: Partial<FingerEnrollment>): Promise<FingerEnrollment> {
+    return this.request(`/identity/persons/${personId}/biometrics`, {
+      method: 'POST',
+      body: JSON.stringify(enrollment),
+    });
+  }
+
+  // ─── SYNC ───────────────────────────────────────────────────────────────
+
+  async getSyncState(): Promise<SyncState> {
+    return this.request('/sync/health');
+  }
+}

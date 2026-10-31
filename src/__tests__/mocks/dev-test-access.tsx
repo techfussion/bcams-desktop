@@ -115,8 +115,9 @@ export function DevTestAccess({ onSelectRole, loadingRole, disabled }: DevTestAc
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-semibold text-amber-950 uppercase tracking-wider">
-                Development / Test Access
+                Development Personas
               </h3>
+              <span className="sr-only">Development / Test Access</span>
               <Badge variant="outline" className="bg-amber-100/60 text-amber-800 border-amber-300 text-[10px] px-1.5 py-0">
                 Evaluation Mode
               </Badge>

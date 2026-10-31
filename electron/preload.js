@@ -40,6 +40,21 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   // Authentication & Deep-Link Payload (C2.4)
   getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
 
+  // Authentication & Token Management in Main Process (C2.4 / L7 / L8)
+  auth: {
+    getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
+    storeTokens: (accessToken, refreshToken) => ipcRenderer.invoke('auth:storeTokens', accessToken, refreshToken),
+    getAccessToken: () => ipcRenderer.invoke('auth:getAccessToken'),
+    refreshToken: () => ipcRenderer.invoke('auth:refreshToken'),
+    clearTokens: () => ipcRenderer.invoke('auth:clearTokens'),
+    hasSession: () => ipcRenderer.invoke('auth:hasSession'),
+    onSessionExpired: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('auth:sessionExpired', listener);
+      return () => ipcRenderer.removeListener('auth:sessionExpired', listener);
+    },
+  },
+
   // Local Data & Repositories (C2.3) — Typed IPC endpoints, zero raw SQL
   db: {
     getOutboxStatus: () => ipcRenderer.invoke('db:getOutboxStatus'),

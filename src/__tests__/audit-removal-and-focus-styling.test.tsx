@@ -11,6 +11,7 @@ import { Select, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { App } from '@/App';
 import { useAuthStore } from '@/stores/auth-store';
 import { api } from '@/api';
+import { setTestAuthUser } from './mocks/auth-helper';
 import { DashboardPage } from '@/pages/dashboard';
 import { scannerService } from '@/services/scanner-service';
 // @ts-ignore
@@ -18,7 +19,7 @@ import tailwindConfig from '../../tailwind.config.js';
 
 describe('BCAMS — Audit Log & Devices Page Removal & Standardized Input Focus Styling', () => {
   beforeEach(async () => {
-    await useAuthStore.getState().login('user-sa');
+    setTestAuthUser('user-sa');
   });
 
   afterEach(() => {

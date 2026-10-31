@@ -1,0 +1,99 @@
+/**
+ * BCAMS Desktop — Production Bundle Cleanliness & Mock Scan Test (C2.4 / L7)
+ *
+ * Verifies that production build artifacts in dist/ are strictly free of:
+ * - Mock API adapters (mock-adapter, mockApi)
+ * - Mock user accounts and personas (user-sa, user-hod, user-lec, user-stu-capturer, mockUsers)
+ * - Test role cards and dev access switchers (dev-test-access, TEST_ROLE_PROFILES, "Development Personas")
+ * - Unprotected dev bypasses
+ */
+
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const FORBIDDEN_MOCK_MARKERS = [
+  'mock-adapter',
+  'mockApi',
+  'user-sa',
+  'user-hod',
+  'user-lec',
+  'user-stu-capturer',
+  'dev-test-access',
+  'setMockUser',
+  'TEST_ROLE_PROFILES',
+  'mockUsers',
+  'Development Personas',
+];
+
+describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {
+  const distDir = path.resolve(__dirname, '../../dist');
+
+  it('ensures dist/ exists and contains compiled bundle files', () => {
+    if (!fs.existsSync(distDir)) {
+      // Build bundle if not already built
+      execSync('npm run build', { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' });
+    }
+    expect(fs.existsSync(distDir)).toBe(true);
+    const files = fs.readdirSync(distDir);
+    expect(files).toContain('index.html');
+    expect(files).toContain('assets');
+  });
+
+  it('asserts ZERO occurrences of mock markers in production JavaScript and HTML bundles', () => {
+    const assetsDir = path.join(distDir, 'assets');
+    const assetFiles = fs.readdirSync(assetsDir);
+    const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
+    const htmlFile = path.join(distDir, 'index.html');
+
+    expect(jsFiles.length).toBeGreaterThan(0);
+
+    const bundleContents: { file: string; content: string }[] = [];
+
+    // Read HTML
+    bundleContents.push({
+      file: 'index.html',
+      content: fs.readFileSync(htmlFile, 'utf8'),
+    });
+
+    // Read all JS chunks
+    for (const jsFile of jsFiles) {
+      bundleContents.push({
+        file: jsFile,
+        content: fs.readFileSync(path.join(assetsDir, jsFile), 'utf8'),
+      });
+    }
+
+    const violations: { file: string; marker: string }[] = [];
+
+    for (const { file, content } of bundleContents) {
+      for (const marker of FORBIDDEN_MOCK_MARKERS) {
+        if (content.includes(marker)) {
+          violations.push({ file, marker });
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `Found forbidden mock markers in production bundle: ${JSON.stringify(violations, null, 2)}`
+    ).toEqual([]);
+  });
+
+  it('verifies index.html specifies strict CSP with app protocol and connect-src boundary', () => {
+    const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+
+    // Strict CSP meta tag
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("default-src 'none'");
+    expect(html).toContain("script-src 'self'");
+    expect(html).toContain("frame-ancestors 'none'");
+    expect(html).toContain('connect-src');
+
+    // Remote fonts CDN removed
+    expect(html).not.toContain('fonts.googleapis.com');
+    expect(html).not.toContain('fonts.gstatic.com');
+  });
+});
+

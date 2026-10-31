@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { api, mockApi, httpApi } from '@/api';
+import { api } from '@/api';
 import {
   canManageStudents,
   canRegisterStaff,
@@ -424,8 +424,7 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
   // ─── 6. Course Bulk Import Verification ──────────────────────
   describe('6. Course Bulk Import Implementation Verification', () => {
     it('confirms bulkImportCourses is implemented on API interface', () => {
-      expect((mockApi as any).bulkImportCourses).toBeDefined();
-      expect((httpApi as any).bulkImportCourses).toBeDefined();
+      expect(typeof api.bulkImportCourses).toBe('function');
     });
 
     it('persists valid course records into curriculum database and returns correct summary', async () => {

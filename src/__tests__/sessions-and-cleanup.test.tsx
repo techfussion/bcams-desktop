@@ -13,13 +13,14 @@ import { CoursesPage } from '@/pages/academic/courses';
 import { LecturersPage } from '@/pages/people/lecturers';
 import { StaffPage } from '@/pages/people/staff';
 import { Sidebar } from '@/components/layout/sidebar';
-import { TEST_ROLE_PROFILES } from '@/pages/auth/dev-test-access';
+import { TEST_ROLE_PROFILES } from './mocks/dev-test-access';
 import { useAuthStore } from '@/stores/auth-store';
+import { setTestAuthUser } from './mocks/auth-helper';
 
 describe('BCAMS — Sessions, Attendance Tables, Session Details & Gate Attendance Refinements', () => {
   beforeEach(() => {
     // Set Super Admin by default
-    useAuthStore.getState().login('user-sa');
+    setTestAuthUser('user-sa');
   });
 
   afterEach(() => {
@@ -71,7 +72,7 @@ describe('BCAMS — Sessions, Attendance Tables, Session Details & Gate Attendan
       expect(screen.queryByText('Class Attendance')).toBeNull();
 
       // Switch to HOD
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
       cleanup();
       render(
         <MemoryRouter>
@@ -222,7 +223,7 @@ describe('BCAMS — Sessions, Attendance Tables, Session Details & Gate Attendan
     });
 
     it('restricts HOD to authorized department and locks department selection in export modal', async () => {
-      useAuthStore.getState().login('user-hod');
+      setTestAuthUser('user-hod');
 
       render(
         <MemoryRouter>

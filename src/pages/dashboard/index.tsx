@@ -60,8 +60,12 @@ function StatCard({ title, value, description, icon, trend, onClick }: StatCardP
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const { user } = useAuthStore();
-  const syncStore = useSyncStore();
+  const user = useAuthStore((s) => s.user);
+  const refreshSync = useSyncStore((s) => s.refresh);
+  const syncConnection = useSyncStore((s) => s.connection);
+  const pendingEvents = useSyncStore((s) => s.pendingEvents);
+  const failedEvents = useSyncStore((s) => s.failedEvents);
+  const lastSyncAt = useSyncStore((s) => s.lastSyncAt);
 
   // Active operational academic session
   const currentAcademicSession = '2026/2027';
@@ -90,7 +94,10 @@ export function DashboardPage() {
 
     let isMounted = true;
     async function loadDashboardData() {
-      setIsLoading(true);
+      // Stale-while-revalidate: only activate full skeleton on cold load
+      if (!stats) {
+        setIsLoading(true);
+      }
       try {
         const scope = {
           departmentId: isHodUser ? user?.departmentId : undefined,
@@ -115,7 +122,7 @@ export function DashboardPage() {
 
         // Only refresh sync store for roles with offline capabilities (Admin, HOD)
         if (!isLecturerUser) {
-          syncStore.refresh();
+          refreshSync();
         }
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
@@ -126,7 +133,7 @@ export function DashboardPage() {
 
     loadDashboardData();
     return () => { isMounted = false; };
-  }, [user, isAdmin, isHodUser, isLecturerUser, lecturerId]);
+  }, [user?.id, user?.role, user?.departmentId, isAdmin, isHodUser, isLecturerUser, lecturerId, refreshSync]);
 
   // ─── 3. Filter Recent Sessions by Scope ─────────────────────────────────────
   const scopedRecentSessions = useMemo(() => {
@@ -397,28 +404,28 @@ export function DashboardPage() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-body text-muted-foreground">Network Connection</span>
-                        <Badge variant={syncStore.connection === 'online' ? 'online' : 'offline'}>
-                          {syncStore.connection === 'online' ? '✓ Online' : '✕ Offline'}
+                        <Badge variant={syncConnection === 'online' ? 'online' : 'offline'}>
+                          {syncConnection === 'online' ? '✓ Online' : '✕ Offline'}
                         </Badge>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-body text-muted-foreground">Pending Local Events</span>
-                        <span className="text-body-medium font-semibold">{syncStore.pendingEvents}</span>
+                        <span className="text-body-medium font-semibold">{pendingEvents}</span>
                       </div>
-                      {syncStore.failedEvents > 0 && (
+                      {failedEvents > 0 && (
                         <div className="flex items-center justify-between">
                           <span className="text-body text-muted-foreground">Failed Events</span>
                           <Badge variant="destructive">
                             <AlertTriangle className="h-3 w-3 mr-1" />
-                            {syncStore.failedEvents} requires attention
+                            {failedEvents} requires attention
                           </Badge>
                         </div>
                       )}
-                      {syncStore.lastSyncAt && (
+                      {lastSyncAt && (
                         <div className="flex items-center justify-between">
                           <span className="text-body text-muted-foreground">Last Successful Sync</span>
                           <span className="text-helper text-muted-foreground">
-                            {formatDate(syncStore.lastSyncAt)} {formatTime(syncStore.lastSyncAt)}
+                            {formatDate(lastSyncAt)} {formatTime(lastSyncAt)}
                           </span>
                         </div>
                       )}
