@@ -122,7 +122,7 @@ export class FakeCrypto implements CryptoPort {
   async verifyP256(
     canonicalPayload: string,
     signatureBase64: string,
-    _publicKeyPemOrJwk: string
+    publicKeyPemOrJwk: string
   ): Promise<boolean> {
     if (!signatureBase64 || !signatureBase64.startsWith('MEYCIQ')) {
       return false;
@@ -130,7 +130,10 @@ export class FakeCrypto implements CryptoPort {
 
     const expectedDevSig = await this.signP256(canonicalPayload, 'mock-device-private-key');
     const expectedServerSig = await this.signP256(canonicalPayload, 'mock-server-private-key');
+    const expectedKeyDerivedSig = publicKeyPemOrJwk
+      ? await this.signP256(canonicalPayload, publicKeyPemOrJwk.replace('-public-', '-private-'))
+      : '';
 
-    return signatureBase64 === expectedDevSig || signatureBase64 === expectedServerSig;
+    return signatureBase64 === expectedDevSig || signatureBase64 === expectedServerSig || signatureBase64 === expectedKeyDerivedSig;
   }
 }

@@ -11,7 +11,7 @@ export class FakeKeyStore implements KeyStorePort {
     private readonly deviceId = '0192a5d4-4a2e-7000-8000-000000000001',
     private readonly devicePrivateKey = 'mock-device-private-key',
     private readonly devicePublicKey = 'mock-device-public-key',
-    private readonly serverPinnedPublicKey = 'mock-server-public-key'
+    private serverPinnedPublicKey = 'mock-server-public-key'
   ) {}
 
   async getDeviceId(): Promise<string> {
@@ -29,6 +29,10 @@ export class FakeKeyStore implements KeyStorePort {
 
   async getServerPinnedPublicKey(): Promise<string> {
     return this.serverPinnedPublicKey;
+  }
+
+  async updateServerPinnedPublicKey(newKey: string): Promise<void> {
+    this.serverPinnedPublicKey = newKey;
   }
 }
 

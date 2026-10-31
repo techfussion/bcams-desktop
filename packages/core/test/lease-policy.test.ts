@@ -157,6 +157,49 @@ describe('Offline Lease & Policy Cache (Decision O2)', () => {
       expect(statusRollback.rejectionReason).toContain('Offline lease has expired');
     });
 
+    it('proves reboot-then-rollback cannot revive an expired lease reading expiry directly from signed lease (Item 9)', async () => {
+      const persistentStorage = new FakeStorage();
+      const initialClock = new FakeClock('2026-11-05T10:00:00.000Z', 500000, 'boot-session-alpha');
+      const verifierPreReboot = new LeaseVerifier(keyStore, crypto, initialClock, persistentStorage);
+
+      // 1. Initial calibration anchor
+      await verifierPreReboot.recordTimeCalibration({
+        serverWallClock: '2026-11-05T10:00:00.000Z',
+        deviceMonotonicMs: 500000,
+        deviceBootId: 'boot-session-alpha',
+      });
+
+      // 2. Lease with expiry read directly from signed lease document
+      const signedLease = await createSignedLease('WORKSTATION', '2026-11-06T00:00:00.000Z');
+      const directExpiryMs = new Date(signedLease.leaseDocument.expiresAt).getTime();
+      expect(directExpiryMs).toBe(new Date('2026-11-06T00:00:00.000Z').getTime());
+
+      // 3. Time advances past lease expiry
+      initialClock.advanceMonotonic(72000000); // +20 hours
+      initialClock.setWallClock('2026-11-06T06:00:00.000Z');
+
+      const preRebootStatus = await verifierPreReboot.evaluateLease(signedLease);
+      expect(preRebootStatus.isExpired).toBe(true);
+      expect(preRebootStatus.canCapture).toBe(false);
+
+      // 4. Reboot occurs:
+      // - New boot ID
+      // - Monotonic clock resets to 1,000 ms
+      // - OS wall clock rolled back to 2026-10-20T00:00:00.000Z
+      const rebootClock = new FakeClock('2026-10-20T00:00:00.000Z', 1000, 'boot-session-beta');
+      const verifierPostReboot = new LeaseVerifier(keyStore, crypto, rebootClock, persistentStorage);
+
+      // 5. Evaluate lease post-reboot
+      const postRebootStatus = await verifierPostReboot.evaluateLease(signedLease);
+
+      // Trusted time high-water mark survives reboot: lease CANNOT be revived
+      expect(postRebootStatus.isExpired).toBe(true);
+      expect(postRebootStatus.canCapture).toBe(false);
+      expect(postRebootStatus.clockRollbackDetected).toBe(true);
+      expect(postRebootStatus.trustedTimeMs).toBeGreaterThanOrEqual(directExpiryMs);
+      expect(postRebootStatus.rejectionReason).toContain('Offline lease has expired');
+    });
+
     it('proves KeyStorePort is strictly sign-only with no private key getter', () => {
       // Static typing and runtime check: getDevicePrivateKey must not exist
       expect((keyStore as any).getDevicePrivateKey).toBeUndefined();
