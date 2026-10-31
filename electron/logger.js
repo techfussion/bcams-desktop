@@ -79,12 +79,12 @@ function redactString(text) {
     '$1"[REDACTED]"'
   );
 
-  // 5. Activation codes and enrollment codes
+  // 5. Activation codes and enrollment codes (e.g. Crockford 4-4-4 activation codes, 4-4-2 device enrollment codes, or legacy ACT- prefix)
   sanitized = sanitized.replace(
     /(["']?(?:activationCode|activation_code|enrollmentCode|enrollment_code|authCode|auth_code)["']?\s*[:=]\s*)(["']?(?!\[REDACTED\])[^"',\s&}]+["']?)/gi,
     '$1"[REDACTED]"'
   );
-  sanitized = sanitized.replace(/\b(?:ACT-[A-Z0-9]{4}-[A-Z0-9]{4}|[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})\b/g, '[REDACTED]');
+  sanitized = sanitized.replace(/\b(?:ACT-[0-9A-Z]{4}-[0-9A-Z]{4}|[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{2,4})\b/g, '[REDACTED]');
 
   // 6. Phone numbers (+234 international format or Nigerian 11-digit mobile)
   sanitized = sanitized.replace(/(\+?234[0-9]{10}|0[789][01][0-9]{8})/g, '[REDACTED]');

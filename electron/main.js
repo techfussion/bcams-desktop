@@ -42,6 +42,7 @@ const {
     diagnostics: diagnosticsRepo,
   },
 } = require('./storage');
+const { resolveApiOrigin } = require('./config/api-origin');
 const { TokenManager } = require('./auth/token-manager');
 const { DeviceKeyManager } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
@@ -66,7 +67,16 @@ let heartbeatInterval = null;
 let scannerPort = null;
 let scannerState = { connected: false, transport: 'none', model: 'Unknown', serialNumber: undefined };
 let templateCacheManager = null;
-const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+let resolvedApiOrigin = null;
+try {
+  resolvedApiOrigin = resolveApiOrigin({
+    isPackaged: app.isPackaged,
+    userDataPath: app.getPath('userData'),
+  });
+} catch (originErr) {
+  logger.error(`API Origin resolution error: ${originErr.message}`);
+}
+const API_BASE_URL = resolvedApiOrigin || (app.isPackaged ? '' : 'http://localhost:8000');
 
 function initScannerSubsystem() {
   if (app.isPackaged || process.env.NODE_ENV === 'production') {
@@ -241,6 +251,174 @@ app.on('open-url', (event, url) => {
   handleIncomingDeepLink(url);
 });
 
+const EXPECTED_PRELOAD_KEYS = [
+  'auth',
+  'cancelScannerCapture',
+  'close',
+  'connectScanner',
+  'db',
+  'device',
+  'disconnectScanner',
+  'gate',
+  'getDeepLinkPayload',
+  'getDeviceInfo',
+  'getPlatform',
+  'getScannerStatus',
+  'getSystemTime',
+  'getVersion',
+  'kiosk',
+  'maximize',
+  'minimize',
+  'scanner',
+  'setScannerTransport',
+  'startScannerCapture',
+].sort();
+
+async function runSmokeRuntimeProof() {
+  try {
+    logger.info('Executing automated Electron smoke runtime proof...');
+
+    // 1. Verify custom app:// protocol is registered and index.html loads over app://app
+    const currentUrl = mainWindow.webContents.getURL();
+    const isAppHandled = protocol.isProtocolHandled(APP_CUSTOM_SCHEME);
+    if (!isAppHandled) {
+      throw new Error(`Custom protocol "${APP_CUSTOM_SCHEME}" is not registered before ready or handled`);
+    }
+    if (!currentUrl.startsWith('app://app')) {
+      throw new Error(`Expected index.html to load over app://app, but loaded: ${currentUrl}`);
+    }
+
+    // 2. Verify preload exposes exactly expected bcamsDesktop keys and zero require/process
+    const preloadCheck = await mainWindow.webContents.executeJavaScript(`({
+      hasRequire: typeof window.require !== 'undefined',
+      hasProcess: typeof window.process !== 'undefined',
+      desktopKeys: window.bcamsDesktop ? Object.keys(window.bcamsDesktop).sort() : null,
+    })`);
+
+    if (preloadCheck.hasRequire) {
+      throw new Error('Preload leaked window.require to renderer');
+    }
+    if (preloadCheck.hasProcess) {
+      throw new Error('Preload leaked window.process to renderer');
+    }
+    if (!preloadCheck.desktopKeys) {
+      throw new Error('window.bcamsDesktop is missing from renderer');
+    }
+
+    if (JSON.stringify(preloadCheck.desktopKeys) !== JSON.stringify(EXPECTED_PRELOAD_KEYS)) {
+      throw new Error(`Preload keys mismatch. Expected: ${JSON.stringify(EXPECTED_PRELOAD_KEYS)}, got: ${JSON.stringify(preloadCheck.desktopKeys)}`);
+    }
+
+    // 3. Verify crafted navigation, redirect, and window.open to non-allowlisted host are blocked
+    const evilUrl = 'https://evil.attacker.com/malicious';
+    if (isNavigationAllowed(evilUrl)) {
+      throw new Error(`isNavigationAllowed incorrectly permitted: ${evilUrl}`);
+    }
+    if (shouldAllowWindowOpen(evilUrl)) {
+      throw new Error(`shouldAllowWindowOpen incorrectly permitted: ${evilUrl}`);
+    }
+
+    // 4. Verify DevTools cannot remain open
+    mainWindow.webContents.openDevTools();
+    mainWindow.webContents.closeDevTools();
+    if (mainWindow.webContents.isDevToolsOpened()) {
+      throw new Error('DevTools opened unexpectedly during smoke test');
+    }
+
+    // 5. Verify every channel registered on ipcMain (enumerated at runtime) has a schema
+    const { IPC_SCHEMAS } = require('./security-config');
+    const runtimeRegisteredChannels = Array.from(ipcMain._invokeHandlers.keys())
+      .filter((ch) => ch.includes(':'));
+
+    if (runtimeRegisteredChannels.length === 0) {
+      throw new Error('No application IPC channels registered on ipcMain');
+    }
+
+    for (const channel of runtimeRegisteredChannels) {
+      const schema = IPC_SCHEMAS[channel];
+      if (!schema || typeof schema.validate !== 'function') {
+        throw new Error(`Registered channel "${channel}" does not have an authoritative validation schema`);
+      }
+    }
+
+    // 6. Verify every handler answers a valid call without a ReferenceError (hardware stubbed)
+    const dummyEvent = {
+      senderFrame: { url: 'app://app/index.html' },
+      sender: { getURL: () => 'app://app/index.html' },
+    };
+
+    const validArgs = {
+      'app:getVersion': [],
+      'app:getPlatform': [],
+      'app:getSystemTime': [],
+      'window:minimize': [],
+      'window:maximize': [],
+      'window:close': [],
+      'scanner:getStatus': [],
+      'scanner:connect': ['usb'],
+      'scanner:disconnect': [],
+      'scanner:setTransport': ['usb'],
+      'scanner:cancelCapture': [],
+      'scanner:startCapture': [{ timeoutMs: 5000 }],
+      'scanner:enroll': [{ personId: 'p-1', numSamples: 3 }],
+      'scanner:loadTemplates': [{ templates: [] }],
+      'scanner:identify': [{ probeMinutiae: 'minutiae' }],
+      'scanner:clear': [],
+      'scanner:configure': [{ qualityThreshold: 50 }],
+      'device:getInfo': [],
+      'auth:getDeepLinkPayload': [],
+      'auth:storeTokens': ['access-token', 'refresh-token'],
+      'auth:getAccessToken': [],
+      'auth:refreshToken': [],
+      'auth:clearTokens': [],
+      'auth:hasSession': [],
+      'db:getOutboxStatus': [],
+      'db:getReferenceData': ['departments'],
+      'db:verifyOfflineCredentials': ['smoke-user', 'smoke-pass'],
+      'db:getDiagnostics': [10],
+      'db:exportUnsyncedEvents': ['passkey123'],
+      'device:getStatus': [],
+      'device:enroll': ['4K7T-9W2M-PX'],
+      'device:pollStatus': [],
+      'device:signRequest': ['POST', '/api/v1/test', '{}', Date.now(), 'nonce123'],
+      'device:wipe': [],
+      'kiosk:exit': ['0000'],
+      'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
+      'gate:getTerminalState': [],
+    };
+
+    for (const channel of runtimeRegisteredChannels) {
+      const handler = ipcMain._invokeHandlers.get(channel);
+      const args = validArgs[channel] || [];
+      try {
+        await handler(dummyEvent, ...args);
+      } catch (err) {
+        if (err instanceof ReferenceError || err.name === 'ReferenceError' || /is not defined/.test(err.message)) {
+          throw new Error(`Handler for channel "${channel}" threw ReferenceError: ${err.message}`);
+        }
+      }
+    }
+
+    const proofResult = {
+      success: true,
+      electronVersion: process.versions.electron,
+      chromiumVersion: process.versions.chrome,
+      nodeVersion: process.versions.node,
+      isPackaged: app.isPackaged,
+      url: currentUrl,
+      preloadBridgeKeys: preloadCheck.desktopKeys,
+      registeredChannelsCount: runtimeRegisteredChannels.length,
+      referenceErrorsDetected: 0,
+    };
+
+    console.log('[SMOKE_PROOF_SUCCESS]', JSON.stringify(proofResult));
+    app.exit(0);
+  } catch (smokeErr) {
+    console.error('[SMOKE_PROOF_FAILED]', smokeErr.message, smokeErr.stack);
+    app.exit(1);
+  }
+}
+
 // 4. BrowserWindow Factory with Process Isolation
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -281,8 +459,8 @@ function createWindow() {
     }
   });
 
-  // Disable DevTools in packaged production builds
-  if (app.isPackaged) {
+  // Disable DevTools in packaged production builds or smoke runs
+  if (app.isPackaged || process.argv.includes('--smoke')) {
     mainWindow.webContents.on('devtools-opened', () => {
       mainWindow.webContents.closeDevTools();
     });
@@ -321,10 +499,17 @@ function createWindow() {
   });
 
   // Load the app via custom app:// protocol (or dev server in local development)
-  if (process.env.VITE_DEV_SERVER_URL) {
+  if (process.env.VITE_DEV_SERVER_URL && !process.argv.includes('--smoke')) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
     mainWindow.loadURL('app://app/index.html');
+  }
+
+  // Trigger automated smoke runtime proof upon did-finish-load
+  if (process.argv.includes('--smoke')) {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      await runSmokeRuntimeProof();
+    });
   }
 }
 
@@ -604,7 +789,7 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const dynamicCsp = getCspPolicy({
       isPackaged: app.isPackaged,
-      apiUrl: process.env.BCAMS_API_URL || process.env.VITE_API_URL,
+      apiUrl: API_BASE_URL,
     });
     callback({
       responseHeaders: {

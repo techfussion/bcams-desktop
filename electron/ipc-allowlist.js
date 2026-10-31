@@ -71,7 +71,11 @@ function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLog
       const rawMessage = err instanceof Error ? err.message : String(err);
       const sanitizedMessage = redactSensitiveData(rawMessage);
       logger.error(`IPC Execution Error on channel '${channel}': ${sanitizedMessage}`);
-      throw new Error(sanitizedMessage);
+      const sanitizedErr = new Error(sanitizedMessage);
+      if (err instanceof ReferenceError || err.name === 'ReferenceError' || /is not defined/.test(rawMessage)) {
+        sanitizedErr.name = 'ReferenceError';
+      }
+      throw sanitizedErr;
     }
   });
 }

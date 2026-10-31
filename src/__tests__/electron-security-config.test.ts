@@ -355,6 +355,25 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
 
       const str2 = 'Enrollment failed with activationCode="ABCD-EFGH-IJKL"';
       expect(redactSensitiveData(str2)).toContain('activationCode="[REDACTED]"');
+
+      // Real backend Crockford Base32 activation code format (4-4-4: auth.service.ts)
+      const realActivationCode = '9K3M-P47R-2W8Y';
+      const str3 = `Generated activation code ${realActivationCode} for user`;
+      expect(redactSensitiveData(str3)).toBe('Generated activation code [REDACTED] for user');
+
+      // Real backend Crockford Base32 device enrollment code format (4-4-2: device-lifecycle.service.ts)
+      const realEnrollmentCode = '4K7T-9W2M-PX';
+      const str4 = `Device enrollment initiated with code ${realEnrollmentCode} on gate terminal`;
+      expect(redactSensitiveData(str4)).toBe('Device enrollment initiated with code [REDACTED] on gate terminal');
+
+      // Key-value formatted enrollment code
+      const str5 = `enrollmentCode="${realEnrollmentCode}"`;
+      expect(redactSensitiveData(str5)).toBe('enrollmentCode="[REDACTED]"');
+
+      // Real 64-character hex invitation/reset tokens in URL query params
+      const realHexToken = '4f6a7d8e901234567890abcdef1234567890abcdef1234567890abcdef123456';
+      const str6 = `https://api.institution.edu/v1/auth/activate?token=${realHexToken}&tenant=default`;
+      expect(redactSensitiveData(str6)).toBe('https://api.institution.edu/v1/auth/activate?token=[REDACTED]&tenant=default');
     });
 
     it('redacts nested object fields named with sensitive keys', () => {
