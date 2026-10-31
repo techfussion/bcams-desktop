@@ -26,8 +26,30 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   connectScanner: (transport) => ipcRenderer.invoke('scanner:connect', transport),
   disconnectScanner: () => ipcRenderer.invoke('scanner:disconnect'),
   setScannerTransport: (transport) => ipcRenderer.invoke('scanner:setTransport', transport),
-  startScannerCapture: () => ipcRenderer.invoke('scanner:startCapture'),
+  startScannerCapture: (options) => ipcRenderer.invoke('scanner:startCapture', options),
   cancelScannerCapture: () => ipcRenderer.invoke('scanner:cancelCapture'),
+
+  // Scanner Port Hardware Abstraction (C2.6 / L14)
+  scanner: {
+    getStatus: () => ipcRenderer.invoke('scanner:getStatus'),
+    connect: (transport) => ipcRenderer.invoke('scanner:connect', transport),
+    disconnect: () => ipcRenderer.invoke('scanner:disconnect'),
+    setTransport: (transport) => ipcRenderer.invoke('scanner:setTransport', transport),
+    capture: (options) => ipcRenderer.invoke('scanner:startCapture', options),
+    cancelCapture: () => ipcRenderer.invoke('scanner:cancelCapture'),
+    enroll: (options) => ipcRenderer.invoke('scanner:enroll', options),
+    loadTemplates: (templatesOrPersonIds, scopeDescription) =>
+      ipcRenderer.invoke('scanner:loadTemplates', { personIds: templatesOrPersonIds, scopeDescription }),
+    identify: (probeMinutiae, threshold) =>
+      ipcRenderer.invoke('scanner:identify', { probeMinutiae, threshold }),
+    clear: () => ipcRenderer.invoke('scanner:clear'),
+    configure: (config) => ipcRenderer.invoke('scanner:configure', config),
+    onStatusChange: (callback) => {
+      const listener = (_, status) => callback(status);
+      ipcRenderer.on('scanner:statusChanged', listener);
+      return () => ipcRenderer.removeListener('scanner:statusChanged', listener);
+    },
+  },
 
   // Device Telemetry
   getDeviceInfo: () => ipcRenderer.invoke('device:getInfo'),

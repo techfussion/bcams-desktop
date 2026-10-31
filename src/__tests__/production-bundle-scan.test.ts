@@ -25,6 +25,9 @@ const FORBIDDEN_MOCK_MARKERS = [
   'TEST_ROLE_PROFILES',
   'mockUsers',
   'Development Personas',
+  'SimulatedAdapter',
+  'simulated-adapter',
+  'SecuGen',
 ];
 
 describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {

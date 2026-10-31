@@ -9,8 +9,12 @@ export interface ScannerHardwareStatus {
   model: string;
   serialNumber?: string;
   firmware?: string;
+  firmwareVersion?: string;
   qualityThreshold?: number;
+  matchThreshold?: number;
   isCapturing?: boolean;
+  hardwareStatus?: string;
+  blockedReason?: string;
 }
 
 export interface DeviceTelemetryInfo {
@@ -48,13 +52,29 @@ export interface BcamsDesktopBridge {
   maximize: () => Promise<void>;
   close: () => Promise<void>;
 
-  // Scanner Hardware
+  // Scanner Hardware (Legacy Flat Methods)
   getScannerStatus: () => Promise<ScannerHardwareStatus>;
   connectScanner: (transport?: DeviceTransport) => Promise<{ success: boolean; status: ScannerHardwareStatus }>;
   disconnectScanner: () => Promise<{ success: boolean; status: ScannerHardwareStatus }>;
   setScannerTransport: (transport: DeviceTransport) => Promise<ScannerHardwareStatus>;
   startScannerCapture: () => Promise<CaptureResult>;
   cancelScannerCapture: () => Promise<{ success: boolean }>;
+
+  // Scanner Port Hardware Abstraction (C2.6 / L14)
+  scanner?: {
+    getStatus: () => Promise<ScannerHardwareStatus>;
+    connect: (transport?: DeviceTransport) => Promise<{ success: boolean; status: ScannerHardwareStatus }>;
+    disconnect: () => Promise<{ success: boolean; status: ScannerHardwareStatus }>;
+    setTransport: (transport: DeviceTransport) => Promise<ScannerHardwareStatus>;
+    capture: (options?: any) => Promise<CaptureResult>;
+    cancelCapture: () => Promise<{ success: boolean }>;
+    enroll: (options?: any) => Promise<any>;
+    loadTemplates: (templatesOrPersonIds: any, scopeDescription?: string) => Promise<any>;
+    identify: (probeMinutiae: string, threshold?: number) => Promise<any>;
+    clear: () => Promise<any>;
+    configure: (config: any) => Promise<ScannerHardwareStatus>;
+    onStatusChange: (callback: (status: ScannerHardwareStatus) => void) => () => void;
+  };
 
   // Device Telemetry
   getDeviceInfo: () => Promise<DeviceTelemetryInfo>;

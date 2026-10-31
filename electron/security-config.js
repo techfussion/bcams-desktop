@@ -65,6 +65,11 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'scanner:setTransport',
   'scanner:startCapture',
   'scanner:cancelCapture',
+  'scanner:enroll',
+  'scanner:loadTemplates',
+  'scanner:identify',
+  'scanner:clear',
+  'scanner:configure',
   'device:getInfo',
   'storage:isAvailable',
   'storage:encryptString',
@@ -109,6 +114,62 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Invalid transport for scanner:setTransport. Must be usb, bluetooth, or none.' };
       }
       return { valid: true, data: { transport } };
+    },
+  },
+  'scanner:startCapture': {
+    validate: (args) => {
+      const opts = args && args[0] ? args[0] : {};
+      if (typeof opts !== 'object') {
+        return { valid: false, error: 'Invalid options for scanner:startCapture' };
+      }
+      return { valid: true, data: opts };
+    },
+  },
+  'scanner:enroll': {
+    validate: (args) => {
+      const opts = args && args[0] ? args[0] : {};
+      if (typeof opts !== 'object') {
+        return { valid: false, error: 'Invalid options for scanner:enroll' };
+      }
+      return { valid: true, data: opts };
+    },
+  },
+  'scanner:loadTemplates': {
+    validate: (args) => {
+      const payload = args && args[0] ? args[0] : {};
+      if (typeof payload !== 'object') {
+        return { valid: false, error: 'Invalid payload for scanner:loadTemplates: must be object or array' };
+      }
+      return { valid: true, data: payload };
+    },
+  },
+  'scanner:identify': {
+    validate: (args) => {
+      let probeMinutiae = '';
+      let threshold;
+      if (args && typeof args[0] === 'object' && args[0] !== null) {
+        probeMinutiae = args[0].probeMinutiae;
+        threshold = args[0].threshold;
+      } else if (args && typeof args[0] === 'string') {
+        probeMinutiae = args[0];
+        threshold = typeof args[1] === 'number' ? args[1] : undefined;
+      }
+      if (!probeMinutiae || typeof probeMinutiae !== 'string') {
+        return { valid: false, error: 'Invalid probeMinutiae for scanner:identify: must be non-empty string' };
+      }
+      return { valid: true, data: { probeMinutiae, threshold } };
+    },
+  },
+  'scanner:clear': {
+    validate: () => ({ valid: true, data: {} }),
+  },
+  'scanner:configure': {
+    validate: (args) => {
+      const config = args && args[0] ? args[0] : {};
+      if (typeof config !== 'object') {
+        return { valid: false, error: 'Invalid config for scanner:configure: must be object' };
+      }
+      return { valid: true, data: config };
     },
   },
   'storage:encryptString': {

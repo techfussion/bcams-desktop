@@ -43,6 +43,15 @@ const {
 const { TokenManager } = require('./auth/token-manager');
 const { DeviceKeyManager } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
+const { ZkAdapter } = require('./scanner/zk-adapter');
+const { TemplateCacheManager } = require('./scanner/template-cache-manager');
+
+let SimulatedAdapter = null;
+if (!app.isPackaged && process.env.NODE_ENV !== 'production') {
+  try {
+    ({ SimulatedAdapter } = require('./scanner/simulated-adapter'));
+  } catch {}
+}
 
 const logger = createRedactingLogger(console);
 const safeStorageWrapper = new SafeStorageWrapper();
@@ -53,7 +62,32 @@ let tokenManager = null;
 let deviceKeyManager = null;
 let deviceManager = null;
 let heartbeatInterval = null;
+let scannerPort = null;
+let templateCacheManager = null;
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+
+function initScannerSubsystem() {
+  if (app.isPackaged || process.env.NODE_ENV === 'production') {
+    scannerPort = new ZkAdapter({ logger });
+  } else if (SimulatedAdapter && process.env.BCAMS_FORCE_ZK_HARDWARE !== '1') {
+    scannerPort = new SimulatedAdapter();
+  } else {
+    scannerPort = new ZkAdapter({ logger });
+  }
+
+  scannerPort.onStatusChange((status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('scanner:statusChanged', status);
+    }
+  });
+
+  templateCacheManager = new TemplateCacheManager({
+    getRawDb: () => encDb ? encDb.getRawDb() : null,
+    scannerPort,
+    safeStorage: safeStorageWrapper,
+    logger,
+  });
+}
 
 function applyDeviceModeToWindow(win, mode) {
   if (!win || win.isDestroyed()) return;
@@ -120,6 +154,9 @@ function initEncryptedDatabase() {
     });
 
     setDeviceManager(deviceManager);
+    if (templateCacheManager && scannerPort) {
+      templateCacheManager.setScannerPort(scannerPort);
+    }
 
     logger.info('Encrypted SQLite database, DeviceManager, and TokenManager successfully initialized in WAL mode');
   } catch (err) {
@@ -277,26 +314,8 @@ function createWindow() {
   }
 }
 
-// 5. Hardware State & Simulation Pool
-let scannerState = {
-  connected: true,
-  transport: 'usb',
-  model: 'SecuGen Hamster Pro 20 (FDU08)',
-  serialNumber: 'SG-2026-NG-4081',
-  firmware: 'v3.2.1-prod',
-  qualityThreshold: 70,
-  isCapturing: false,
-};
-
-const biometricRoster = [
-  { id: 'stu-001', name: 'Oluwaseun Adeyemi', regNo: 'CSC/2021/001', quality: 92, minutiae: 48 },
-  { id: 'stu-002', name: 'Ngozi Chukwuma', regNo: 'CSC/2021/002', quality: 89, minutiae: 44 },
-  { id: 'stu-005', name: 'Chinedu Obi', regNo: 'CSC/2021/005', quality: 95, minutiae: 52 },
-  { id: 'stu-006', name: 'Folake Ogunleye', regNo: 'CSC/2021/006', quality: 86, minutiae: 39 },
-  { id: 'stu-007', name: 'Emmanuel Okechukwu', regNo: 'CSC/2021/007', quality: 91, minutiae: 46 },
-  { id: 'stu-008', name: 'Blessing Adekunle', regNo: 'CSC/2021/008', quality: 88, minutiae: 41 },
-];
-let captureSequence = 0;
+// 5. Hardware Scanner Port Subsystem (Locked Decision L14 / C2.6)
+initScannerSubsystem();
 
 // 6. Register Allowlisted IPC Channels with Schema & Origin Enforcement
 registerSecureIpcHandler(ipcMain, 'app:getVersion', () => app.getVersion(), logger);
@@ -323,83 +342,63 @@ registerSecureIpcHandler(ipcMain, 'window:close', () => {
   mainWindow?.close();
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'scanner:getStatus', () => ({ ...scannerState }), logger);
-
-registerSecureIpcHandler(ipcMain, 'scanner:connect', (_, data) => {
-  scannerState.connected = true;
-  scannerState.transport = data.transport || 'usb';
-  return { success: true, status: { ...scannerState } };
+// Scanner Port Handlers (C2.6 / L14 / SR-016 / Requirements 1-5)
+registerSecureIpcHandler(ipcMain, 'scanner:getStatus', async () => {
+  return await scannerPort.getStatus();
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'scanner:disconnect', () => {
-  scannerState.connected = false;
-  scannerState.isCapturing = false;
-  return { success: true, status: { ...scannerState } };
+registerSecureIpcHandler(ipcMain, 'scanner:connect', async (_, data) => {
+  const success = await scannerPort.connect(data.transport);
+  const status = await scannerPort.getStatus();
+  return { success, status };
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'scanner:setTransport', (_, data) => {
-  if (['usb', 'bluetooth', 'none'].includes(data.transport)) {
-    scannerState.transport = data.transport;
+registerSecureIpcHandler(ipcMain, 'scanner:disconnect', async () => {
+  const success = await scannerPort.disconnect();
+  const status = await scannerPort.getStatus();
+  return { success, status };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'scanner:setTransport', async (_, data) => {
+  scannerPort.configure({ transport: data.transport });
+  return await scannerPort.getStatus();
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'scanner:cancelCapture', async () => {
+  const success = await scannerPort.cancelCapture();
+  return { success };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'scanner:startCapture', async (_, data) => {
+  return await scannerPort.capture(data);
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'scanner:enroll', async (_, data) => {
+  return await scannerPort.enroll(data);
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'scanner:loadTemplates', async (_, data) => {
+  if (data.personIds) {
+    return await templateCacheManager.loadScopedRoster(data.personIds, data.scopeDescription);
   }
-  return { ...scannerState };
+  if (data.templates) {
+    const success = await scannerPort.loadTemplates(data.templates);
+    return { success, count: data.templates.length };
+  }
+  return { success: false, count: 0 };
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'scanner:cancelCapture', () => {
-  scannerState.isCapturing = false;
-  return { success: true };
+registerSecureIpcHandler(ipcMain, 'scanner:identify', async (_, data) => {
+  return await templateCacheManager.identify(data.probeMinutiae, data.threshold);
 }, logger);
 
-registerSecureIpcHandler(ipcMain, 'scanner:startCapture', async () => {
-  if (!scannerState.connected) {
-    return {
-      type: 'error',
-      message: 'Fingerprint scanner is not connected. Connect via USB or Bluetooth.',
-      timestamp: new Date().toISOString(),
-    };
-  }
+registerSecureIpcHandler(ipcMain, 'scanner:clear', async () => {
+  return await templateCacheManager.unloadScopedRoster();
+}, logger);
 
-  scannerState.isCapturing = true;
-
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 850));
-
-    if (!scannerState.isCapturing) {
-      return { type: 'error', message: 'Capture was cancelled by user or system.', timestamp: new Date().toISOString() };
-    }
-
-    const candidate = biometricRoster[captureSequence % biometricRoster.length];
-    captureSequence++;
-    scannerState.isCapturing = false;
-
-    const isNoMatch = captureSequence % 7 === 0;
-    if (isNoMatch) {
-      return {
-        type: 'no_match',
-        timestamp: new Date().toISOString(),
-        qualityScore: 68,
-        minutiaeCount: 22,
-        sensorModel: scannerState.model,
-      };
-    }
-
-    return {
-      type: 'success',
-      personId: candidate.id,
-      personName: candidate.name,
-      registrationNumber: candidate.regNo,
-      qualityScore: candidate.quality,
-      minutiaeCount: candidate.minutiae,
-      sensorModel: scannerState.model,
-      timestamp: new Date().toISOString(),
-    };
-  } catch (err) {
-    scannerState.isCapturing = false;
-    return {
-      type: 'error',
-      message: err instanceof Error ? err.message : 'Biometric capture failed',
-      timestamp: new Date().toISOString(),
-    };
-  }
+registerSecureIpcHandler(ipcMain, 'scanner:configure', async (_, data) => {
+  scannerPort.configure(data);
+  return await scannerPort.getStatus();
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'device:getInfo', () => ({
