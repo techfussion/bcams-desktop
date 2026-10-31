@@ -28,3 +28,4 @@ export function OfflineNotice({ message, className = '' }: OfflineNoticeProps) {
     </div>
   );
 }
+
