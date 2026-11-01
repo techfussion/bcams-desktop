@@ -86,12 +86,20 @@ class ElectronNetworkPort {
       headers['x-device-id'] = deviceId;
       headers['x-bcams-timestamp'] = timestamp;
       headers['x-bcams-nonce'] = nonce;
+      headers['x-device-timestamp'] = timestamp;
+      headers['x-device-nonce'] = nonce;
 
-      const bodyHash = crypto.createHash('sha256').update(bodyString || '', 'utf8').digest('hex');
-      const messageToSign = `${method}\n${pathname}\n${bodyHash}\n${timestamp}\n${nonce}`;
-      const signature = this.keyManager.sign(messageToSign);
+      let signature;
+      if (typeof this.keyManager.signRequest === 'function') {
+        signature = this.keyManager.signRequest(method, pathname, request.body, timestamp, nonce);
+      } else {
+        const bodyHash = crypto.createHash('sha256').update(bodyString || '', 'utf8').digest('hex');
+        const messageToSign = `${method}\n${pathname}\n${bodyHash}\n${timestamp}\n${nonce}`;
+        signature = this.keyManager.sign(messageToSign);
+      }
 
       headers['x-bcams-signature'] = signature;
+      headers['x-device-signature'] = signature;
       headers['x-signature'] = signature;
     }
 
@@ -141,12 +149,19 @@ class ElectronNetworkPort {
         }
       }
 
-      // Handle 403 Forbidden / Device Suspended: surface to UI
+      // Handle 403 Forbidden / Device Suspended: surface to UI ONLY on device-suspended error code (Item 7)
       if (res.status === 403) {
-        this.notifyUi('device:statusChanged', {
-          status: 'SUSPENDED',
-          reason: resData?.message || 'Access Forbidden / Device Suspended',
-        });
+        const isDeviceSuspended =
+          resData?.code === 'DEVICE_SUSPENDED' ||
+          resData?.error === 'DEVICE_SUSPENDED' ||
+          (typeof resData?.message === 'string' && resData.message.toUpperCase().includes('SUSPENDED'));
+
+        if (isDeviceSuspended) {
+          this.notifyUi('device:statusChanged', {
+            status: 'SUSPENDED',
+            reason: resData?.message || 'Access Forbidden / Device Suspended',
+          });
+        }
       }
 
       // Handle 426 Upgrade Required: surface to UI

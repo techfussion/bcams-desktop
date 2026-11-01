@@ -105,6 +105,51 @@ describe('Part A: Core Adapters Specification & Contract Verification', () => {
       expect(bootId1.length).toBeGreaterThan(0);
       expect(bootId1).toBe(bootId2); // Cached across repeated invocations
     });
+
+    it('Windows boot ID persists random token, regenerates when uptime goes backwards, and remains unchanged when wall clock changes (Item 6)', () => {
+      const stateFile = path.join(tempDir, 'boot-session.json');
+      let simulatedUptime = 500; // 500 seconds
+
+      const winClock1 = new ElectronClockPort({
+        platform: 'win32',
+        stateFilePath: stateFile,
+        getUptime: () => simulatedUptime,
+      } as any);
+
+      const initialBootId = winClock1.getBootId();
+      expect(typeof initialBootId).toBe('string');
+      expect(initialBootId.length).toBeGreaterThan(0);
+
+      // Advance uptime (system running normally)
+      simulatedUptime = 600;
+
+      // Simulate wall clock time changing drastically (e.g. 5 hours forward or 2 days back)
+      const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 3600 * 1000);
+
+      const winClock2 = new ElectronClockPort({
+        platform: 'win32',
+        stateFilePath: stateFile,
+        getUptime: () => simulatedUptime,
+      } as any);
+
+      const bootIdAfterClockChange = winClock2.getBootId();
+      expect(bootIdAfterClockChange).toBe(initialBootId); // Must remain identical!
+
+      dateSpy.mockRestore();
+
+      // Now simulate a system reboot (uptime goes backwards from 600 to 10 seconds)
+      simulatedUptime = 10;
+
+      const winClock3 = new ElectronClockPort({
+        platform: 'win32',
+        stateFilePath: stateFile,
+        getUptime: () => simulatedUptime,
+      } as any);
+
+      const bootIdAfterReboot = winClock3.getBootId();
+      expect(bootIdAfterReboot).not.toBe(initialBootId); // Must regenerate fresh random token!
+      expect(typeof bootIdAfterReboot).toBe('string');
+    });
   });
 
   describe('2. CryptoPort (ElectronCryptoPort)', () => {
@@ -242,6 +287,9 @@ describe('Part A: Core Adapters Specification & Contract Verification', () => {
       expect(options.headers['x-bcams-signature']).toBeDefined();
       expect(options.headers['x-bcams-timestamp']).toBeDefined();
       expect(options.headers['x-bcams-nonce']).toBeDefined();
+      expect(options.headers['x-device-signature']).toBeDefined();
+      expect(options.headers['x-device-timestamp']).toBeDefined();
+      expect(options.headers['x-device-nonce']).toBeDefined();
     });
 
     it('coalesces concurrent 401s into a single-flight token refresh call and retries', async () => {
@@ -304,6 +352,20 @@ describe('Part A: Core Adapters Specification & Contract Verification', () => {
         channel: 'device:statusChanged',
         payload: { status: 'SUSPENDED', reason: 'Device has been suspended' },
       });
+    });
+
+    it('does NOT surface ordinary 403 to UI as device suspension (Item 7)', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({
+        status: 403,
+        headers: new Map(),
+        text: async () => JSON.stringify({ message: 'Forbidden resource', code: 'ROLE_UNAUTHORIZED' }),
+      });
+      (networkPort as any).fetch = mockFetch;
+
+      const res = await networkPort.send({ method: 'GET', url: '/admin/restricted' });
+      expect(res.status).toBe(403);
+      const suspendedNotice = uiNotifications.find((n) => n.channel === 'device:statusChanged');
+      expect(suspendedNotice).toBeUndefined();
     });
 
     it('surfaces 426 Upgrade Required to UI via notification channel', async () => {

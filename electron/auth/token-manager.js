@@ -30,6 +30,7 @@ class TokenManager {
 
     // In-memory access token strictly isolated from disk
     this.accessToken = null;
+    this._inFlightRotatePromise = null;
   }
 
   /**
@@ -97,6 +98,22 @@ class TokenManager {
   }
 
   /**
+   * Retrieves the current user ID bound to the active access token.
+   * @returns {string | null}
+   */
+  getCurrentUserId() {
+    if (!this.accessToken) return null;
+    try {
+      const parts = this.accessToken.split('.');
+      if (parts.length >= 2) {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        return payload.accountId || payload.sub || payload.id || null;
+      }
+    } catch {}
+    return null;
+  }
+
+  /**
    * Clears in-memory access token and securely removes the refresh token from disk.
    */
   clearTokens() {
@@ -111,35 +128,48 @@ class TokenManager {
   /**
    * Rotates tokens with the backend using the stored refresh token.
    * On failure (such as reuse detection or invalid token), forces immediate sign-out.
+   * Concurrent invocations share the same in-flight rotation request.
    *
    * @param {string} apiBaseUrl Backend root URL (e.g. http://localhost:8000)
    * @returns {Promise<{ accessToken: string }>}
    */
   async rotateTokens(apiBaseUrl) {
-    const refreshToken = this.getRefreshToken();
-    if (!refreshToken) {
-      this.clearTokens();
-      this._notifySessionExpired();
-      throw new Error('No refresh token available');
+    if (this._inFlightRotatePromise) {
+      return this._inFlightRotatePromise;
     }
 
-    const refreshUrl = `${apiBaseUrl.replace(/\/$/, '')}/auth/refresh`;
-
-    try {
-      const response = await this._postJson(refreshUrl, { refreshToken });
-
-      if (!response.accessToken || !response.refreshToken) {
-        throw new Error('Backend refresh response did not contain both accessToken and refreshToken');
+    this._inFlightRotatePromise = (async () => {
+      const refreshToken = this.getRefreshToken();
+      if (!refreshToken) {
+        this.clearTokens();
+        this._notifySessionExpired();
+        throw new Error('No refresh token available');
       }
 
-      // Store new rotated tokens
-      this.storeTokens(response.accessToken, response.refreshToken);
-      return { accessToken: response.accessToken };
-    } catch (err) {
-      // Any 401, 403 or failure during refresh implies invalidation or reuse family revocation
-      this.clearTokens();
-      this._notifySessionExpired();
-      throw new Error(`Token rotation failed: ${err.message}`);
+      const refreshUrl = `${apiBaseUrl.replace(/\/$/, '')}/auth/refresh`;
+
+      try {
+        const response = await this._postJson(refreshUrl, { refreshToken });
+
+        if (!response.accessToken || !response.refreshToken) {
+          throw new Error('Backend refresh response did not contain both accessToken and refreshToken');
+        }
+
+        // Store new rotated tokens
+        this.storeTokens(response.accessToken, response.refreshToken);
+        return { accessToken: response.accessToken };
+      } catch (err) {
+        // Any 401, 403 or failure during refresh implies invalidation or reuse family revocation
+        this.clearTokens();
+        this._notifySessionExpired();
+        throw new Error(`Token rotation failed: ${err.message}`);
+      }
+    })();
+
+    try {
+      return await this._inFlightRotatePromise;
+    } finally {
+      this._inFlightRotatePromise = null;
     }
   }
 

@@ -144,8 +144,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
         isOnline: () => false,
       });
 
-      // Staff 1 to 5: On-Time Morning Arrival (09:15 AM)
-      clockPort.nowWallClock = () => '2026-10-31T09:15:00.000Z';
+      // Staff 1 to 5: On-Time Morning Arrival (09:15 AM in Africa/Lagos -> 08:15 UTC)
+      clockPort.nowWallClock = () => '2026-10-31T08:15:00.000Z';
       for (let i = 1; i <= 5; i++) {
         const staffId = `staff-${String(i).padStart(2, '0')}`;
         const res = await gateWorkflow.processGateScan({
@@ -160,8 +160,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
         expect(res.message).toContain('Provisional (On-Time Arrival)');
       }
 
-      // Staff 6 to 8: Late Morning Arrival (10:15 AM -> after 10:00 cutoff)
-      clockPort.nowWallClock = () => '2026-10-31T10:15:00.000Z';
+      // Staff 6 to 8: Late Morning Arrival (10:15 AM in Africa/Lagos -> 09:15 UTC, after 10:00 grace cutoff)
+      clockPort.nowWallClock = () => '2026-10-31T09:15:00.000Z';
       for (let i = 6; i <= 8; i++) {
         const staffId = `staff-${String(i).padStart(2, '0')}`;
         const res = await gateWorkflow.processGateScan({
@@ -176,8 +176,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
         expect(res.message).toContain('Provisional (Late Arrival)');
       }
 
-      // Staff 9 and 10: Clock-In at 09:00 AM, then Clock-Out at 05:00 PM
-      clockPort.nowWallClock = () => '2026-10-31T09:00:00.000Z';
+      // Staff 9 and 10: Clock-In at 09:00 AM Lagos (08:00 UTC), then Clock-Out at 05:00 PM Lagos (16:00 UTC)
+      clockPort.nowWallClock = () => '2026-10-31T08:00:00.000Z';
       for (let i = 9; i <= 10; i++) {
         const staffId = `staff-${String(i).padStart(2, '0')}`;
         const inRes = await gateWorkflow.processGateScan({
@@ -188,8 +188,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
         expect(inRes.clockType).toBe('IN');
       }
 
-      // Departure: Clock-out at 05:00 PM
-      clockPort.nowWallClock = () => '2026-10-31T17:00:00.000Z';
+      // Departure: Clock-out at 05:00 PM Lagos (16:00 UTC)
+      clockPort.nowWallClock = () => '2026-10-31T16:00:00.000Z';
       for (let i = 9; i <= 10; i++) {
         const staffId = `staff-${String(i).padStart(2, '0')}`;
         const outRes = await gateWorkflow.processGateScan({
@@ -206,8 +206,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
       const countBeforeThirdScan = rawDb.prepare('SELECT COUNT(*) as cnt FROM outbox_events').get() as any;
       expect(countBeforeThirdScan.cnt).toBe(12);
 
-      // Staff 9 attempts a THIRD scan on the same day (Shift Complete)
-      clockPort.nowWallClock = () => '2026-10-31T17:30:00.000Z';
+      // Staff 9 attempts a THIRD scan on the same day (Shift Complete, 17:30 Lagos -> 16:30 UTC)
+      clockPort.nowWallClock = () => '2026-10-31T16:30:00.000Z';
       const thirdScanRes = await gateWorkflow.processGateScan({
         probeMinutiae: 'probe-staff-09',
         qualityScore: 95,
@@ -530,6 +530,190 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
       expect(res.success).toBe(false);
       expect(res.status).toBe('LEASE_EXPIRED');
       expect(res.message).toContain('Workstation cannot capture attendance until lease is renewed');
+    });
+  });
+
+  describe('3. Institutional IANA Timezone Punctuality & Midnight Crossing (Item 4)', () => {
+    it('evaluates punctuality and calendar workDate in Africa/Lagos (UTC+1) around 09:00 and midnight', async () => {
+      const rawDb = encDb.getRawDb();
+      const mockDeviceManager = {
+        getMode: () => 'GATE_TERMINAL',
+        getState: () => ({ deviceRole: 'GATE_TERMINAL', status: 'ACTIVE' }),
+      };
+
+      // Seed staff member in scoped_reference_data
+      const staffId = 'staff-tz-01';
+      rawDb.prepare(`
+        INSERT INTO scoped_reference_data (collection_name, item_id, data, version, updated_at)
+        VALUES ('staff', ?, ?, 1, ?)
+      `).run(
+        staffId,
+        JSON.stringify({
+          id: staffId,
+          staffId: 'STF/2026/9999',
+          fullName: 'Timezone Verification Staff',
+          departmentName: 'Computer Science',
+        }),
+        new Date().toISOString()
+      );
+
+      const gateWorkflow = new GateWorkflow({
+        encDb,
+        clockPort,
+        cryptoPort,
+        keyStorePort,
+        templateCacheManager,
+        deviceManager: mockDeviceManager as any,
+        isOnline: () => false,
+        timezone: 'Africa/Lagos',
+      });
+
+      // 1. UTC 08:30:00 -> 09:30:00 in Africa/Lagos (Within 9:00 - 10:00 AM grace period: on_time)
+      // Note: UTC string slicing would give 08:30 (before 9:00 AM)
+      clockPort.nowWallClock = () => '2026-11-01T08:30:00.000Z';
+      const scan1 = await gateWorkflow.processGateScan({
+        probeMinutiae: `probe-${staffId}`,
+        qualityScore: 92,
+      });
+
+      expect(scan1.success).toBe(true);
+      expect(scan1.clockType).toBe('IN');
+      expect(scan1.provisionalPunctuality).toBe('on_time');
+      expect(scan1.message).toContain('On-Time Arrival');
+
+      // 2. Clear scans for next test
+      rawDb.prepare('DELETE FROM outbox_events').run();
+      rawDb.prepare('DELETE FROM staff_daily_scans').run();
+
+      // 3. UTC 09:05:00 -> 10:05:00 in Africa/Lagos (After 10:00 AM grace cutoff: late)
+      // Note: UTC string slicing would give 09:05 (falsely on_time)
+      clockPort.nowWallClock = () => '2026-11-01T09:05:00.000Z';
+      const scan2 = await gateWorkflow.processGateScan({
+        probeMinutiae: `probe-${staffId}`,
+        qualityScore: 92,
+      });
+
+      expect(scan2.success).toBe(true);
+      expect(scan2.clockType).toBe('IN');
+      expect(scan2.provisionalPunctuality).toBe('late');
+      expect(scan2.message).toContain('Late Arrival');
+
+      // 4. Midnight crossing: UTC 23:30:00 on 2026-11-01 -> 00:30:00 on 2026-11-02 in Africa/Lagos
+      // Note: UTC slicing would yield 2026-11-01, whereas institutional workDate is 2026-11-02
+      const zoned = gateWorkflow.getZonedDateAndTime('2026-11-01T23:30:00.000Z', 'Africa/Lagos');
+      expect(zoned.workDate).toBe('2026-11-02');
+      expect(zoned.hours).toBe(0);
+      expect(zoned.minutes).toBe(30);
+    });
+  });
+
+  describe('4. Persistent Third-Scan Daily Ledger Surviving Sync, Restart, and Re-baseline (Item 5)', () => {
+    it('persists staff daily scan count across outbox sync, acknowledgements, app restarts, and re-baselines', async () => {
+      const rawDb = encDb.getRawDb();
+      const mockDeviceManager = {
+        getMode: () => 'GATE_TERMINAL',
+        getState: () => ({ deviceRole: 'GATE_TERMINAL', status: 'ACTIVE' }),
+      };
+
+      const staffId = 'staff-persist-01';
+      rawDb.prepare(`
+        INSERT INTO scoped_reference_data (collection_name, item_id, data, version, updated_at)
+        VALUES ('staff', ?, ?, 1, ?)
+      `).run(
+        staffId,
+        JSON.stringify({
+          id: staffId,
+          staffId: 'STF/2026/8888',
+          fullName: 'Persistence Staff',
+          departmentName: 'Electrical Engineering',
+        }),
+        new Date().toISOString()
+      );
+
+      let gateWorkflow = new GateWorkflow({
+        encDb,
+        clockPort,
+        cryptoPort,
+        keyStorePort,
+        templateCacheManager,
+        deviceManager: mockDeviceManager as any,
+        isOnline: () => false,
+        timezone: 'Africa/Lagos',
+      });
+
+      // 1. First scan (Clock In) at 09:15 AM Lagos (08:15 UTC)
+      clockPort.nowWallClock = () => '2026-11-01T08:15:00.000Z';
+      const scan1 = await gateWorkflow.processGateScan({
+        probeMinutiae: `probe-${staffId}`,
+        qualityScore: 90,
+      });
+      expect(scan1.success).toBe(true);
+      expect(scan1.clockType).toBe('IN');
+
+      // 2. Simulate intermediate outbox sync: events pushed and acknowledged/purged from outbox_events!
+      rawDb.prepare("UPDATE outbox_events SET state = 'acknowledged'").run();
+      rawDb.prepare("DELETE FROM outbox_events WHERE state = 'acknowledged'").run();
+      const outboxCount1 = rawDb.prepare('SELECT COUNT(*) as cnt FROM outbox_events').get() as any;
+      expect(outboxCount1.cnt).toBe(0); // Outbox is now empty
+
+      // 3. Second scan (Clock Out) at 17:00 Lagos (16:00 UTC)
+      // Even though outbox was wiped by sync, staff_daily_scans retains clock-in!
+      clockPort.nowWallClock = () => '2026-11-01T16:00:00.000Z';
+      const scan2 = await gateWorkflow.processGateScan({
+        probeMinutiae: `probe-${staffId}`,
+        qualityScore: 92,
+      });
+      expect(scan2.success).toBe(true);
+      expect(scan2.clockType).toBe('OUT');
+
+      // 4. Simulate second outbox sync + re-baseline + app restart:
+      // Purge outbox again, re-baseline scoped reference data
+      rawDb.prepare('DELETE FROM outbox_events').run();
+      rawDb.prepare("DELETE FROM scoped_reference_data WHERE collection_name = 'staff'").run();
+      // Re-seed reference data as in a server re-baseline
+      rawDb.prepare(`
+        INSERT INTO scoped_reference_data (collection_name, item_id, data, version, updated_at)
+        VALUES ('staff', ?, ?, 2, ?)
+      `).run(
+        staffId,
+        JSON.stringify({
+          id: staffId,
+          staffId: 'STF/2026/8888',
+          fullName: 'Persistence Staff (Re-baselined)',
+          departmentName: 'Electrical Engineering',
+        }),
+        new Date().toISOString()
+      );
+
+      // Simulate App Restart: fresh GateWorkflow instance on top of persistent SQLite
+      gateWorkflow = new GateWorkflow({
+        encDb,
+        clockPort,
+        cryptoPort,
+        keyStorePort,
+        templateCacheManager,
+        deviceManager: mockDeviceManager as any,
+        isOnline: () => false,
+        timezone: 'Africa/Lagos',
+      });
+
+      // 5. Staff attempts THIRD scan at 17:30 Lagos (16:30 UTC)
+      clockPort.nowWallClock = () => '2026-11-01T16:30:00.000Z';
+      const scan3 = await gateWorkflow.processGateScan({
+        probeMinutiae: `probe-${staffId}`,
+        qualityScore: 95,
+      });
+
+      // Locked Decision L11:
+      // Third scan MUST be ignored totally, surviving outbox syncs, re-baselines, and restarts!
+      expect(scan3.success).toBe(true);
+      expect(scan3.ignored).toBe(true);
+      expect(scan3.status).toBe('IGNORED_THIRD_SCAN');
+      expect(scan3.message).toContain('Third scan ignored');
+
+      // 0 events created in outbox
+      const finalOutboxCount = rawDb.prepare('SELECT COUNT(*) as cnt FROM outbox_events').get() as any;
+      expect(finalOutboxCount.cnt).toBe(0);
     });
   });
 });

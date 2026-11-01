@@ -81,10 +81,18 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     });
 
     const client = new RealApiClient('http://test-server:8000');
+
+    // 1. User route (/auth/me) strictly does NOT attach device signatures (Task 3 / C1.2)
     await client.getCurrentUser();
+    expect(interceptedHeaders!.get('x-device-signature')).toBeNull();
+    expect(interceptedHeaders!.get('x-device-id')).toBeNull();
+
+    // 2. Device capability route (/gate/clock) attaches verified ECDSA P-256 device signature headers
+    const clockEvent = { type: 'IN' as any };
+    await client.recordClockEvent(clockEvent);
 
     expect(interceptedHeaders).not.toBeNull();
-    expect(interceptedMethod).toBe('GET');
+    expect(interceptedMethod).toBe('POST');
     const devId = interceptedHeaders!.get('x-device-id');
     const devTimestamp = interceptedHeaders!.get('x-device-timestamp');
     const devNonce = interceptedHeaders!.get('x-device-nonce');
@@ -97,8 +105,8 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
 
     // Verify cryptographic signature over the canonical message:
     // `${METHOD}\n${PATH}\n${BODY_HASH}\n${TIMESTAMP}\n${NONCE}`
-    const bodyHash = keyManager.computeBodyHash(undefined);
-    const expectedCanonicalString = `GET\n/auth/me\n${bodyHash}\n${devTimestamp}\n${devNonce}`;
+    const bodyHash = keyManager.computeBodyHash(clockEvent);
+    const expectedCanonicalString = `POST\n/gate/clock\n${bodyHash}\n${devTimestamp}\n${devNonce}`;
 
     const isValid = keyManager.verify(expectedCanonicalString, devSig!, publicKey);
     expect(isValid).toBe(true);

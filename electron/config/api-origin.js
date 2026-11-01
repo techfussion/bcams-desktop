@@ -16,13 +16,14 @@
  * 2. In unpackaged/development builds (isPackaged === false):
  *    - Environment variable override: process.env.BCAMS_API_URL
  *    - Provisioned config file: options.configPath
- *    - Development fallback: process.env.VITE_API_URL || 'http://localhost:8000'
+ *    - Development fallback: process.env.VITE_API_URL || DEFAULT_DEV_API_ORIGIN (http://localhost:3000)
  * 
  * Satisfies: SR-031, SR-036, Locked Decision L7.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { DEFAULT_DEV_API_ORIGIN } = require('./api-origin.constants');
 
 // Optional build-time constant injected during packaging
 const BUILD_TIME_API_ORIGIN = null;
@@ -152,11 +153,12 @@ function resolveApiOrigin(options = {}) {
     if (fromFile) return fromFile;
   }
 
-  const devFallback = process.env.VITE_API_URL || 'http://localhost:8000';
+  const devFallback = process.env.VITE_API_URL || DEFAULT_DEV_API_ORIGIN;
   return normalizeApiOrigin(devFallback, false);
 }
 
 module.exports = {
+  DEFAULT_DEV_API_ORIGIN,
   resolveApiOrigin,
   normalizeApiOrigin,
   getMachineProvisionedConfigPath,

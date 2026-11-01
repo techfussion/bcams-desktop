@@ -7,6 +7,8 @@
  * - Session authorization status changes
  * - Device tamper alerts & clock drift warnings
  */
+import { getClientApiBaseUrl } from '@/api/client';
+
 export type RealtimeEventType = 
   | 'clock_event' 
   | 'attendance_capture' 
@@ -23,6 +25,20 @@ export interface RealtimeEvent<T = any> {
 
 export type EventListener<T = any> = (event: RealtimeEvent<T>) => void;
 
+export function getWebsocketUrl(apiBaseUrl?: string): string {
+  if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL) {
+    return import.meta.env.VITE_WS_URL;
+  }
+  const base = apiBaseUrl || getClientApiBaseUrl();
+  try {
+    const parsed = new URL(base);
+    const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProto}//${parsed.host}/ws/events`;
+  } catch {
+    return 'ws://localhost:3000/ws/events';
+  }
+}
+
 class WebSocketService {
   private socket: WebSocket | null = null;
   private url: string;
@@ -33,8 +49,8 @@ class WebSocketService {
   private isConnected = false;
   private simulationInterval: NodeJS.Timeout | null = null;
 
-  constructor() {
-    this.url = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL) || 'ws://localhost:8000/ws/events';
+  constructor(url?: string) {
+    this.url = url || getWebsocketUrl();
   }
 
   public connect(): void {

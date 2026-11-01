@@ -34,7 +34,6 @@ import { ActivatePage } from '@/pages/auth/activate';
 import { ForgotPasswordPage } from '@/pages/auth/forgot-password';
 import { ResetPasswordPage } from '@/pages/auth/reset-password';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
-import { DeviceEnrollmentPage } from '@/pages/device/enrollment';
 import { DatabaseLockedPage } from '@/pages/device/database-locked';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
 import { UpdateRequiredModal } from '@/components/device/update-required-modal';
@@ -116,19 +115,8 @@ export function App() {
     );
   }
 
-  // Mode Gate: If device is not enrolled or pending approval, display enrollment view
-  if (deviceStatus === 'UNENROLLED' || deviceStatus === 'PENDING') {
-    return (
-      <HashRouter>
-        <Routes>
-          <Route path="*" element={<DeviceEnrollmentPage />} />
-        </Routes>
-      </HashRouter>
-    );
-  }
-
-  // Mode Gate: If server-confirmed mode is GATE_TERMINAL, enforce kiosk mode directly
-  if (deviceRole === 'GATE_TERMINAL') {
+  // Startup Order (a): Already-enrolled and approved gate terminal goes directly to kiosk mode
+  if (deviceRole === 'GATE_TERMINAL' && (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED')) {
     return (
       <HashRouter>
         <DeviceSuspendedBanner />
@@ -139,6 +127,8 @@ export function App() {
       </HashRouter>
     );
   }
+
+  // Startup Order (b): Everything else (unenrolled, pending, workstation, no-device) routes to login / public shell
 
   return (
     <HashRouter>
@@ -152,14 +142,14 @@ export function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-        {/* Standalone Gate Terminal Route: Prohibited on Workstation Mode (L4) */}
+        {/* Standalone Gate Terminal Route: Enrolled and approved Gate Terminal only */}
         <Route
           path="/gate"
           element={
-            deviceRole === 'WORKSTATION' ? (
-              <Navigate to="/" replace />
-            ) : (
+            deviceRole === 'GATE_TERMINAL' && (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED') ? (
               <GateAttendancePage />
+            ) : (
+              <Navigate to="/" replace />
             )
           }
         />

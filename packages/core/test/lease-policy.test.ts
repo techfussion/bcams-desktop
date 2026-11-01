@@ -200,6 +200,58 @@ describe('Offline Lease & Policy Cache (Decision O2)', () => {
       expect(postRebootStatus.rejectionReason).toContain('Offline lease has expired');
     });
 
+    it('proves clock rolled back after reboot before expiry is monotonically advanced past expiry by elapsed monotonic time (Item 12)', async () => {
+      const persistentStorage = new FakeStorage();
+      const bootAClock = new FakeClock('2026-11-01T10:00:00.000Z', 100000, 'boot-session-a');
+      const verifierA = new LeaseVerifier(keyStore, crypto, bootAClock, persistentStorage);
+
+      // 1. Calibration anchor established at 10:00
+      await verifierA.recordTimeCalibration({
+        serverWallClock: '2026-11-01T10:00:00.000Z',
+        deviceMonotonicMs: 100000,
+        deviceBootId: 'boot-session-a',
+      });
+
+      // 2. Active lease expiring in 2 hours at 12:00
+      const signedLease = await createSignedLease('WORKSTATION', '2026-11-01T12:00:00.000Z');
+      const expiryMs = new Date('2026-11-01T12:00:00.000Z').getTime();
+
+      // Device runs until 11:00 (1 hour before expiry). Lease is still active.
+      bootAClock.advanceMonotonic(3600000); // +1 hour
+      bootAClock.setWallClock('2026-11-01T11:00:00.000Z');
+      const preRebootStatus = await verifierA.evaluateLease(signedLease);
+      expect(preRebootStatus.isValid).toBe(true);
+      expect(preRebootStatus.isExpired).toBe(false);
+      expect(preRebootStatus.canCapture).toBe(true);
+
+      // 3. Device reboots at 11:00 (BEFORE expiry).
+      // On reboot, attacker maliciously rolls the OS wall clock back to 09:00:00 (before lease was even issued!).
+      const rebootClock = new FakeClock('2026-11-01T09:00:00.000Z', 1000, 'boot-session-b');
+      const verifierB = new LeaseVerifier(keyStore, crypto, rebootClock, persistentStorage);
+
+      // Immediately upon reboot: HWM clamps time to at least 11:00 (persisted HWM).
+      // Wall clock 09:00 is detected as rollback.
+      const initialRebootStatus = await verifierB.evaluateLease(signedLease);
+      expect(initialRebootStatus.clockRollbackDetected).toBe(true);
+      expect(initialRebootStatus.trustedTimeMs).toBeGreaterThanOrEqual(new Date('2026-11-01T11:00:00.000Z').getTime());
+      // Not yet expired at 11:00
+      expect(initialRebootStatus.isExpired).toBe(false);
+
+      // 4. Device runs offline in session B for 1.5 hours (5,400,000 ms).
+      // Real elapsed time is 11:00 + 1.5h = 12:30 (PAST the 12:00 expiry).
+      // Malicious wall clock now only reaches 10:30 (which looks before 12:00!).
+      rebootClock.advanceMonotonic(5400000);
+      rebootClock.setWallClock('2026-11-01T10:30:00.000Z');
+
+      // 5. Evaluate lease: Monotonic estimator advances trusted time to 12:30
+      const advancedStatus = await verifierB.evaluateLease(signedLease);
+
+      expect(advancedStatus.trustedTimeMs).toBeGreaterThan(expiryMs);
+      expect(advancedStatus.isExpired).toBe(true);
+      expect(advancedStatus.canCapture).toBe(false);
+      expect(advancedStatus.rejectionReason).toContain('Offline lease has expired');
+    });
+
     it('proves KeyStorePort is strictly sign-only with no private key getter', () => {
       // Static typing and runtime check: getDevicePrivateKey must not exist
       expect((keyStore as any).getDevicePrivateKey).toBeUndefined();

@@ -33,6 +33,7 @@ out/
 .env
 .env.local
 .env.*.local
+secrets/
 
 # Editor directories and files
 .vscode/*

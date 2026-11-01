@@ -33,6 +33,14 @@ export const AUTHORITATIVE_FUSES: {
 };
 export const ELECTRON_FUSES_CONFIG: typeof AUTHORITATIVE_FUSES;
 export const ALLOWED_IPC_CHANNELS: Set<string>;
+export const CHANNEL_CLASSES: {
+  readonly PUBLIC: 'public';
+  readonly USER: 'user';
+  readonly DEVICE_CAPABILITY: 'device-capability';
+};
+export const IPC_CHANNEL_CLASSES: Record<string, 'public' | 'user' | 'device-capability'>;
+export function getChannelClass(channel: string): 'public' | 'user' | 'device-capability' | null;
+export function assertAllChannelsClassified(channels?: Iterable<string>): void;
 export const IPC_SCHEMAS: Record<string, any>;
 export const NO_PAYLOAD_SCHEMA: { validate: (args: any[]) => { valid: boolean; data?: any; error?: string } };
 export function validateIpcSender(senderUrl: string | null | undefined): boolean;

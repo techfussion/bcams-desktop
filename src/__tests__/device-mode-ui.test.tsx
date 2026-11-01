@@ -46,7 +46,7 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
     });
   });
 
-  it('renders DeviceEnrollmentPage when device is UNENROLLED', async () => {
+  it('renders LoginPage when device is UNENROLLED (startup gate decoupled)', async () => {
     useDeviceStore.setState({
       isEnrolled: false,
       status: 'UNENROLLED',
@@ -55,12 +55,12 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
 
     render(<App />);
 
-    expect(screen.getByText('BCAMS Device Registration')).toBeTruthy();
-    expect(screen.getByPlaceholderText('XXXX-XXXX-XX')).toBeTruthy();
-    expect(screen.getByText('Enroll & Bind Device')).toBeTruthy();
+    expect(screen.getByText('BCAMS')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sign In/i })).toBeTruthy();
+    expect(screen.queryByText('Device Enrollment')).toBeNull();
   });
 
-  it('renders pending approval screen with fingerprint when status is PENDING', async () => {
+  it('renders LoginPage when status is PENDING (startup gate decoupled)', async () => {
     useDeviceStore.setState({
       isEnrolled: true,
       status: 'PENDING',
@@ -72,10 +72,9 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
 
     render(<App />);
 
-    expect(screen.getByText('Awaiting Administrator Approval')).toBeTruthy();
-    expect(screen.getByText('WS-E2E-99')).toBeTruthy();
-    expect(screen.getByText('0b68-caa7-5a88-af39')).toBeTruthy();
-    expect(screen.getByText('Check Approval Status Now')).toBeTruthy();
+    expect(screen.getByText('BCAMS')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sign In/i })).toBeTruthy();
+    expect(screen.queryByText(/Awaiting Approval/i)).toBeNull();
   });
 
   it('renders Gate Terminal directly in GATE_TERMINAL mode without user login screen', async () => {

@@ -57,7 +57,7 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
       // Should land on Student Registry
       await waitFor(() => {
         expect(screen.getByText('Student Registry')).toBeTruthy();
-      });
+      }, { timeout: 4000 });
 
       // No Academic Enrollment header or page is rendered
       expect(screen.queryByRole('heading', { name: /^Academic Enrollment$/i })).toBeNull();

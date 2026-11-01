@@ -13,6 +13,7 @@
 
 const os = require('os');
 const crypto = require('crypto');
+const { getChannelClass, CHANNEL_CLASSES } = require('../security-config');
 
 // Channels classified by device mode trust boundaries
 const WORKSTATION_ONLY_CHANNELS = new Set([
@@ -156,39 +157,45 @@ class DeviceManager {
   }
 
   /**
-   * Asserts whether an IPC channel is permitted under the current device mode.
-   * Fails closed with typed error `DEVICE_MODE_VIOLATION` or `DEVICE_NOT_ACTIVE`.
+   * Asserts whether an IPC channel is permitted under the current device mode and class.
+   * Fails closed with typed error `DEVICE_MODE_VIOLATION`, `DEVICE_NOT_ACTIVE`, or `CHANNEL_CLASS_UNDEFINED`.
    *
    * @param {string} channel
    */
   assertChannelAllowed(channel) {
-    // 1. Enrollment & infrastructure channels are always permitted
-    if (ENROLLMENT_AND_INFRA_CHANNELS.has(channel)) {
-      return;
+    const channelClass = getChannelClass(channel);
+    if (!channelClass) {
+      throw new Error(`CHANNEL_CLASS_UNDEFINED: Channel '${channel}' has no declared security class.`);
     }
 
     const state = this.getState();
-
-    // 2. Operational channels require ACTIVE status
-    if (state.status !== 'ACTIVE') {
-      throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
-    }
-
     const role = state.deviceRole;
 
-    // 3. Workstation mode prohibits Gate channels
-    if (role === 'WORKSTATION') {
-      if (GATE_ONLY_CHANNELS.has(channel)) {
+    // 1. Gate Terminal mode prohibits Workstation/User Auth channels
+    if (role === 'GATE_TERMINAL' && state.status === 'ACTIVE') {
+      if (WORKSTATION_ONLY_CHANNELS.has(channel) || channelClass === CHANNEL_CLASSES.USER) {
+        throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
+      }
+    }
+
+    // 2. Workstation mode prohibits Gate channels
+    if (GATE_ONLY_CHANNELS.has(channel)) {
+      if (state.status !== 'ACTIVE') {
+        throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
+      }
+      if (role !== 'GATE_TERMINAL') {
         throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Workstation devices.`);
       }
     }
 
-    // 4. Gate Terminal mode prohibits Workstation/User Auth channels
-    if (role === 'GATE_TERMINAL') {
-      if (WORKSTATION_ONLY_CHANNELS.has(channel)) {
-        throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
+    // 3. Device capability channels require an ACTIVE device
+    if (channelClass === CHANNEL_CLASSES.DEVICE_CAPABILITY) {
+      if (state.status !== 'ACTIVE') {
+        throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
       }
     }
+
+    // 4. Public and User channels require no active device (already verified role above)
   }
 
   /**

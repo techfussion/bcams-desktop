@@ -36,6 +36,8 @@ class GateWorkflow {
     deviceManager = null,
     pushEngine = null,
     isOnline = () => true,
+    timezone = null,
+    policy = null,
   }) {
     if (!encDb) throw new Error('GateWorkflow requires encDb');
     if (!clockPort) throw new Error('GateWorkflow requires clockPort');
@@ -50,6 +52,93 @@ class GateWorkflow {
     this.deviceManager = deviceManager;
     this.pushEngine = pushEngine;
     this.isOnline = isOnline;
+    this.timezone = timezone || policy?.timezone || null;
+
+    this._ensureTables();
+  }
+
+  /**
+   * Ensures persistent staff_daily_scans table exists in local encrypted SQLite database (Item 5).
+   */
+  _ensureTables() {
+    const rawDb = this.encDb.getRawDb();
+    if (!rawDb) return;
+    try {
+      rawDb.prepare(`
+        CREATE TABLE IF NOT EXISTS staff_daily_scans (
+          staff_id TEXT NOT NULL,
+          work_date TEXT NOT NULL,
+          scan_count INTEGER NOT NULL DEFAULT 0,
+          has_clock_in INTEGER NOT NULL DEFAULT 0,
+          has_clock_out INTEGER NOT NULL DEFAULT 0,
+          last_scan_at TEXT,
+          PRIMARY KEY (staff_id, work_date)
+        )
+      `).run();
+      rawDb.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_staff_daily_scans_date ON staff_daily_scans(work_date)
+      `).run();
+    } catch {}
+  }
+
+  /**
+   * Resolves the institution IANA timezone from the signed policy or defaults to Africa/Lagos (Item 4).
+   * @returns {string} IANA timezone identifier
+   */
+  getInstitutionTimezone() {
+    if (this.timezone) return this.timezone;
+
+    const rawDb = this.encDb.getRawDb();
+    if (rawDb) {
+      try {
+        const row = rawDb
+          .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'policies' LIMIT 1")
+          .get();
+        if (row && row.data) {
+          const parsed = JSON.parse(row.data);
+          if (parsed.timezone) return parsed.timezone;
+          if (parsed.institutionTimezone) return parsed.institutionTimezone;
+        }
+      } catch {}
+    }
+
+    return 'Africa/Lagos';
+  }
+
+  /**
+   * Converts a UTC ISO string to zoned institutional calendar date and time (Item 4).
+   * Prevents UTC string-slicing defects across timezone offsets and midnight boundaries.
+   *
+   * @param {string} utcIsoString UTC ISO 8601 string
+   * @param {string} [timeZone] Optional IANA timezone override
+   * @returns {{ workDate: string, hours: number, minutes: number, timeZone: string }}
+   */
+  getZonedDateAndTime(utcIsoString, timeZone) {
+    const tz = timeZone || this.getInstitutionTimezone();
+    const date = new Date(utcIsoString);
+
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+
+    const parts = formatter.formatToParts(date);
+    const map = {};
+    for (const p of parts) {
+      map[p.type] = p.value;
+    }
+
+    const workDate = `${map.year}-${map.month}-${map.day}`;
+    const hours = parseInt(map.hour, 10);
+    const minutes = parseInt(map.minute, 10);
+
+    return { workDate, hours, minutes, timeZone: tz };
   }
 
   /**
@@ -107,17 +196,34 @@ class GateWorkflow {
   }
 
   /**
-   * Retrieves today's clock events for a staff member from outbox_events.
+   * Retrieves today's clock events for a staff member from persistent staff_daily_scans or outbox_events.
    *
    * @param {string} staffPersonId
    * @param {string} workDate YYYY-MM-DD
-   * @returns {{ hasClockIn: boolean, hasClockOut: boolean }}
+   * @returns {{ hasClockIn: boolean, hasClockOut: boolean, scanCount: number }}
    */
   getTodayStaffScans(staffPersonId, workDate) {
     const rawDb = this.encDb.getRawDb();
-    if (!rawDb) return { hasClockIn: false, hasClockOut: false };
+    if (!rawDb) return { hasClockIn: false, hasClockOut: false, scanCount: 0 };
 
     try {
+      // 1. Check persistent staff_daily_scans ledger first (Item 5)
+      // This survives acknowledgments, outbox purges, re-baselines, and app restarts
+      const scanRow = rawDb
+        .prepare(
+          'SELECT scan_count, has_clock_in, has_clock_out FROM staff_daily_scans WHERE staff_id = ? AND work_date = ?'
+        )
+        .get(staffPersonId, workDate);
+
+      if (scanRow) {
+        return {
+          hasClockIn: scanRow.has_clock_in === 1,
+          hasClockOut: scanRow.has_clock_out === 1,
+          scanCount: scanRow.scan_count,
+        };
+      }
+
+      // 2. Fallback to outbox_events query
       const rows = rawDb
         .prepare(
           `SELECT event_type, payload FROM outbox_events WHERE aggregate_id = ? OR payload LIKE ?`
@@ -126,6 +232,7 @@ class GateWorkflow {
 
       let hasClockIn = false;
       let hasClockOut = false;
+      let scanCount = 0;
 
       for (const row of rows) {
         let payload = {};
@@ -140,16 +247,18 @@ class GateWorkflow {
           const type = row.event_type || payload.clockType || payload.type;
           if (type === 'CLOCK_IN' || type === 'clock_in' || payload.clockType === 'IN') {
             hasClockIn = true;
+            scanCount++;
           }
           if (type === 'CLOCK_OUT' || type === 'clock_out' || payload.clockType === 'OUT') {
             hasClockOut = true;
+            scanCount++;
           }
         }
       }
 
-      return { hasClockIn, hasClockOut };
+      return { hasClockIn, hasClockOut, scanCount };
     } catch {
-      return { hasClockIn: false, hasClockOut: false };
+      return { hasClockIn: false, hasClockOut: false, scanCount: 0 };
     }
   }
 
@@ -173,7 +282,8 @@ class GateWorkflow {
     }
 
     const claimedTime = this.clockPort.nowWallClock();
-    const workDate = claimedTime.slice(0, 10); // YYYY-MM-DD
+    // Resolve workDate, hours, minutes using institutional IANA timezone (Item 4)
+    const { workDate, hours, minutes, timeZone } = this.getZonedDateAndTime(claimedTime);
 
     // 2. Biometric Quality Minimum (Rule R-016 / SRS FR-2.2)
     const quality = scanRequest.qualityScore !== undefined ? scanRequest.qualityScore : 100;
@@ -242,16 +352,12 @@ class GateWorkflow {
     const clockType = !hasClockIn ? 'IN' : 'OUT';
     const eventType = clockType === 'IN' ? 'CLOCK_IN' : 'CLOCK_OUT';
 
-    // 8. Provisional Punctuality Evaluation for Clock-In (L5, L11)
-    // Expected hours: 9:00 AM, 60-minute grace period (until 10:00 AM).
+    // 8. Provisional Punctuality Evaluation for Clock-In (L5, L11, Item 4)
+    // Expected hours: 9:00 AM, 60-minute grace period (until 10:00 AM) in institutional timezone.
     let provisionalPunctuality = null;
     let message = '';
 
     if (clockType === 'IN') {
-      const timePart = claimedTime.slice(11, 16); // e.g. "09:15"
-      const [hStr, mStr] = timePart.split(':');
-      const hours = parseInt(hStr, 10);
-      const minutes = parseInt(mStr, 10);
       const isLate = hours > 10 || (hours === 10 && minutes > 0);
       provisionalPunctuality = isLate ? 'late' : 'on_time';
       message = `Clock In Recorded • Provisional (${provisionalPunctuality === 'on_time' ? 'On-Time Arrival' : 'Late Arrival'}) — Server Authoritative`;
@@ -262,7 +368,34 @@ class GateWorkflow {
     // 9. Check lease status (Decision O2)
     const lease = this.checkLeaseStatus();
 
-    // 10. Atomic Event Creation & Chaining (Item 5 / L3 / L5)
+    // 10. Update persistent staff_daily_scans ledger (Item 5)
+    // Survives outbox syncs, acknowledgements, app restarts, and re-baselines
+    const rawDb = this.encDb.getRawDb();
+    if (rawDb) {
+      try {
+        rawDb
+          .prepare(
+            `
+          INSERT INTO staff_daily_scans (staff_id, work_date, scan_count, has_clock_in, has_clock_out, last_scan_at)
+          VALUES (?, ?, 1, ?, ?, ?)
+          ON CONFLICT(staff_id, work_date) DO UPDATE SET
+            scan_count = staff_daily_scans.scan_count + 1,
+            has_clock_in = CASE WHEN excluded.has_clock_in = 1 THEN 1 ELSE staff_daily_scans.has_clock_in END,
+            has_clock_out = CASE WHEN excluded.has_clock_out = 1 THEN 1 ELSE staff_daily_scans.has_clock_out END,
+            last_scan_at = excluded.last_scan_at
+        `
+          )
+          .run(
+            staffPersonId,
+            workDate,
+            clockType === 'IN' ? 1 : 0,
+            clockType === 'OUT' ? 1 : 0,
+            claimedTime
+          );
+      } catch {}
+    }
+
+    // 11. Atomic Event Creation & Chaining (Item 5 / L3 / L5)
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
       deviceId,
@@ -275,6 +408,7 @@ class GateWorkflow {
         staffName,
         departmentName,
         workDate,
+        timeZone,
         clockType,
         provisionalPunctuality,
         claimedTime,
@@ -287,7 +421,7 @@ class GateWorkflow {
       signer: (canonicalStr) => this.keyStorePort.sign(canonicalStr),
     });
 
-    // 11. Optional non-blocking background push if online
+    // 12. Optional non-blocking background push if online
     if (this.pushEngine && this.isOnline()) {
       Promise.resolve()
         .then(() => this.pushEngine.pushBatch(50))

@@ -22,12 +22,16 @@
 
 const os = require('os');
 const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 
 class ElectronClockPort {
-  constructor() {
+  constructor(options = {}) {
     this._cachedBootId = null;
+    this._stateFilePath = options.stateFilePath || null;
+    this._getUptime = options.getUptime || (() => os.uptime());
+    this._platform = options.platform || process.platform;
   }
 
   /**
@@ -66,7 +70,7 @@ class ElectronClockPort {
       return this._cachedBootId;
     }
 
-    const platform = process.platform;
+    const platform = this._platform;
 
     // 1. Linux: /proc/sys/kernel/random/boot_id
     if (platform === 'linux') {
@@ -101,16 +105,40 @@ class ElectronClockPort {
       } catch {}
     }
 
-    // 3. Windows & General Fallback: Synthetic boot ID from boot epoch + machine identifier
+    // 3. Windows & General Fallback: Persisted random token regenerated when os.uptime() goes backwards (Item 6)
+    // Strictly zero wall-clock input (Date.now() is NEVER used) so changing system time never alters the boot ID.
     try {
-      const uptimeSec = os.uptime();
-      const bootEpochSec = Math.floor(Date.now() / 1000 - uptimeSec);
-      const hash = crypto
-        .createHash('sha256')
-        .update(`boot-session:${platform}:${os.hostname()}:${bootEpochSec}`)
-        .digest('hex');
-      this._cachedBootId = hash;
-      return hash;
+      const currentUptime = this._getUptime();
+      const stateFile = this._stateFilePath || path.join(os.tmpdir(), '.bcams-boot-id.json');
+      let state = null;
+
+      if (fs.existsSync(stateFile)) {
+        try {
+          state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        } catch {}
+      }
+
+      // If state is missing, or current uptime went backwards (system rebooted), generate new token
+      if (!state || typeof state.lastUptime !== 'number' || currentUptime < state.lastUptime) {
+        const newBootId = crypto.randomUUID();
+        const newState = {
+          bootId: newBootId,
+          lastUptime: currentUptime,
+        };
+        try {
+          fs.writeFileSync(stateFile, JSON.stringify(newState), 'utf8');
+        } catch {}
+        this._cachedBootId = newBootId;
+        return newBootId;
+      }
+
+      // No reboot: system uptime is advancing monotonically. Preserve existing persisted token.
+      state.lastUptime = currentUptime;
+      try {
+        fs.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
+      } catch {}
+      this._cachedBootId = state.bootId;
+      return state.bootId;
     } catch {
       this._cachedBootId = crypto.randomUUID();
       return this._cachedBootId;

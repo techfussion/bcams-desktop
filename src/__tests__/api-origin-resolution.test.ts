@@ -137,12 +137,18 @@ describe('API Origin Resolution & Security Validation (Item 3)', () => {
       expect(origin).toBeNull();
     });
 
-    it('falls back to VITE_API_URL or http://localhost:8000 ONLY when unpackaged', () => {
-      process.env.VITE_API_URL = 'http://localhost:3000';
-      const origin = resolveApiOrigin({
+    it('falls back to VITE_API_URL or http://localhost:3000 ONLY when unpackaged', () => {
+      process.env.VITE_API_URL = 'http://localhost:4000';
+      const originWithEnv = resolveApiOrigin({
         isPackaged: false,
       });
-      expect(origin).toBe('http://localhost:3000');
+      expect(originWithEnv).toBe('http://localhost:4000');
+
+      delete process.env.VITE_API_URL;
+      const originDefault = resolveApiOrigin({
+        isPackaged: false,
+      });
+      expect(originDefault).toBe('http://localhost:3000');
     });
   });
 

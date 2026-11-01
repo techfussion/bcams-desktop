@@ -1355,6 +1355,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/devices/{id}/rebaseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminDeviceController_rebaselineDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/enroll/challenge": {
         parameters: {
             query?: never;
@@ -3062,6 +3078,7 @@ export interface components {
         BulkImportDto: Record<string, never>;
         CreateEnrollmentCodeDto: Record<string, never>;
         DeviceActionReasonDto: Record<string, never>;
+        RebaselineDeviceDto: Record<string, never>;
         DeviceEnrollmentSubmissionDto: Record<string, never>;
         IssueDeviceTokenDto: Record<string, never>;
         DeviceHeartbeatDto: Record<string, never>;
@@ -4993,6 +5010,29 @@ export interface operations {
             };
         };
     };
+    AdminDeviceController_rebaselineDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebaselineDeviceDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     DeviceController_getEnrollmentChallenge: {
         parameters: {
             query?: never;
@@ -5058,8 +5098,10 @@ export interface operations {
                 "x-signature": string;
                 "x-device-signature": string;
                 "x-bcams-timestamp": string;
+                "x-device-timestamp": string;
                 "x-timestamp": string;
                 "x-bcams-nonce": string;
+                "x-device-nonce": string;
                 "x-nonce": string;
             };
             path?: never;

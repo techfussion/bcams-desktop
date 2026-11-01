@@ -10,6 +10,9 @@
  */
 
 import type { BcamsApi } from './types';
+import constants from '../../electron/config/api-origin.constants.json';
+
+const DEFAULT_DEV_API_ORIGIN = constants.DEFAULT_DEV_API_ORIGIN;
 import type {
   User, Department, Course, CourseOffering, Student, AcademicEnrollment,
   Lecturer, Staff, Session, AttendanceEvent, ClockEvent, DailyClockRecord,
@@ -29,12 +32,17 @@ export class ApiError extends Error {
   }
 }
 
+export function getClientApiBaseUrl(): string {
+  const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL);
+  return (envUrl || DEFAULT_DEV_API_ORIGIN).replace(/\/$/, '');
+}
+
 export class RealApiClient implements BcamsApi {
   private baseUrl: string;
+  private refreshPromise: Promise<any> | null = null;
 
   constructor(baseUrl?: string) {
-    const defaultUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || 'http://localhost:8000';
-    this.baseUrl = (baseUrl || defaultUrl).replace(/\/$/, '');
+    this.baseUrl = (baseUrl || getClientApiBaseUrl()).replace(/\/$/, '');
   }
 
   public setBaseUrl(url: string): void {
@@ -50,9 +58,53 @@ export class RealApiClient implements BcamsApi {
    */
   private async getAccessToken(): Promise<string | null> {
     if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.getAccessToken) {
-      return (window as any).bcamsDesktop.auth.getAccessToken();
+      try {
+        return await (window as any).bcamsDesktop.auth.getAccessToken();
+      } catch {
+        return null;
+      }
     }
     return null;
+  }
+
+  /**
+   * Identifies whether an endpoint is a device-capability route requiring
+   * cryptographic device request signing (SR-001 / C2.5 / C1.2).
+   * User and public routes strictly do NOT attach device signing.
+   */
+  private isDeviceCapabilityRoute(endpoint: string): boolean {
+    const ep = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    // User routes and public routes NEVER sign with device credentials
+    if (
+      ep.startsWith('/auth/') ||
+      ep.startsWith('/users/') ||
+      ep.startsWith('/admin/') ||
+      ep.startsWith('/departments') ||
+      ep.startsWith('/courses') ||
+      ep.startsWith('/students') ||
+      ep.startsWith('/lecturers') ||
+      ep.startsWith('/staff') ||
+      ep.startsWith('/academic-sessions') ||
+      ep.startsWith('/policies') ||
+      ep.startsWith('/reports') ||
+      ep.startsWith('/audit') ||
+      ep.startsWith('/review-queue') ||
+      ep.startsWith('/dashboard')
+    ) {
+      return false;
+    }
+
+    // Explicit device-capability endpoints
+    return (
+      ep.startsWith('/session-gate/') ||
+      ep.startsWith('/gate/') ||
+      ep.startsWith('/attendance/') ||
+      ep.startsWith('/biometrics/') ||
+      ep.startsWith('/sync/') ||
+      ep.startsWith('/devices/heartbeat') ||
+      ep.startsWith('/devices/calibration') ||
+      ep.startsWith('/devices/enroll')
+    );
   }
 
   /**
@@ -115,7 +167,10 @@ export class RealApiClient implements BcamsApi {
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
     const token = await this.getAccessToken();
-    const deviceHeaders = await this.signDeviceRequest(options.method || 'GET', endpoint, options.body);
+    const isDeviceCapability = this.isDeviceCapabilityRoute(endpoint);
+    const deviceHeaders = isDeviceCapability
+      ? await this.signDeviceRequest(options.method || 'GET', endpoint, options.body)
+      : {};
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -144,7 +199,16 @@ export class RealApiClient implements BcamsApi {
     if (response.status === 401 && !isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh')) {
       if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.refreshToken) {
         try {
-          await (window as any).bcamsDesktop.auth.refreshToken();
+          if (!this.refreshPromise) {
+            this.refreshPromise = (async () => {
+              try {
+                return await (window as any).bcamsDesktop.auth.refreshToken();
+              } finally {
+                this.refreshPromise = null;
+              }
+            })();
+          }
+          await this.refreshPromise;
           return this.request<T>(endpoint, options, true);
         } catch {
           // Rotation failed or refresh token expired

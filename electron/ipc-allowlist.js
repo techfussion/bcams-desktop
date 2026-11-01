@@ -11,6 +11,7 @@ const {
   ALLOWED_IPC_CHANNELS,
   validateIpcSender,
   validateIpcPayload,
+  getChannelClass,
 } = require('./security-config');
 const { createRedactingLogger, redactSensitiveData } = require('./logger');
 
@@ -37,6 +38,11 @@ function setDeviceManager(manager) {
 function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLogger) {
   if (!ALLOWED_IPC_CHANNELS.has(channel)) {
     throw new Error(`Cannot register unallowlisted IPC channel: ${channel}`);
+  }
+
+  const channelClass = getChannelClass(channel);
+  if (!channelClass) {
+    throw new Error(`CHANNEL_CLASS_UNDEFINED: Channel '${channel}' lacks an explicit channel security class.`);
   }
 
   ipcMain.handle(channel, async (event, ...args) => {

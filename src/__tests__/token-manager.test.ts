@@ -138,5 +138,48 @@ describe('Token Manager Main Process Lifecycle (C2.4 / L7 / L8)', () => {
     expect(fs.existsSync(tokenPath)).toBe(false);
     expect(notifiedExpired).toBe(true);
   });
+
+  it('deduplicates concurrent rotateTokens calls to exactly one backend refresh network call', async () => {
+    let refreshNetworkCalls = 0;
+
+    mockHandler = (req, res) => {
+      if (req.url === '/auth/refresh') {
+        refreshNetworkCalls++;
+        // Small delay to simulate realistic network latency
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            accessToken: 'concurrent-rotated-access-token',
+            refreshToken: 'concurrent-rotated-refresh-token',
+          }));
+        }, 50);
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    };
+
+    const tm = new TokenManager(tokenPath, mockSafeStorage);
+    tm.storeTokens('initial-access', 'initial-refresh');
+
+    // Fire 5 concurrent rotation requests simultaneously
+    const results = await Promise.all([
+      tm.rotateTokens(`http://127.0.0.1:${serverPort}`),
+      tm.rotateTokens(`http://127.0.0.1:${serverPort}`),
+      tm.rotateTokens(`http://127.0.0.1:${serverPort}`),
+      tm.rotateTokens(`http://127.0.0.1:${serverPort}`),
+      tm.rotateTokens(`http://127.0.0.1:${serverPort}`),
+    ]);
+
+    // Exactly one backend refresh network call executed
+    expect(refreshNetworkCalls).toBe(1);
+
+    // All callers received the identical new access token
+    for (const res of results) {
+      expect(res.accessToken).toBe('concurrent-rotated-access-token');
+    }
+    expect(tm.getAccessToken()).toBe('concurrent-rotated-access-token');
+    expect(tm.getRefreshToken()).toBe('concurrent-rotated-refresh-token');
+  });
 });
 

@@ -147,6 +147,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setIdleLocked: (locked: boolean) => {
+    if (locked) {
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.clearTokens) {
+        (window as any).bcamsDesktop.auth.clearTokens();
+      }
+    }
     set({ isLocked: locked });
   },
 

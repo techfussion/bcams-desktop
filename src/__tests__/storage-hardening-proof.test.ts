@@ -16,9 +16,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { EncryptedDatabase, DatabaseLockedError } from '../../electron/storage/encrypted-database';
 import { DbKeyManager } from '../../electron/storage/db-key-manager';
 import { SqliteStorageAdapter } from '../../electron/storage/sqlite-storage-adapter';
+import { verifyStepUpToken } from '../../electron/auth/step-up-verifier';
 import {
   runMigrations,
   purgeOldBackups,
@@ -566,6 +568,23 @@ describe('Storage Hardening, Locking, Concurrency & Security Proof (C2.R1)', () 
     const backupStats = fs.statSync(backupPath);
     expect(backupStats.size).toBeGreaterThanOrEqual(4096);
 
+    // 1b. Prove VACUUM INTO produces an ENCRYPTED database file (not raw plaintext SQLite) (Item 10)
+    const backupBytes = fs.readFileSync(backupPath);
+    // Plain SQLite file header is exactly "SQLite format 3\0"
+    expect(backupBytes.slice(0, 16).toString('utf8')).not.toBe('SQLite format 3\0');
+
+    // Opening backup with plain SQLite (no key) must fail
+    const plainDb = new Database(backupPath);
+    expect(() => plainDb.pragma('quick_check')).toThrow();
+    plainDb.close();
+
+    // Opening backup with correct 256-bit SQLCipher key succeeds
+    const cipherDb = new Database(backupPath);
+    cipherDb.pragma("cipher = 'sqlcipher'");
+    cipherDb.pragma(`key = "x'${keyManager.getOrCreateKey()}'"`);
+    expect(cipherDb.pragma('quick_check', { simple: true })).toBe('ok');
+    cipherDb.close();
+
     // 2. Test 30-day retention pruning in backups directory
     const backupsDir = path.dirname(backupPath);
 
@@ -592,12 +611,13 @@ describe('Storage Hardening, Locking, Concurrency & Security Proof (C2.R1)', () 
     encDb.close();
   });
 
-  it('proves db:exportUnsyncedEvents gating rules for workstation (step-up) and gate terminal (admin PIN) (Item 7)', async () => {
-    // Simulate main handler gating logic for db:exportUnsyncedEvents
+  it('proves db:exportUnsyncedEvents gating rules for workstation (step-up) and gate terminal (admin PIN) (Item 7 & Item 10)', async () => {
+    // Simulate main handler gating logic for db:exportUnsyncedEvents using real verifyStepUpToken
     function checkExportAuthorization(
       mode: 'WORKSTATION' | 'GATE_TERMINAL',
       payload: { stepUpToken?: string; adminPin?: string },
-      validAdminPin: string
+      validAdminPin: string,
+      options: { currentUserId?: string | null; jwtSecret?: string } = {}
     ) {
       if (mode === 'GATE_TERMINAL') {
         if (!payload.adminPin || typeof payload.adminPin !== 'string') {
@@ -611,18 +631,71 @@ describe('Storage Hardening, Locking, Concurrency & Security Proof (C2.R1)', () 
         if (!payload.stepUpToken || typeof payload.stepUpToken !== 'string' || !payload.stepUpToken.trim()) {
           throw new Error('Forbidden: db:exportUnsyncedEvents on workstation requires Super Admin step-up authorization');
         }
+        verifyStepUpToken(payload.stepUpToken, options);
       }
       return true;
     }
 
     const correctPin = '987654';
+    const testSecret = 'super-secret-jwt-key-for-test-32bytes!';
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    function createTestJwt(payload: any, secret = testSecret, alg = 'HS256') {
+      const h = Buffer.from(JSON.stringify({ alg, typ: 'JWT' })).toString('base64url');
+      const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const s = crypto.createHmac('sha256', secret).update(`${h}.${p}`).digest('base64url');
+      return `${h}.${p}.${s}`;
+    }
+
+    const validToken = createTestJwt({
+      accountId: 'usr-super-admin-01',
+      role: 'SUPER_ADMIN',
+      exp: nowSec + 3600,
+      stepUpUntil: (nowSec + 3600) * 1000,
+    });
 
     // Workstation tests
     expect(() => checkExportAuthorization('WORKSTATION', {}, correctPin))
       .toThrow('requires Super Admin step-up authorization');
     expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: '' }, correctPin))
       .toThrow('requires Super Admin step-up authorization');
-    expect(checkExportAuthorization('WORKSTATION', { stepUpToken: 'valid-super-admin-step-up-jwt' }, correctPin))
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: 'malformed-jwt' }, correctPin))
+      .toThrow('Malformed step-up authorization token');
+
+    // alg=none rejected
+    const noneToken = `${Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url')}.${Buffer.from(JSON.stringify({ role: 'SUPER_ADMIN', exp: nowSec + 3600 })).toString('base64url')}.${Buffer.alloc(32, 0x11).toString('base64url')}`;
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: noneToken }, correctPin))
+      .toThrow('Unsecured step-up tokens with alg=none are strictly rejected');
+
+    // Invalid signature rejected
+    const invalidSigToken = `${validToken.slice(0, -5)}XXXXX`;
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: invalidSigToken }, correctPin, { jwtSecret: testSecret }))
+      .toThrow('Invalid step-up token cryptographic signature');
+
+    // Expired token rejected
+    const expiredToken = createTestJwt({
+      accountId: 'usr-super-admin-01',
+      role: 'SUPER_ADMIN',
+      exp: nowSec - 60,
+    });
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: expiredToken }, correctPin))
+      .toThrow('Step-up authorization token has expired');
+
+    // Non-SUPER_ADMIN rejected
+    const lecturerToken = createTestJwt({
+      accountId: 'usr-lecturer-01',
+      role: 'LECTURER',
+      exp: nowSec + 3600,
+    });
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: lecturerToken }, correctPin))
+      .toThrow('requires SUPER_ADMIN role');
+
+    // Mismatched user binding rejected
+    expect(() => checkExportAuthorization('WORKSTATION', { stepUpToken: validToken }, correctPin, { currentUserId: 'different-user-id' }))
+      .toThrow('Step-up token user does not match active session user');
+
+    // Valid token with matching user succeeds
+    expect(checkExportAuthorization('WORKSTATION', { stepUpToken: validToken }, correctPin, { currentUserId: 'usr-super-admin-01', jwtSecret: testSecret }))
       .toBe(true);
 
     // Gate Terminal tests

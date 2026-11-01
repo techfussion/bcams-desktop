@@ -29,6 +29,7 @@ export declare class GateWorkflow {
   constructor(params: any);
   checkLeaseStatus(): { isExpired: boolean; remainingMs: number };
   getStaffProfile(personId: string): any | null;
+  getZonedDateAndTime(isoString: string, timeZone?: string): { workDate: string; dateStr: string; timeStr: string; hours: number; minutes: number };
   getTodayStaffScans(staffPersonId: string, workDate: string): { hasClockIn: boolean; hasClockOut: boolean };
   processGateScan(scanRequest: GateScanRequest): Promise<GateScanResponse>;
 }

@@ -26,6 +26,8 @@ const {
   isNavigationAllowed,
   shouldAllowWindowOpen,
   resolveAppAssetPath,
+  assertAllChannelsClassified,
+  ALLOWED_IPC_CHANNELS,
 } = require('./security-config');
 const { registerSecureIpcHandler, setDeviceManager } = require('./ipc-allowlist');
 const { SafeStorageWrapper } = require('./safe-storage');
@@ -42,8 +44,9 @@ const {
     diagnostics: diagnosticsRepo,
   },
 } = require('./storage');
-const { resolveApiOrigin } = require('./config/api-origin');
+const { resolveApiOrigin, DEFAULT_DEV_API_ORIGIN } = require('./config/api-origin');
 const { TokenManager } = require('./auth/token-manager');
+const { verifyStepUpToken } = require('./auth/step-up-verifier');
 const { DeviceKeyManager } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
 const { ZkAdapter } = require('./scanner/zk-adapter');
@@ -83,6 +86,7 @@ let heartbeatInterval = null;
 let scannerPort = null;
 let scannerState = { connected: false, transport: 'none', model: 'Unknown', serialNumber: undefined };
 let templateCacheManager = null;
+let syncService = null;
 let resolvedApiOrigin = null;
 try {
   resolvedApiOrigin = resolveApiOrigin({
@@ -91,7 +95,7 @@ try {
 } catch (originErr) {
   logger.error(`API Origin resolution error: ${originErr.message}`);
 }
-const API_BASE_URL = resolvedApiOrigin || (app.isPackaged ? '' : 'http://localhost:8000');
+const API_BASE_URL = resolvedApiOrigin || (app.isPackaged ? '' : DEFAULT_DEV_API_ORIGIN);
 
 function initScannerSubsystem() {
   if (app.isPackaged || process.env.NODE_ENV === 'production') {
@@ -198,7 +202,7 @@ function initEncryptedDatabase() {
         try {
           origin = resolveApiOrigin({ isPackaged: app.isPackaged });
         } catch {}
-        if (!origin && !app.isPackaged) origin = 'http://localhost:8000';
+        if (!origin && !app.isPackaged) origin = DEFAULT_DEV_API_ORIGIN;
         return origin || '';
       },
       keyManager: deviceKeyManager,
@@ -242,7 +246,29 @@ function initEncryptedDatabase() {
       templateCacheManager.setScannerPort(scannerPort);
     }
 
-    logger.info('Encrypted SQLite database, DeviceManager, and TokenManager successfully initialized in WAL mode');
+    const { SyncService } = require('./sync/sync-service');
+    syncService = new SyncService({
+      encDb,
+      storageAdapter,
+      networkPort,
+      keyStorePort,
+      clockPort,
+      cryptoPort,
+      deviceManager,
+      getApiBaseUrl: () => API_BASE_URL,
+      logger,
+      notifyUi: (channel, data) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(channel, data);
+        }
+      },
+    });
+    const syncOrchestrator = syncService.getOrchestrator();
+    syncService.initialize().catch((err) => {
+      logger.warn(`Sync subsystem background initialization notice: ${err.message}`);
+    });
+
+    logger.info(`Encrypted SQLite database, DeviceManager, TokenManager, and SyncService (${syncOrchestrator ? 'ready' : 'unconfigured'}) successfully initialized`);
   } catch (err) {
     if (err.name === 'DatabaseLockedError' || /locked|key/i.test(err.message)) {
       isDatabaseLocked = true;
@@ -442,7 +468,8 @@ function createWindow() {
 // 5. Hardware Scanner Port Subsystem (Locked Decision L14 / C2.6)
 initScannerSubsystem();
 
-// 6. Register Allowlisted IPC Channels with Schema & Origin Enforcement
+// 6. Assert Channel Security Classification & Register Allowlisted IPC Channels
+assertAllChannelsClassified(ALLOWED_IPC_CHANNELS);
 registerSecureIpcHandler(ipcMain, 'app:getVersion', () => app.getVersion(), logger);
 registerSecureIpcHandler(ipcMain, 'app:getPlatform', () => process.platform, logger);
 registerSecureIpcHandler(ipcMain, 'app:getSystemTime', () => ({
@@ -697,6 +724,10 @@ registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => 
     if (!data.stepUpToken || typeof data.stepUpToken !== 'string' || !data.stepUpToken.trim()) {
       throw new Error('Forbidden: db:exportUnsyncedEvents on workstation requires Super Admin step-up authorization');
     }
+    const currentUserId = (tokenManager && typeof tokenManager.getCurrentUserId === 'function')
+      ? tokenManager.getCurrentUserId()
+      : null;
+    verifyStepUpToken(data.stepUpToken, { currentUserId });
     if (app.isPackaged && tokenManager && !tokenManager.hasSession()) {
       throw new Error('Forbidden: db:exportUnsyncedEvents requires authenticated administrator session');
     }
@@ -882,16 +913,23 @@ app.whenReady().then(() => {
 
   createWindow();
 
-  // Start continuous heartbeat scheduler (Requirement 7 / SR-003)
+  // Start continuous heartbeat & sync cycle scheduler (Item 3 / Requirement 7 / SR-003)
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   heartbeatInterval = setInterval(async () => {
-    if (deviceManager) {
+    if (deviceManager && isNetworkOnline) {
       try {
         await deviceManager.sendHeartbeat(API_BASE_URL, {
           scannerSerial: scannerState.serialNumber,
         });
       } catch (err) {
         logger.warn(`Heartbeat sync error: ${err.message}`);
+      }
+    }
+    if (syncService && isNetworkOnline) {
+      try {
+        await syncService.runFullCycle();
+      } catch (err) {
+        logger.warn(`Background sync cycle notice: ${err.message}`);
       }
     }
   }, 60000);

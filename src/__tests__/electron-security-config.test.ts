@@ -88,6 +88,7 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
     it('derives connect-src from configuration and excludes dev origins in production (Requirement 3)', () => {
       const prodCsp = getCspPolicy({ isPackaged: true, apiUrl: 'https://api.institution.edu/api/v1' });
       expect(prodCsp).toContain("connect-src 'self' https://api.institution.edu");
+      expect(prodCsp).not.toContain('http://localhost:3000');
       expect(prodCsp).not.toContain('http://localhost:8000');
       expect(prodCsp).not.toContain('https://api.bcams.institution.edu');
       expect(prodCsp).not.toContain('ws://');
@@ -104,10 +105,11 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
 
     it('allows local dev origins only when !app.isPackaged', () => {
       const devCsp = getCspPolicy({ isPackaged: false });
-      expect(devCsp).toContain('http://localhost:8000');
-      expect(devCsp).toContain('ws://localhost:8000');
+      expect(devCsp).toContain('http://localhost:3000');
+      expect(devCsp).toContain('ws://localhost:3000');
       expect(devCsp).toContain('http://localhost:5173');
       expect(devCsp).toContain('ws://localhost:5173');
+      expect(devCsp).not.toContain('8000');
     });
 
     it('verifies index.html does not contain hardcoded placeholder or localhost connect-src', () => {

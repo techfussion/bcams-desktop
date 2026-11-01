@@ -77,8 +77,9 @@ describe('Electron Main Process Mode Enforcement & Trust Boundary (C2.5 / L4)', 
 
     setDeviceManager(deviceManager);
 
-    // Register a sample workstation channel, gate channel, and enrollment channel
+    // Register a sample public auth channel, gate channel, enrollment channel, and capability channel
     registerSecureIpcHandler(mockIpcMain, 'auth:getAccessToken', () => 'secret-token');
+    registerSecureIpcHandler(mockIpcMain, 'scanner:startCapture', () => ({ captured: true }));
     registerSecureIpcHandler(mockIpcMain, 'gate:clock', () => ({ clocked: true }));
     registerSecureIpcHandler(mockIpcMain, 'device:getStatus', () => deviceManager.getState());
 
@@ -87,22 +88,27 @@ describe('Electron Main Process Mode Enforcement & Trust Boundary (C2.5 / L4)', 
     const status = await statusHandler(trustedEvent);
     expect(status.status).toBe('UNENROLLED');
 
-    // 2. Workstation channel fails with DEVICE_NOT_ACTIVE
+    // 2. Auth channel succeeds without enrolled device
     const authHandler = mockHandlers.get('auth:getAccessToken')!;
-    await expect(authHandler(trustedEvent)).rejects.toThrow(/DEVICE_NOT_ACTIVE/);
+    const token = await authHandler(trustedEvent);
+    expect(token).toBe('secret-token');
 
-    // 3. Gate channel fails with DEVICE_NOT_ACTIVE
+    // 3. Device capability channels fail with DEVICE_NOT_ACTIVE
+    const captureHandler = mockHandlers.get('scanner:startCapture')!;
+    await expect(captureHandler(trustedEvent, { format: 'ISO' })).rejects.toThrow(/DEVICE_NOT_ACTIVE/);
+
     const gateHandler = mockHandlers.get('gate:clock')!;
     await expect(gateHandler(trustedEvent, { payload: { type: 'IN' } })).rejects.toThrow(/DEVICE_NOT_ACTIVE/);
 
-    // 4. Set to PENDING - still must fail operational calls
+    // 4. Set to PENDING - auth still succeeds, capability channels fail with DEVICE_NOT_ACTIVE
     mockRecord = {
       device_id: 'DEV-PENDING-001',
       status: 'PENDING',
       is_wiped: 0,
     };
 
-    await expect(authHandler(trustedEvent)).rejects.toThrow(/DEVICE_NOT_ACTIVE.*PENDING/);
+    expect(await authHandler(trustedEvent)).toBe('secret-token');
+    await expect(captureHandler(trustedEvent, { format: 'ISO' })).rejects.toThrow(/DEVICE_NOT_ACTIVE.*PENDING/);
     await expect(gateHandler(trustedEvent, { payload: { type: 'IN' } })).rejects.toThrow(/DEVICE_NOT_ACTIVE.*PENDING/);
   });
 

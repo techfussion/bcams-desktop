@@ -12,7 +12,11 @@ import type {
   Session, Student, Lecturer, Staff, Course, Department, Policy, AcademicSession,
 } from '@/types';
 
-const BASE_URL = 'http://localhost:8000';
+import constants from '../../../electron/config/api-origin.constants.json';
+
+const DEFAULT_DEV_API_ORIGIN = constants.DEFAULT_DEV_API_ORIGIN;
+
+const BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || DEFAULT_DEV_API_ORIGIN;
 
 export const handlers = [
   // ─── AUTHENTICATION ───────────────────────────────────────────────────────
@@ -73,9 +77,39 @@ export const handlers = [
     });
   }),
 
+  http.post(`${BASE_URL}/auth/activate-invitation`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    if (!body.token || body.token === 'invalid-token') {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired invitation token' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Account activated successfully',
+    });
+  }),
+
   http.post(`${BASE_URL}/auth/activation-code/confirm`, async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as { code?: string; identifier?: string };
-    if (!body.code || body.code.length !== 12) {
+    const raw = (body.code || '').replace(/[^a-zA-Z0-9]/g, '');
+    if (!raw || raw.length !== 12) {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid 12-character activation code' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Account activated successfully via offline code',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/activate-code`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { activationCode?: string; code?: string; identifier?: string };
+    const raw = (body.activationCode || body.code || '').replace(/[^a-zA-Z0-9]/g, '');
+    if (!raw || raw.length !== 12) {
       return HttpResponse.json(
         { statusCode: 400, message: 'Invalid 12-character activation code' },
         { status: 400 }
@@ -94,6 +128,13 @@ export const handlers = [
     });
   }),
 
+  http.post(`${BASE_URL}/auth/forgot-password`, async () => {
+    return HttpResponse.json({
+      success: true,
+      message: 'Password reset link sent if account exists',
+    });
+  }),
+
   http.post(`${BASE_URL}/auth/password-reset/confirm`, async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as { token?: string };
     if (body.token === 'invalid') {
@@ -105,6 +146,42 @@ export const handlers = [
     return HttpResponse.json({
       success: true,
       message: 'Password has been reset successfully',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/reset-password`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    if (body.token === 'invalid') {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired reset token' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      message: 'Password has been reset successfully',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/mfa/setup`, async () => {
+    return HttpResponse.json({
+      secret: 'JBSWY3DPEHPK3PXP',
+      qrCodeDataUrl: 'data:image/svg+xml;utf8,<svg></svg>',
+      recoveryCodes: ['REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005', 'REC-006', 'REC-007', 'REC-008'],
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/mfa/confirm`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { totpCode?: string };
+    if (!body.totpCode || body.totpCode !== '123456') {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid 6-digit TOTP code' },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      success: true,
+      recoveryCodes: ['REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005', 'REC-006', 'REC-007', 'REC-008'],
     });
   }),
 

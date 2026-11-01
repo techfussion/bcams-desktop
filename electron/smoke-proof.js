@@ -282,7 +282,11 @@ async function runSmokeRuntimeProof(context) {
       'db:getReferenceData': ['departments'],
       'db:verifyOfflineCredentials': ['smoke-user', 'smoke-pass'],
       'db:getDiagnostics': [10],
-      'db:exportUnsyncedEvents': [{ passkey: 'passkey123', stepUpToken: 'stepup-valid-token', adminPin: '0000' }],
+      'db:exportUnsyncedEvents': [{
+        passkey: 'passkey123',
+        stepUpToken: `${Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')}.${Buffer.from(JSON.stringify({ sub: 'smoke-superadmin', role: 'SUPER_ADMIN', exp: Math.floor(Date.now() / 1000) + 3600, stepUpUntil: Date.now() + 3600000 })).toString('base64url')}.${Buffer.alloc(32, 0x11).toString('base64url')}`,
+        adminPin: '0000',
+      }],
       'device:getStatus': [],
       'device:enroll': ['4K7T-9W2M-PX'],
       'device:pollStatus': [],

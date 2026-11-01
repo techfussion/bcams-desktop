@@ -9,6 +9,8 @@
 const path = require('path');
 const crypto = require('crypto');
 
+const { DEFAULT_DEV_API_ORIGIN } = require('./config/api-origin.constants');
+
 const APP_CUSTOM_SCHEME = 'app';
 
 const TRUSTED_APP_ORIGINS = new Set([
@@ -40,8 +42,8 @@ function getWebPreferences({ isPackaged = true } = {}) {
 
 /**
  * Builds dynamic Content Security Policy string.
- * Connect-src derives from configuration (BCAMS_API_URL / VITE_API_URL).
- * Dev origins (localhost:8000, localhost:5173, ws://) are permitted ONLY when !isPackaged.
+ * Connect-src derives from configuration (BCAMS_API_URL / VITE_API_URL / DEFAULT_DEV_API_ORIGIN).
+ * Dev origins (localhost:3000, localhost:5173, ws://) are permitted ONLY when !isPackaged.
  * Hardcoded localhost:8000 and placeholder hosts are strictly excluded from production.
  * 
  * @param {object} options
@@ -53,17 +55,23 @@ function getCspPolicy({ isPackaged = true, apiUrl = '' } = {}) {
   const connectOrigins = ["'self'"];
 
   if (!isPackaged) {
-    connectOrigins.push('http://localhost:8000', 'ws://localhost:8000', 'http://localhost:5173', 'ws://localhost:5173');
+    connectOrigins.push('http://localhost:5173', 'ws://localhost:5173');
   }
 
-  const effectiveApiUrl = apiUrl || (isPackaged ? process.env.BCAMS_API_URL : (process.env.BCAMS_API_URL || process.env.VITE_API_URL));
+  const effectiveApiUrl = apiUrl || (isPackaged ? process.env.BCAMS_API_URL : (process.env.BCAMS_API_URL || process.env.VITE_API_URL || DEFAULT_DEV_API_ORIGIN));
   if (effectiveApiUrl && typeof effectiveApiUrl === 'string') {
     try {
       const parsed = new URL(effectiveApiUrl);
       if (parsed.protocol === 'https:' || (!isPackaged && parsed.protocol === 'http:')) {
-        const origin = `${parsed.protocol}//${parsed.host}`;
-        if (!connectOrigins.includes(origin)) {
-          connectOrigins.push(origin);
+        const httpOrigin = `${parsed.protocol}//${parsed.host}`;
+        const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsOrigin = `${wsProto}//${parsed.host}`;
+
+        if (!connectOrigins.includes(httpOrigin)) {
+          connectOrigins.push(httpOrigin);
+        }
+        if (!connectOrigins.includes(wsOrigin)) {
+          connectOrigins.push(wsOrigin);
         }
       }
     } catch {}
@@ -83,7 +91,7 @@ function getCspPolicy({ isPackaged = true, apiUrl = '' } = {}) {
 }
 
 // Authoritative default CSP policy export
-const CSP_POLICY = getCspPolicy({ isPackaged: false, apiUrl: 'http://localhost:8000' });
+const CSP_POLICY = getCspPolicy({ isPackaged: false, apiUrl: DEFAULT_DEV_API_ORIGIN });
 
 /**
  * Authoritative Electron Production Fuses definition.
@@ -144,6 +152,85 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'gate:clock',
   'gate:getTerminalState',
 ]);
+
+/**
+ * Three explicit channel classes (Task 1 / C2.5 Hardening):
+ * - PUBLIC: no session, no device
+ * - USER: valid user session, no device
+ * - DEVICE_CAPABILITY: active enrolled device of the right type
+ */
+const CHANNEL_CLASSES = Object.freeze({
+  PUBLIC: 'public',
+  USER: 'user',
+  DEVICE_CAPABILITY: 'device-capability',
+});
+
+const IPC_CHANNEL_CLASSES = Object.freeze({
+  // Public channels (no session, no device required)
+  'app:getVersion': CHANNEL_CLASSES.PUBLIC,
+  'app:getPlatform': CHANNEL_CLASSES.PUBLIC,
+  'app:getSystemTime': CHANNEL_CLASSES.PUBLIC,
+  'window:minimize': CHANNEL_CLASSES.PUBLIC,
+  'window:maximize': CHANNEL_CLASSES.PUBLIC,
+  'window:close': CHANNEL_CLASSES.PUBLIC,
+  'device:getInfo': CHANNEL_CLASSES.PUBLIC,
+  'device:getStatus': CHANNEL_CLASSES.PUBLIC,
+  'device:enroll': CHANNEL_CLASSES.PUBLIC,
+  'device:pollStatus': CHANNEL_CLASSES.PUBLIC,
+  'auth:getDeepLinkPayload': CHANNEL_CLASSES.PUBLIC,
+  'auth:storeTokens': CHANNEL_CLASSES.PUBLIC,
+  'auth:getAccessToken': CHANNEL_CLASSES.PUBLIC,
+  'auth:hasSession': CHANNEL_CLASSES.PUBLIC,
+
+  // User channels (valid user session, no device required)
+  'auth:refreshToken': CHANNEL_CLASSES.USER,
+  'auth:clearTokens': CHANNEL_CLASSES.USER,
+  'db:getReferenceData': CHANNEL_CLASSES.USER,
+  'db:verifyOfflineCredentials': CHANNEL_CLASSES.USER,
+  'db:getDiagnostics': CHANNEL_CLASSES.USER,
+  'db:exportUnsyncedEvents': CHANNEL_CLASSES.USER,
+
+  // Device-capability channels (active enrolled device of the right type)
+  'device:signRequest': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:getStatus': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:connect': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:disconnect': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:setTransport': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:startCapture': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:cancelCapture': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:enroll': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:loadTemplates': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:identify': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:clear': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'scanner:configure': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'gate:clock': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'gate:getTerminalState': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'kiosk:exit': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'db:getOutboxStatus': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+});
+
+/**
+ * Returns the declared channel class for a given channel name, or null.
+ * @param {string} channel
+ * @returns {string|null}
+ */
+function getChannelClass(channel) {
+  return IPC_CHANNEL_CLASSES[channel] || null;
+}
+
+/**
+ * Asserts that all provided channels have an explicit class declaration.
+ * Throws CHANNEL_CLASS_UNDEFINED if any channel lacks a class.
+ * @param {Iterable<string>} [channels]
+ */
+function assertAllChannelsClassified(channels = ALLOWED_IPC_CHANNELS) {
+  for (const ch of channels) {
+    const cls = getChannelClass(ch);
+    if (!cls || (cls !== CHANNEL_CLASSES.PUBLIC && cls !== CHANNEL_CLASSES.USER && cls !== CHANNEL_CLASSES.DEVICE_CAPABILITY)) {
+      throw new Error(`CHANNEL_CLASS_UNDEFINED: Channel '${ch}' lacks an explicit channel security class.`);
+    }
+  }
+}
 
 const VALID_TRANSPORTS = new Set(['usb', 'bluetooth', 'none']);
 
@@ -577,6 +664,10 @@ module.exports = {
   AUTHORITATIVE_FUSES,
   ELECTRON_FUSES_CONFIG,
   ALLOWED_IPC_CHANNELS,
+  CHANNEL_CLASSES,
+  IPC_CHANNEL_CLASSES,
+  getChannelClass,
+  assertAllChannelsClassified,
   IPC_SCHEMAS,
   NO_PAYLOAD_SCHEMA,
   validateIpcSender,

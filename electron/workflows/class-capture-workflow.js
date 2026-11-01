@@ -71,7 +71,26 @@ class ClassCaptureWorkflow {
   }
 
   /**
-   * Evaluates offline lease status per Decision O2.
+   * Retrieves minimum biometric quality threshold from local policy or template cache manager (Item 8).
+   */
+  getQualityThreshold() {
+    const rawDb = this.encDb.getRawDb();
+    if (rawDb) {
+      try {
+        const row = rawDb
+          .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'policies' LIMIT 1")
+          .get();
+        if (row && row.data) {
+          const parsed = JSON.parse(row.data);
+          if (typeof parsed.biometricQualityMinimum === 'number') return parsed.biometricQualityMinimum;
+          if (typeof parsed.qualityThreshold === 'number') return parsed.qualityThreshold;
+        }
+      } catch {}
+    }
+    return this.templateCacheManager ? this.templateCacheManager.getQualityMinimum() : 50;
+  }
+
+  /**
    * Workstations block captures when lease is expired.
    */
   checkLeaseStatus() {
@@ -255,9 +274,9 @@ class ClassCaptureWorkflow {
       }
     }
 
-    // 5. Biometric Capture Quality Score (Rule R-016 / SRS FR-2.2)
+    // 5. Biometric Capture Quality Score from Policy (Item 8 / Rule R-016 / SRS FR-2.2)
     const quality = req.qualityScore !== undefined ? req.qualityScore : 100;
-    const qualityMin = this.templateCacheManager.getQualityMinimum();
+    const qualityMin = this.getQualityThreshold();
     if (quality < qualityMin) {
       return {
         success: false,

@@ -61,6 +61,7 @@ This document records the locked and open architectural, domain, and operational
 | 2026-10-22 | L17, O3 | Added locked decision L17 per architecture; restored O3 probe 90-day purge schedule | Plan Correction (C1.0b) |
 | 2026-10-31 | Dead Code Elimination (C2.8) | Permanently removed orphaned settings page (src/pages/settings/) and unreachable attendance records ledger (src/pages/attendance/index.tsx), preserving legacy /attendance redirect to /sessions and active session capture workspace (/attendance/capture). Verified zero regression across all test suites | Online Admin Screens & UIs (C2.8) |
 | 2026-10-31 | Security Waivers & Audit Correction (C2.R1) | Recorded formal security waivers for react-router (GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg) and zod (GHSA-mrhx-c7xc-m3w5); corrected audit arithmetic: 3 production (2 moderate, 1 high, 0 critical), 52 devDependency | Security Hardening (C2.R1) |
+| 2026-11-01 | Auth Risk Acceptance (C2.R3) | Documented transitory renderer refresh token risk for auth:storeTokens and safeStorage/centralized rotation mitigations | Hardening & Corrections (C2.R3) |
 
 ---
 
@@ -79,3 +80,32 @@ This document records the locked and open architectural, domain, and operational
 - **Production Vulnerabilities (`npm audit --omit=dev`)**: **3** (0 Critical, 1 High [`zod`], 2 Moderate [`react-router`, `react-router-dom`], 0 Low)
 - **Development-Only Vulnerabilities (`devDependencies`)**: **52** ($55 - 3 = 52$; 5 Critical [`tar`, `concurrently`, `tinypool`, `vitest`], 14 High [`vite`, `electron-builder`, `app-builder-lib`, `node-gyp`], 33 Moderate)
 - **Production Security Assessment**: Production runtime artifacts contain **zero** unmitigated vulnerabilities and **zero** critical or high-risk exploitable flaws.
+
+---
+
+### 3.5 Main-Process Authentication Architecture & auth:storeTokens Risk Acceptance (C2.R3 / Item 14)
+
+#### Context & Architecture
+Under the current authentication design (L7, L8), the React renderer manages UI state, form validation, and user interaction for login, invitation activation, password reset, and MFA step-up. The generated API client (`src/api/client.ts`) transmits HTTPS credentials to the backend and receives the authentication payload containing the short-lived access token, the long-lived refresh token, and user profile metadata.
+The renderer then invokes `window.bcamsDesktop.auth.storeTokens(accessToken, refreshToken)` via the `auth:storeTokens` IPC channel to transfer the tokens into the Electron main process.
+Within the main process, `TokenManager` (`electron/auth/token-manager.js`):
+1. Immediately encrypts the `refreshToken` using OS hardware-backed cryptographic protection (`safeStorage.encryptString`, backed by DPAPI on Windows or Keychain on macOS) and stores the ciphertext.
+2. Retains the short-lived `accessToken` strictly in main-process memory.
+3. Centralizes all subsequent token rotation cycles (`auth:refreshToken`): the main process sends the decrypted refresh token directly to the backend rotation endpoint (`/auth/refresh`), automatically rotates the stored safeStorage refresh token, and delivers only the new short-lived access token back to the renderer.
+
+#### Identified Security Risk
+1. **Transitory Plaintext Exposure in Renderer**: The refresh token briefly traverses the renderer process memory space upon receipt from the initial login/activation HTTP response before being passed across IPC to `auth:storeTokens`.
+2. **Renderer IPC Surface**: The existence of `auth:storeTokens` allows code executing within the renderer context to supply arbitrary token values into the main process token manager. If an XSS vulnerability were present in the renderer, an attacker could attempt token extraction during initial login transit or attempt session tampering via IPC.
+
+#### Formal Mitigation & Defense-in-Depth
+1. **Rigorous Context Isolation**: The Electron renderer executes with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, and `grantFileProtocolExtraPrivileges: false`. The preload script exposes only a deeply frozen, minimal API surface (`contextBridge.exposeInMainWorld`).
+2. **Strict Content Security Policy (CSP)**: `connect-src` is strictly locked to the configured institutional API origin (and development hosts only when `!app.isPackaged`). Script execution is restricted with `script-src 'self'`.
+3. **IPC Schema & Role Gate Enforcement**:
+   - `auth:storeTokens` arguments are strictly validated against a typed schema (`electron/security-config.js`) rejecting non-string, malformed, or extraneous payloads.
+   - Per L4, Gate Terminal devices unconditionally reject `auth:storeTokens` with `E_MODE_RESTRICTED`. Only provisioned `WORKSTATION` devices may execute user session IPC.
+4. **Isolated safeStorage Persistence**: Plaintext refresh tokens never touch disk unencrypted. On disk, only safeStorage ciphertexts exist. Zero refresh tokens are ever returned to the renderer after initial handoff.
+5. **Centralized Rotation Without Renderer Exposure**: All subsequent token refreshes occur inside the main process via `TokenManager.rotateTokens`. The renderer never sees subsequent refresh tokens throughout the entire lifecycle of the session.
+6. **Token Reuse Detection**: If a refresh token is reused or revoked on the server, `TokenManager` purges stored safeStorage tokens immediately and emits `auth:sessionExpired`, clearing in-memory state and forcing re-authentication.
+
+#### Acceptance Status
+Accepted for Phase 2. Migration to full main-process HTTP proxying for initial login/activation endpoints (`auth:login`, `auth:activate`) is scheduled for Release 2.0 to eliminate the transitory renderer hop entirely.

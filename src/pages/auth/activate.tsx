@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  ShieldCheck, CheckCircle2, ShieldAlert,
+  ShieldAlert,
   Loader2, ArrowRight, ArrowLeft,
 } from 'lucide-react';
 
@@ -23,7 +23,9 @@ export function ActivatePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<'invitation' | 'code'>('invitation');
+  const [activeTab, setActiveTab] = useState<'invitation' | 'code'>(
+    (searchParams.get('tab') as 'invitation' | 'code') || 'invitation'
+  );
 
   // Invitation Token Flow State
   const [token, setToken] = useState(searchParams.get('token') || '');
@@ -129,15 +131,12 @@ export function ActivatePage() {
           </Link>
         </div>
 
-        <Card className="border shadow-lg rounded-2xl overflow-hidden">
-          <CardHeader className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white p-6">
+        <Card className="border shadow-lg rounded-xl overflow-hidden">
+          <CardHeader className="p-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
               <div>
-                <CardTitle className="text-lg font-bold text-white">Activate BCAMS Account</CardTitle>
-                <CardDescription className="text-xs text-slate-300">
+                <CardTitle className="text-lg font-bold">Activate BCAMS Account</CardTitle>
+                <CardDescription className="text-xs">
                   Set up your password and unlock institutional services
                 </CardDescription>
               </div>
@@ -147,9 +146,6 @@ export function ActivatePage() {
           <CardContent className="p-6">
             {successMessage ? (
               <div className="py-8 text-center space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
                 <div className="space-y-1">
                   <h3 className="text-base font-bold text-foreground">Activation Complete</h3>
                   <p className="text-xs text-muted-foreground">{successMessage}</p>
@@ -162,10 +158,18 @@ export function ActivatePage() {
             ) : (
               <Tabs value={activeTab} onValueChange={(val) => { setActiveTab(val as any); setError(null); }}>
                 <TabsList className="grid grid-cols-2 mb-6">
-                  <TabsTrigger value="invitation" className="text-xs">
+                  <TabsTrigger
+                    value="invitation"
+                    className="text-xs"
+                    onClick={() => { setActiveTab('invitation'); setError(null); }}
+                  >
                     Email Invitation Token
                   </TabsTrigger>
-                  <TabsTrigger value="code" className="text-xs">
+                  <TabsTrigger
+                    value="code"
+                    className="text-xs"
+                    onClick={() => { setActiveTab('code'); setError(null); }}
+                  >
                     Activation Code (No Email)
                   </TabsTrigger>
                 </TabsList>

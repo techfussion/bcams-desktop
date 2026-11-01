@@ -2023,6 +2023,36 @@
         }
       }
     },
+    "/admin/devices/{id}/rebaseline": {
+      "post": {
+        "operationId": "AdminDeviceController_rebaselineDevice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebaselineDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/devices/enroll/challenge": {
       "post": {
         "operationId": "DeviceController_getEnrollmentChallenge",
@@ -2112,6 +2142,14 @@
             }
           },
           {
+            "name": "x-device-timestamp",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "x-timestamp",
             "required": true,
             "in": "header",
@@ -2121,6 +2159,14 @@
           },
           {
             "name": "x-bcams-nonce",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-device-nonce",
             "required": true,
             "in": "header",
             "schema": {
@@ -4941,6 +4987,10 @@
         "properties": {}
       },
       "DeviceActionReasonDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RebaselineDeviceDto": {
         "type": "object",
         "properties": {}
       },

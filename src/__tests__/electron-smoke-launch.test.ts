@@ -169,4 +169,54 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
       // Ignore cleanup error if already removed
     }
   }, 65000);
+
+  it('asserts release asar contains only production files and strictly excludes src, scripts, docs, packages, tests, and smoke proof (Item 9)', () => {
+    const asar = require('@electron/asar');
+    const releaseDir = path.resolve(projectRoot, 'release');
+    let asarPath = path.join(releaseDir, 'mac', 'BCAMS Desktop.app', 'Contents', 'Resources', 'app.asar');
+    if (!fs.existsSync(asarPath)) {
+      asarPath = path.join(releaseDir, 'win-unpacked', 'resources', 'app.asar');
+    }
+    if (!fs.existsSync(asarPath)) {
+      asarPath = path.join(releaseDir, 'linux-unpacked', 'resources', 'app.asar');
+    }
+
+    expect(fs.existsSync(asarPath), `Production app.asar should exist at ${asarPath}`).toBe(true);
+
+    const list: string[] = asar.listPackage(asarPath);
+    expect(list.length).toBeGreaterThan(0);
+
+    // Verify top level entries contain only expected production directories
+    const topLevelDirs = new Set(
+      list.map((entry) => entry.replace(/^\//, '').split('/')[0])
+    );
+
+    const allowedTopLevel = new Set(['dist', 'electron', 'node_modules', 'package.json']);
+    for (const dir of topLevelDirs) {
+      expect(
+        allowedTopLevel.has(dir),
+        `Unexpected top-level entry in production app.asar: ${dir}`
+      ).toBe(true);
+    }
+
+    // Verify prohibited paths are strictly absent
+    const prohibitedPatterns = [
+      /^\/src\b/,
+      /^\/scripts\b/,
+      /^\/test\b/,
+      /^\/docs\b/,
+      /^\/packages\b/,
+      /^\/spikes\b/,
+      /\/smoke-proof\.js$/,
+      /\/crash-test-worker\.js$/,
+    ];
+
+    for (const pattern of prohibitedPatterns) {
+      const matches = list.filter((f) => pattern.test(f));
+      expect(
+        matches,
+        `Prohibited files matching ${pattern} found in production app.asar: ${matches.slice(0, 5).join(', ')}`
+      ).toEqual([]);
+    }
+  });
 });
