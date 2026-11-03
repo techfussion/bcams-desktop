@@ -72,7 +72,10 @@ describe('Device Revocation & Atomic Wipe Verification (C2.5 / L3, L4)', () => {
     fs.writeFileSync(dbKeyPath, Buffer.from('FAKE-ENCRYPTED-DB-KEY'));
   });
 
+  const originalFetch = globalThis.fetch;
+
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     if (rawDb && rawDb.open) {
       try {
         rawDb.close();

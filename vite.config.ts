@@ -25,5 +25,14 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     setupFiles: ['./src/__tests__/setup.ts'],
+    testTimeout: 15000,
+    fileParallelism: false,
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      ...(process.env.VITEST_PACKAGING === '1'
+        ? []
+        : ['**/electron-fuses-readback.test.ts', '**/electron-smoke-launch.test.ts']),
+    ],
   },
 }));

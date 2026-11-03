@@ -26,6 +26,8 @@ describe('Device Heartbeat, Version Enforcement & Kiosk Exit (C2.5 / L3, L4)', (
     decrypt: (ct: string) => Buffer.from(ct, 'hex').toString('utf8'),
   };
 
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, { recursive: true, force: true });
@@ -37,6 +39,7 @@ describe('Device Heartbeat, Version Enforcement & Kiosk Exit (C2.5 / L3, L4)', (
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, { recursive: true, force: true });
     }

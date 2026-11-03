@@ -27,6 +27,8 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     decrypt: (ct: string) => Buffer.from(ct, 'hex').toString('utf8'),
   };
 
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, { recursive: true, force: true });
@@ -38,6 +40,7 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     delete (window as any).bcamsDesktop;
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, { recursive: true, force: true });

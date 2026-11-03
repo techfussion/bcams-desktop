@@ -10,7 +10,7 @@ This document is the authoritative master tracker for the BCAMS engineering prog
 | :--- | :--- | :--- |
 | PRD v1.3, SRS v1.1, System Architecture v1.1, UI/UX Design v1.0 | Done | Markdown documents from earlier planning |
 | Stack decisions: Electron and React Native clients, NestJS, PostgreSQL, Prisma backend | Done | Architecture document |
-| Desktop frontend (Electron, React) | Built, mock-only | As-Built Report, 15 Oct 2026 |
+| Desktop frontend (Electron, React) | Hardened local baseline | Build & test verified clean (58/58 suites, 476/476 tests pass, 0 failed, 0 skipped on 2026-11-03) |
 | Desktop audit prompt and discovery prompt | Done | Reviewed and used |
 | Desktop As-Built Report | Done, with gaps | Missing: offline caching, token handling, IPC validation, where matching happens, backend state |
 | Review of the report: offline-first, security, device identity, audit, credentials | Done | Decisions L1 to L17 in DECISIONS.md |
@@ -58,6 +58,7 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 | C2.7 | Local-first workflows | Build (desktop) | C2.2 to C2.6, and C1.9 for the end-to-end part | Offline workflows pass (54/54 test suites, 413 tests green) | Awaiting human acceptance |
 | C2.8 | Online admin screens and new admin UIs | Build (desktop) | C2.4 | Re-pointed all administrative domains to generated API client; step-up verification on all C1.2 critical actions; 5 new admin workspaces (accounts, audit viewer with chain verification, device console, L12-compliant review queue, fleet sync health); dead code eliminated; zero manual attendance overrides proven via automated tests; 44/44 test suites (304 tests) green | Awaiting human acceptance |
 | C2.R3 | Hardening & Corrections Verification | Build (desktop & backend) | C2.R2, C2.7 | Closed all verification gaps, authored missing C2.7 and C2.R2 handoffs, synchronized signing headers, 403 suspension scoping, Africa/Lagos IANA timezone punctuality & midnight rollover, persistent third-scan daily ledger, Windows boot ID & fast startup guide, ASAR packaging leak elimination, storage & step-up verification, self-rebaseline check-in audit & review queue flag, RFC 8785 Appendix B vectors, auth risk acceptance in DECISIONS.md, concurrent 401 rotation deduplication, flicker root cause proof, and full MSW auth UI suite; 459/459 desktop tests and 486/487 backend tests green | Awaiting human acceptance |
+| G3 | Desktop baseline hygiene and honest verification | Hygiene (desktop) | C2.R3 | 'npm run build' builds packages/core first; .nvmrc pins Node 22.12.0; packaging tests moved to 'test:packaging'; SQLite suites serialized; crash-durability (50 iters, 47.6s) verified; full default 'npm test' verified: 58/58 test files passed, 476/476 tests passed, 0 skipped, 0 failed (2026-11-03) | Awaiting human acceptance |
 | C2.9 | Packaging, signing and update | Build (desktop) | C2.1 | Installer and update smoke test | Not started |
 | C3.1 | Offline failure-injection suite | Verify | Phase 2 | All scenarios pass | Not started |
 | C3.2 | Security verification | Verify | Phase 2 | Every SR has a control and a test | Not started |

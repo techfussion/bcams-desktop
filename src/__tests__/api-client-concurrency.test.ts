@@ -8,12 +8,14 @@
  * - Refresh failure (e.g. reuse detection) causes all pending requests to fail
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RealApiClient, ApiError } from '../api/client';
 
 describe('RealApiClient 401 Concurrency & Rotation Deduplication (Item 15)', () => {
   let mockRefreshToken: ReturnType<typeof vi.fn>;
   let mockGetAccessToken: ReturnType<typeof vi.fn>;
+
+  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -29,6 +31,10 @@ describe('RealApiClient 401 Concurrency & Rotation Deduplication (Item 15)', () 
         },
       },
     };
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
   });
 
   it('triggers exactly one refresh call when multiple concurrent requests receive 401', async () => {

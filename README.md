@@ -112,7 +112,21 @@ npm run electron:dev
 ### Running Tests
 
 ```bash
+# Run default unit, integration, and UI test suites
 npm test
+
+# Run packaged binary launch and fuse readback tests (requires prior npm run electron:build)
+npm run test:packaging
+```
+
+### Continuous Integration (CI)
+
+```bash
+# Standard CI verification (lint, typecheck, and full test suite)
+npm run ci
+
+# Release verification (builds packaged binary and verifies ASAR + security fuses)
+npm run ci:packaging
 ```
 
 ### Type Checking

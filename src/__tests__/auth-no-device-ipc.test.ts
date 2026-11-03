@@ -250,6 +250,13 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
   });
 
   it('TASK 4 & ACCEPTANCE: login against real backend with an unenrolled device works end to end', async () => {
+    process.env.KEY_PROVIDER_MASTER_KEY =
+      process.env.KEY_PROVIDER_MASTER_KEY ||
+      'e9755c9e1ea25194ef64f9bcd1b122a2ff05b94c144d7e55ab0df0b04f4bbf3d';
+    process.env.KEY_STORE_PATH =
+      process.env.KEY_STORE_PATH ||
+      path.resolve(__dirname, '../../../bcams-be/secrets/keystore.json');
+
     const { NestFactory } = require('../../../bcams-be/node_modules/@nestjs/core');
     const { AppModule } = require('../../../bcams-be/dist/src/app.module');
     const { MfaService } = require('../../../bcams-be/dist/src/modules/auth/mfa.service');
