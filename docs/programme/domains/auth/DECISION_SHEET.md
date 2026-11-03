@@ -464,3 +464,4 @@ Authoritative decisions numbered `D-AUTH.1` through `D-AUTH.12` to guide integra
    - Author `scripts/reset-mfa.ts` in `bcams-be` for server operators.
 4. **MSW Test Suite Realignment**:
    - Align all MSW mock handlers to bite-for-byte reflect real backend responses.
+
