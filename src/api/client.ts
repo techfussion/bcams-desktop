@@ -20,6 +20,27 @@ import type {
   AcademicSession, BulkProgressionPreview, BulkProgressionResult,
 } from '@/types';
 
+/**
+ * Authoritative client request headers allow-list strictly aligned with backend CORS allowedHeaders.
+ * Headers not in this allow-list are strictly filtered out to prevent CORS preflight rejection.
+ * Satisfies: Task 4 / SR-031 / C2.1 / I1c.
+ */
+export const ALLOWED_API_HEADERS = [
+  'Content-Type',
+  'Authorization',
+  'X-Request-Id',
+  'X-Device-Id',
+  'X-Device-Signature',
+  'X-Bcams-Signature',
+  'X-Bcams-Timestamp',
+  'X-Bcams-Nonce',
+  'X-Scanner-Serial',
+  'X-Bcams-Scanner-Serial',
+  'X-Client-Device-Id',
+] as const;
+
+export type AllowedApiHeader = typeof ALLOWED_API_HEADERS[number];
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -142,8 +163,6 @@ export class RealApiClient implements BcamsApi {
         if (result && result.signature) {
           return {
             'x-device-id': result.deviceId || '',
-            'x-device-timestamp': timestamp,
-            'x-device-nonce': nonce,
             'x-device-signature': result.signature,
             'x-bcams-signature': result.signature,
             'x-bcams-timestamp': timestamp,
@@ -172,16 +191,23 @@ export class RealApiClient implements BcamsApi {
       ? await this.signDeviceRequest(options.method || 'GET', endpoint, options.body)
       : {};
 
-    const headers: Record<string, string> = {
+    const rawHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'X-Client-Platform': 'bcams-desktop',
       ...deviceHeaders,
       ...((options.headers as Record<string, string>) || {}),
     };
 
     if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+      rawHeaders['Authorization'] = `Bearer ${token}`;
+    }
+
+    // Filter headers to strictly send only headers in ALLOWED_API_HEADERS (case-insensitive check)
+    const allowedSet = new Set(ALLOWED_API_HEADERS.map((h) => h.toLowerCase()));
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawHeaders)) {
+      if (allowedSet.has(key.toLowerCase()) && value !== undefined && value !== null) {
+        headers[key] = String(value);
+      }
     }
 
     let response: Response;

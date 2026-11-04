@@ -97,9 +97,9 @@ describe('Dual-Factor HTTP Request Signing (C2.5 / SR-001)', () => {
     expect(interceptedHeaders).not.toBeNull();
     expect(interceptedMethod).toBe('POST');
     const devId = interceptedHeaders!.get('x-device-id');
-    const devTimestamp = interceptedHeaders!.get('x-device-timestamp');
-    const devNonce = interceptedHeaders!.get('x-device-nonce');
-    const devSig = interceptedHeaders!.get('x-device-signature');
+    const devTimestamp = interceptedHeaders!.get('x-bcams-timestamp') || interceptedHeaders!.get('x-device-timestamp');
+    const devNonce = interceptedHeaders!.get('x-bcams-nonce') || interceptedHeaders!.get('x-device-nonce');
+    const devSig = interceptedHeaders!.get('x-device-signature') || interceptedHeaders!.get('x-bcams-signature');
 
     expect(devId).toBe(deviceId);
     expect(devTimestamp).toBeTruthy();

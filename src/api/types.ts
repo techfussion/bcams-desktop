@@ -153,3 +153,5 @@ export interface BcamsApi {
   getAlerts(): Promise<any[]>;
   getAlertsSummary(): Promise<any>;
 }
+
+export type { AllowedApiHeader } from './client';

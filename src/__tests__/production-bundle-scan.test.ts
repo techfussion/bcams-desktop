@@ -87,12 +87,20 @@ describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {
   it('verifies index.html specifies strict CSP with app protocol and connect-src boundary', () => {
     const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
 
-    // Strict CSP meta tag
-    expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain("default-src 'none'");
-    expect(html).toContain("script-src 'self'");
-    expect(html).toContain("frame-ancestors 'none'");
-    expect(html).toContain('connect-src');
+    // CSP meta tag removed to prevent duplicate/restrictive policy collision with header (I1c)
+    expect(html).not.toContain('http-equiv="Content-Security-Policy"');
+    expect(html).not.toContain('connect-src');
+
+    // Authoritative CSP header policy verified from security-config
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getCspPolicy } = require('../../electron/security-config');
+    const headerCsp = getCspPolicy({ isPackaged: true, apiUrl: 'https://api.institution.edu' });
+    expect(headerCsp).toContain("default-src 'none'");
+    expect(headerCsp).toContain("script-src 'self'");
+    expect(headerCsp).toContain("frame-ancestors 'none'");
+    expect(headerCsp).toContain("connect-src 'self' https://api.institution.edu wss://api.institution.edu;");
+    expect(headerCsp).not.toContain('*');
+    expect(headerCsp).not.toContain('localhost');
 
     // Remote fonts CDN removed
     expect(html).not.toContain('fonts.googleapis.com');

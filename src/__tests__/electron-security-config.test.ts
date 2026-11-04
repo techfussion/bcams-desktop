@@ -117,6 +117,8 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
       const indexContent = fs.readFileSync(indexPath, 'utf8');
       expect(indexContent).not.toContain('http://localhost:8000');
       expect(indexContent).not.toContain('https://api.bcams.institution.edu');
+      expect(indexContent).not.toContain('http-equiv="Content-Security-Policy"');
+      expect(indexContent).not.toContain('connect-src');
     });
   });
 
