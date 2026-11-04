@@ -9,7 +9,6 @@ export interface LoginResponseContract {
   accessToken: string;
   refreshToken?: string;
   mfaRequired: boolean;
-  mfaToken?: string;
   user?: {
     id: string;
     username?: string;

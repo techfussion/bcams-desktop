@@ -15,8 +15,11 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
+import { MemoryRouter } from 'react-router-dom';
 import { StepUpModal } from '../components/auth/step-up-modal';
 import { MfaEnrollmentModal } from '../components/auth/mfa-enrollment-modal';
+import { LoginPage } from '../pages/auth/login';
+import { useAuthStore } from '../stores/auth-store';
 import { TokenManager } from '../../electron/auth/token-manager';
 import { api } from '../api';
 
@@ -364,6 +367,184 @@ describe('Auth Contract Fixes (Chunk I1a)', () => {
       expect(res.status).toBe(200);
       expect(typeof data.accessToken).toBe('string');
       expect(typeof data.refreshToken).toBe('string');
+    });
+  });
+
+  // ─── 5. RECORDED REAL BACKEND LOGIN RESPONSE & DESKTOP LOGIN UI (Task 4) ──
+  describe('Login Screen Following Recorded Real Backend Contract', () => {
+    let mockStoreTokens: ReturnType<typeof vi.fn>;
+
+    // Exact response recorded from real run against container (http://127.0.0.1:3000/auth/login)
+    const REAL_RECORDED_CHALLENGE = {
+      mfaRequired: true,
+      user: {
+        id: 'e17b4889-400d-4a2f-8839-5735970b46cb',
+        username: 'superadmin_dev',
+        role: 'SUPER_ADMINISTRATOR',
+      },
+    };
+
+    const REAL_RECORDED_AUTHENTICATED = {
+      accessToken: 'real-recorded-jwt-access-token-xyz',
+      refreshToken: 'ea4ec964816f90ca35d419958b21922b7619fd109185c1811d0654a27ff4094c',
+      user: {
+        id: 'e17b4889-400d-4a2f-8839-5735970b46cb',
+        username: 'superadmin_dev',
+        role: 'SUPER_ADMINISTRATOR',
+        personId: 'cc7abb1f-f680-4e00-9bb9-48f87f5d2ec8',
+      },
+    };
+
+    beforeEach(() => {
+      cleanup();
+      mockStoreTokens = vi.fn().mockResolvedValue({ success: true });
+      vi.spyOn(api, 'getCurrentUser').mockResolvedValue({
+        id: 'e17b4889-400d-4a2f-8839-5735970b46cb',
+        username: 'superadmin_dev',
+        role: 'SUPER_ADMINISTRATOR',
+      } as any);
+
+      (globalThis as any).window.bcamsDesktop = {
+        auth: {
+          storeTokens: mockStoreTokens,
+          getAccessToken: vi.fn().mockResolvedValue(null),
+          refreshToken: vi.fn(),
+          onSessionExpired: vi.fn(() => () => {}),
+        },
+        device: {
+          signRequest: vi.fn().mockResolvedValue(null),
+        },
+      };
+
+      useAuthStore.setState({
+        user: null,
+        isAuthenticated: false,
+        isLoading: false,
+        isLocked: false,
+        mfaPending: null,
+      });
+    });
+
+    afterEach(() => {
+      cleanup();
+      vi.restoreAllMocks();
+    });
+
+    it('transitions to Two-Factor Verification when backend returns recorded real MFA challenge', async () => {
+      vi.spyOn(api as any, 'login').mockResolvedValueOnce(REAL_RECORDED_CHALLENGE as any);
+
+      render(
+        <MemoryRouter initialEntries={['/login']}>
+          <LoginPage />
+        </MemoryRouter>
+      );
+
+      // Verify initial sign-in form
+      const usernameInput = screen.getByLabelText(/Email Address or Staff ID/i);
+      const passwordInput = screen.getByLabelText(/^Password$/i);
+      const submitBtn = screen.getByRole('button', { name: /Sign In/i });
+
+      fireEvent.change(usernameInput, { target: { value: 'superadmin_dev' } });
+      fireEvent.change(passwordInput, { target: { value: 'Password123!' } });
+      fireEvent.click(submitBtn);
+
+      // Verify transition to MFA challenge screen
+      await waitFor(() => {
+        expect(screen.getByText('Two-Factor Verification')).toBeTruthy();
+        expect(screen.getByText(/Enter the 6-digit code from your authenticator application/i)).toBeTruthy();
+        expect(screen.getByText(/6-Digit Authenticator TOTP Code/i)).toBeTruthy();
+        expect(screen.getByPlaceholderText('123456')).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Verify & Enter/i })).toBeTruthy();
+      });
+
+      // Verify auth-store state
+      const state = useAuthStore.getState();
+      expect(state.isAuthenticated).toBe(false);
+      expect(state.mfaPending).toEqual({
+        usernameOrEmail: 'superadmin_dev',
+        requiresEnrollment: undefined,
+      });
+    });
+
+    it('submits TOTP code and stores tokens in main process on successful 2-step verification', async () => {
+      const mockLogin = vi.spyOn(api as any, 'login')
+        .mockResolvedValueOnce(REAL_RECORDED_CHALLENGE as any)
+        .mockResolvedValueOnce(REAL_RECORDED_AUTHENTICATED as any);
+
+      render(
+        <MemoryRouter initialEntries={['/login']}>
+          <LoginPage />
+        </MemoryRouter>
+      );
+
+      // Step 1: Initial credential submit
+      fireEvent.change(screen.getByLabelText(/Email Address or Staff ID/i), {
+        target: { value: 'superadmin_dev' },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password$/i), {
+        target: { value: 'Password123!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+
+      // Wait for MFA input
+      const totpInput = await screen.findByPlaceholderText('123456');
+      expect(totpInput).toBeTruthy();
+
+      // Step 2: Submit 6-digit TOTP code
+      fireEvent.change(totpInput, { target: { value: '952323' } });
+      fireEvent.click(screen.getByRole('button', { name: /Verify & Enter/i }));
+
+      await waitFor(() => {
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+        expect(mockLogin).toHaveBeenLastCalledWith({
+          usernameOrEmail: 'superadmin_dev',
+          password: 'Password123!',
+          totpCode: '952323',
+          recoveryCode: undefined,
+        });
+      });
+    });
+
+    it('supports switching to recovery code input and submitting recoveryCode', async () => {
+      const mockLogin = vi.spyOn(api as any, 'login')
+        .mockResolvedValueOnce(REAL_RECORDED_CHALLENGE as any)
+        .mockResolvedValueOnce(REAL_RECORDED_AUTHENTICATED as any);
+
+      render(
+        <MemoryRouter initialEntries={['/login']}>
+          <LoginPage />
+        </MemoryRouter>
+      );
+
+      // Trigger MFA challenge
+      fireEvent.change(screen.getByLabelText(/Email Address or Staff ID/i), {
+        target: { value: 'superadmin_dev' },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password$/i), {
+        target: { value: 'Password123!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+
+      // Wait for MFA challenge UI and switch button
+      const switchBtn = await screen.findByText(/Lost authenticator\? Use recovery code/i);
+      fireEvent.click(switchBtn);
+
+      const recoveryInput = await screen.findByPlaceholderText('XXXX-XXXX');
+      expect(recoveryInput).toBeTruthy();
+
+      // Submit recovery code
+      fireEvent.change(recoveryInput, { target: { value: '7D56FA59CA' } });
+      fireEvent.click(screen.getByRole('button', { name: /Verify & Enter/i }));
+
+      await waitFor(() => {
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+        expect(mockLogin).toHaveBeenLastCalledWith({
+          usernameOrEmail: 'superadmin_dev',
+          password: 'Password123!',
+          totpCode: undefined,
+          recoveryCode: '7D56FA59CA',
+        });
+      });
     });
   });
 });
