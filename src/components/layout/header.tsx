@@ -30,7 +30,7 @@ export function Header({ title, subtitle, actions }: HeaderProps) {
 
       {/* Right: Status + Actions */}
       <div className="flex items-center gap-4">
-        {/* Workstation Sync Status: ONLY for active capture workstations (Section 23) */}
+        {/* Workstation Sync Status: ONLY for active capture workstations) */}
         {isCapturer && (
           <button
             onClick={useSyncStore.getState().openSyncModal}

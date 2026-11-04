@@ -1,7 +1,7 @@
 /**
- * BCAMS Desktop — Argon2id Worker Thread (Item 8 / O9)
+ * BCAMS Desktop — Argon2id Worker Thread
  *
- * Executes CPU- and memory-intensive Argon2id hashing (64 MiB, 3 iterations)
+ * Executes CPU- and memory-intensive Argon2id hashing
  * off the Electron main event loop in a dedicated worker thread.
  */
 

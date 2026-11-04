@@ -1,8 +1,8 @@
 /**
- * BCAMS Desktop — Offline Credential Verifier (C2.3 / O9)
+ * BCAMS Desktop — Offline Credential Verifier
  *
  * Implements Argon2id password hashing and verification using WebAssembly (hash-wasm).
- * Enforces OWASP-aligned parameters and account lockout after capped failed attempts (O9).
+ * Enforces OWASP-aligned parameters and account lockout after capped failed attempts.
  */
 
 const crypto = require('crypto');
@@ -13,7 +13,7 @@ const { argon2id } = require('hash-wasm');
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
-// OWASP Password Storage Cheat Sheet Tier (C2.R1 / Requirement 13)
+// OWASP Password Storage Cheat Sheet Tier
 // 64 MiB (65536 KiB), 3 iterations, 1 parallelism, overridable via configuration/environment
 const DEFAULT_ARGON2_PARAMS = {
   iterations: Number(process.env.BCAMS_ARGON2_ITERATIONS) || 3,
@@ -23,7 +23,7 @@ const DEFAULT_ARGON2_PARAMS = {
 };
 
 /**
- * Executes Argon2id computation in a dedicated worker thread (Item 8 / O9).
+ * Executes Argon2id computation in a dedicated worker thread.
  * Keeps main Electron process event loop unblocked.
  * @private
  * @param {object} task

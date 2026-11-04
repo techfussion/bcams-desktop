@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Outbox Repository (C2.3 / SR-031)
+ * BCAMS Desktop — Outbox Repository
  *
  * Manages outbox event persistence and device hash-chain state.
  * All mutations execute against the main process's encrypted SQLite database.
@@ -76,7 +76,7 @@ function markEventState(db, id, state, errorMessage = null) {
 }
 
 /**
- * Deletes an event after server acknowledgement per RFC 8785 / C2.2 contract.
+ * Deletes an event after server acknowledgement.
  * @param {import('better-sqlite3-multiple-ciphers').Database} db
  * @param {string} id
  */
@@ -143,7 +143,7 @@ function updateHashChainState(db, deviceId, sequenceNumber, hash) {
 }
 
 /**
- * Re-baselines the local hash chain after database recovery/loss (Requirement 13).
+ * Re-baselines the local hash chain after database recovery/loss.
  * @param {import('better-sqlite3-multiple-ciphers').Database} db
  * @param {string} deviceId
  * @param {number} serverLastSequence
@@ -163,7 +163,7 @@ function rebaselineHashChain(db, deviceId, serverLastSequence, serverLastHash) {
 
 /**
  * Atomically reads chain tip, assigns sequence number, signs canonical payload,
- * computes event hash, and writes event and updated chain state inside a single immediate write transaction (Item 5 / L3 / L5).
+ * computes event hash, and writes event and updated chain state inside a single immediate write transaction.
  *
  * @param {import('better-sqlite3-multiple-ciphers').Database|any} dbOrEncDb
  * @param {object} params
@@ -254,7 +254,7 @@ async function appendOutboxEventTransaction(dbOrEncDb, params, customMutex = nul
     } catch (err) {
       try {
         rawDb.prepare('ROLLBACK').run();
-      } catch {}
+      } catch { }
       throw err;
     }
   };

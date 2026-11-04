@@ -3,8 +3,6 @@
  * 
  * Enforces channel allowlisting, sender origin verification, payload schema
  * validation, and redacted error handling for all Electron IPC handlers.
- * 
- * Satisfies: SR-032, SR-036, Locked Decision L7.
  */
 
 const {
@@ -60,7 +58,7 @@ function registerSecureIpcHandler(ipcMain, channel, handler, logger = defaultLog
       throw new Error(`Bad Request: ${validation.error}`);
     }
 
-    // 2b. Device Mode & Active Status Boundary Enforcement (Locked Decisions L3, L4)
+    // 2b. Device Mode & Active Status Boundary Enforcement
     if (globalDeviceManager && typeof globalDeviceManager.assertChannelAllowed === 'function') {
       try {
         globalDeviceManager.assertChannelAllowed(channel);

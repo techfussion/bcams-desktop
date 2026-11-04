@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Auth API Response Contracts (Chunk I1a / F-058)
+ * BCAMS Desktop — Auth API Response Contracts
  *
  * Explicitly typed contracts matching the backend OpenAPI specifications.
  * Enforces contract alignment across RealApiClient and Mock Service Worker (MSW) handlers.

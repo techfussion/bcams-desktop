@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — MFA Enrollment Modal (C2.4 / L8)
+ * BCAMS Desktop — MFA Enrollment Modal
  *
  * Guides users through mandatory or opt-in TOTP MFA enrollment,
  * displaying secret key, QR code, and single-use emergency recovery codes.

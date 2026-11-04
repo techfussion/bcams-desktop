@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Device Key Manager (C2.5 / Locked Decisions L3, L4 / SR-001, SR-031, SR-032)
+ * BCAMS Desktop — Device Key Manager
  *
  * Manages the device cryptographic identity:
  * - ECDSA P-256 (prime256v1 / secp256r1) key pair generation
@@ -340,7 +340,7 @@ class DeviceKeyManager {
       } catch (err) {
         try {
           fs.unlinkSync(this.keyFilePath);
-        } catch {}
+        } catch { }
       }
     }
   }

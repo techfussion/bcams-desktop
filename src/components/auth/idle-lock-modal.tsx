@@ -10,7 +10,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Lock, LogOut, ShieldAlert, Loader2 } from 'lucide-react';
+import { LogOut, ShieldAlert, Loader2 } from 'lucide-react';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -73,12 +73,9 @@ export function IdleLockModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-card w-full max-w-md rounded-2xl border shadow-2xl p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-card w-full max-w-md rounded-xl border shadow-2xl p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-200">
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shadow-inner">
-            <Lock className="w-7 h-7" />
-          </div>
           <h2 className="text-xl font-bold tracking-tight text-foreground">Session Locked</h2>
           <p className="text-xs text-muted-foreground">
             Locked due to inactivity. Re-authenticate as{' '}

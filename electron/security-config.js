@@ -3,8 +3,6 @@
  * 
  * Centralized security constants, webPreferences, CSP policies, Electron fuses,
  * IPC validation schemas, asset path resolution, and navigation guards.
- * 
- * Satisfies: SR-031, SR-032, SR-036, Locked Decision L7.
  */
 const path = require('path');
 const crypto = require('crypto');
@@ -74,7 +72,7 @@ function getCspPolicy({ isPackaged = true, apiUrl = '' } = {}) {
           connectOrigins.push(wsOrigin);
         }
       }
-    } catch {}
+    } catch { }
   }
 
   return [
@@ -155,7 +153,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
 ]);
 
 /**
- * Three explicit channel classes (Task 1 / C2.5 Hardening):
+ * Three explicit channel classes:
  * - PUBLIC: no session, no device
  * - USER: valid user session, no device
  * - DEVICE_CAPABILITY: active enrolled device of the right type

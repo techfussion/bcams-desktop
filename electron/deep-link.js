@@ -2,7 +2,7 @@
  * BCAMS Desktop — Deep-Link Protocol Handler
  * 
  * Strict parsing and origin validation for bcams:// deep links.
- * Used for account activation and password resets (C2.4).
+ * Used for account activation and password resets.
  * 
  * SECURITY NOTICE:
  * The email parameter is strictly dropped from activation deep links to prevent

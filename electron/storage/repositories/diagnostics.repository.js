@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Diagnostics Repository (C2.3)
+ * BCAMS Desktop — Diagnostics Repository
  *
  * Persists internal queue and sync diagnostics for forensic investigation
  * and administrative inspection.

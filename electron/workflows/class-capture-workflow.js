@@ -1,10 +1,10 @@
 /**
- * BCAMS Desktop — Workstation Class Capture Workflow (C2.7 / Part B / L5, L10, L17, O1, O2)
+ * BCAMS Desktop — Workstation Class Capture Workflow
  *
  * Implements class session attendance capture on Workstation devices:
- * - Online-only enforcement per Locked Decision L17 (desktop class capture is strictly online-only)
- * - Workstations block captures when 7-day lease is expired (Decision O2)
- * - Geofence enforcement per L10 and O1:
+ * - Online-only enforcement (desktop class capture is strictly online-only)
+ * - Workstations block captures when 7-day lease is expired 
+ * - Geofence enforcement:
  *   - Unknown / unacquired location blocks session capture
  *   - Known outside approved venue perimeter is rejected outright with reason
  * - Biometric quality minimum verification (score >= 50)
@@ -71,7 +71,7 @@ class ClassCaptureWorkflow {
   }
 
   /**
-   * Retrieves minimum biometric quality threshold from local policy or template cache manager (Item 8).
+   * Retrieves minimum biometric quality threshold from local policy or template cache manager.
    */
   getQualityThreshold() {
     const rawDb = this.encDb.getRawDb();
@@ -85,7 +85,7 @@ class ClassCaptureWorkflow {
           if (typeof parsed.biometricQualityMinimum === 'number') return parsed.biometricQualityMinimum;
           if (typeof parsed.qualityThreshold === 'number') return parsed.qualityThreshold;
         }
-      } catch {}
+      } catch { }
     }
     return this.templateCacheManager ? this.templateCacheManager.getQualityMinimum() : 50;
   }
@@ -139,7 +139,7 @@ class ClassCaptureWorkflow {
         let payload = {};
         try {
           payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
-        } catch {}
+        } catch { }
 
         if (payload.studentId === studentPersonId || payload.studentPersonId === studentPersonId) {
           return true;
@@ -210,7 +210,7 @@ class ClassCaptureWorkflow {
    * @returns {Promise<object>} Outcome response for the UI presentation layer
    */
   async captureClassAttendance(req) {
-    // 1. Device Mode Boundary Assertion (Locked Decision L3, L4)
+    // 1. Device Mode Boundary Assertion
     if (this.deviceManager) {
       const mode = this.deviceManager.getMode() || this.deviceManager.getState().deviceRole;
       if (mode && mode !== 'WORKSTATION') {
@@ -218,19 +218,18 @@ class ClassCaptureWorkflow {
       }
     }
 
-    // 2. Online-Only Enforcement (Locked Decision L17)
+    // 2. Online-Only Enforcement
     // "desktop class-session capture works online only."
     if (!this.isOnline()) {
       return {
         success: false,
         status: 'OFFLINE_REFUSED',
         reason: 'OFFLINE_REFUSED',
-        message: 'Class session capture is online-only on workstations per institutional policy (L17). Please connect to the campus network.',
+        message: 'Class session capture is online-only on workstations per institutional policy. Please connect to the campus network.',
       };
     }
 
-    // 3. Workstation Offline Lease Expiry Check (Decision O2)
-    // "workstations block new captures"
+    // 3. Workstation Offline Lease Expiry Check
     const lease = this.checkLeaseStatus();
     if (lease.isExpired) {
       return {
@@ -241,8 +240,7 @@ class ClassCaptureWorkflow {
       };
     }
 
-    // 4. Geofence Verification (Locked Decision L10 & Open Decision O1)
-    // "known to be outside is rejected (L10) and unknown blocks session start, with no extra location engineering"
+    // 4. Geofence Verification
     if (req.venueCoordinates) {
       const coords = req.coordinates;
       if (!coords || coords.latitude === undefined || coords.latitude === null || coords.longitude === undefined || coords.longitude === null) {
@@ -274,7 +272,7 @@ class ClassCaptureWorkflow {
       }
     }
 
-    // 5. Biometric Capture Quality Score from Policy (Item 8 / Rule R-016 / SRS FR-2.2)
+    // 5. Biometric Capture Quality Score from Policy
     const quality = req.qualityScore !== undefined ? req.qualityScore : 100;
     const qualityMin = this.getQualityThreshold();
     if (quality < qualityMin) {
@@ -287,7 +285,7 @@ class ClassCaptureWorkflow {
       };
     }
 
-    // 6. Biometric Identification: Local 1:N matching with Online Server Fallback (L2)
+    // 6. Biometric Identification: Local 1:N matching with Online Server Fallback
     let studentId = req.studentPersonId || null;
     let matchScore = 100;
 
@@ -298,7 +296,7 @@ class ClassCaptureWorkflow {
         studentId = localMatch.personId;
         matchScore = localMatch.score || 100;
       } else if (this.networkPort && this.isOnline()) {
-        // 6b. Fall back to server identify if person outside local scope and device is online (L2)
+        // 6b. Fall back to server identify if person outside local scope and device is online
         try {
           const serverRes = await this.networkPort.send({
             method: 'POST',
@@ -313,7 +311,7 @@ class ClassCaptureWorkflow {
             studentId = serverRes.data.personId;
             matchScore = serverRes.data.score || 100;
           }
-        } catch {}
+        } catch { }
       }
     }
 
@@ -360,7 +358,7 @@ class ClassCaptureWorkflow {
     const studentName = studentProfile?.fullName || studentProfile?.name || 'Student';
     const matricNumber = studentProfile?.matricNumber || studentProfile?.registrationNumber || 'MATRIC';
 
-    // 9. Atomic Event Creation & Chaining (Item 5 / L3 / L5 / L17)
+    // 9. Atomic Event Creation & Chaining
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
       deviceId,
@@ -389,7 +387,7 @@ class ClassCaptureWorkflow {
     if (this.pushEngine && this.isOnline()) {
       Promise.resolve()
         .then(() => this.pushEngine.pushBatch(10))
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return {

@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Encrypted Database Engine (C2.3 / SR-031 / SR-032)
+ * BCAMS Desktop — Encrypted Database Engine
  *
  * Encrypted SQLite persistence layer using SQLCipher via better-sqlite3-multiple-ciphers.
  * Features:
@@ -68,7 +68,7 @@ class EncryptedDatabase {
       } catch (err) {
         try {
           this.rawDb.prepare('ROLLBACK').run();
-        } catch {}
+        } catch { }
         throw err;
       }
     });
@@ -92,7 +92,7 @@ class EncryptedDatabase {
     try {
       keyHex = this.keyManager.getOrCreateKey();
     } catch (err) {
-      // Failed unwrap surfaces locked state; NEVER quarantine or regenerate key (Item 10)
+      // Failed unwrap surfaces locked state; NEVER quarantine or regenerate key
       if (err instanceof DatabaseLockedError || err.name === 'DatabaseLockedError' || err.code === 'DATABASE_LOCKED') {
         throw err;
       }
@@ -115,7 +115,7 @@ class EncryptedDatabase {
         this._openAndVerify(keyHex);
       } else {
         if (this.rawDb) {
-          try { this.rawDb.close(); } catch {}
+          try { this.rawDb.close(); } catch { }
           this.rawDb = null;
         }
 
@@ -188,20 +188,20 @@ class EncryptedDatabase {
    */
   _openAndVerify(keyHex) {
     if (this.rawDb) {
-      try { this.rawDb.close(); } catch {}
+      try { this.rawDb.close(); } catch { }
       this.rawDb = null;
     }
 
     this.rawDb = new Database(this.dbFilePath);
 
-    // Apply SQLCipher pragma and 256-bit key format per Requirement 13
+    // Apply SQLCipher pragma and 256-bit key format
     this.rawDb.pragma("cipher = 'sqlcipher'");
     this.rawDb.pragma(`key = "x'${keyHex}'"`);
 
     // Enable WAL mode for high concurrency
     this.rawDb.pragma('journal_mode = WAL');
 
-    // PRAGMA synchronous = FULL justified for zero-loss outbox commit durability (Item 12 & 13)
+    // PRAGMA synchronous = FULL justified for zero-loss outbox commit durability
     this.rawDb.pragma('synchronous = FULL');
 
     // Enforce relational foreign key constraints
@@ -223,7 +223,7 @@ class EncryptedDatabase {
    */
   _quarantineCorruptedFile() {
     if (this.rawDb) {
-      try { this.rawDb.close(); } catch {}
+      try { this.rawDb.close(); } catch { }
       this.rawDb = null;
     }
 
@@ -244,11 +244,11 @@ class EncryptedDatabase {
     // Also move WAL and SHM files if present
     const walPath = `${this.dbFilePath}-wal`;
     if (fs.existsSync(walPath)) {
-      try { fs.renameSync(walPath, `${quarantinePath}-wal`); } catch {}
+      try { fs.renameSync(walPath, `${quarantinePath}-wal`); } catch { }
     }
     const shmPath = `${this.dbFilePath}-shm`;
     if (fs.existsSync(shmPath)) {
-      try { fs.renameSync(shmPath, `${quarantinePath}-shm`); } catch {}
+      try { fs.renameSync(shmPath, `${quarantinePath}-shm`); } catch { }
     }
   }
 
@@ -301,7 +301,7 @@ class EncryptedDatabase {
 
     const salt = crypto.randomBytes(16);
     const iv = crypto.randomBytes(12); // 96-bit IV for AES-GCM
-    // PBKDF2 parameters: HMAC-SHA256, 600,000 iterations per Requirement 13
+    // PBKDF2 parameters: HMAC-SHA256, 600,000 iterations
     const iterations = 600000;
     const key = crypto.pbkdf2Sync(passkey, salt, iterations, 32, 'sha256');
 
@@ -334,7 +334,7 @@ class EncryptedDatabase {
   }
 
   /**
-   * Imports previously exported encrypted events into the local outbox (Requirement 13).
+   * Imports previously exported encrypted events into the local outbox.
    * @param {string} importFilePath Path to .bcams-enc file
    * @param {string} passkey Admin encryption passkey
    * @returns {{ importedCount: number }}

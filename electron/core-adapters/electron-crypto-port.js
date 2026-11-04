@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Electron CryptoPort Adapter (C2.7 / Part A / L13)
+ * BCAMS Desktop — Electron CryptoPort Adapter
  *
  * Implements the CryptoPort interface from @bcams/core using Node.js crypto.
  * Conforms bit-for-bit to central server DeviceCryptoService:

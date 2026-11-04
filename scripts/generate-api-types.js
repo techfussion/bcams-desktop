@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * BCAMS Desktop — OpenAPI Type Generator (C2.4 / L7)
+ * BCAMS Desktop — OpenAPI Type Generator
  *
- * Reads the frozen OpenAPI v1 specification, ensures distinct operationIds across
+ * Reads the OpenAPI v1 specification, ensures distinct operationIds across
  * route aliases, and generates strictly typed interfaces via openapi-typescript.
  */
 

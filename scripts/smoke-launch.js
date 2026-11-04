@@ -4,8 +4,6 @@
  * Instantiates the Electron runtime, verifies process versions,
  * evaluates webPreferences in both packaged and unpackaged modes,
  * creates a BrowserWindow, checks DevTools status, and exits cleanly.
- * 
- * Satisfies: Requirement 6.
  */
 const electron = require('electron');
 
@@ -30,7 +28,7 @@ async function runSmokeLaunch() {
   console.log(`[Version] Node.js:  ${process.versions.node}`);
   console.log(`[Version] V8:       ${process.versions.v8}`);
   console.log(`[State] app.isPackaged: ${app.isPackaged}`);
-  
+
   const packagedWebPrefs = getWebPreferences({ isPackaged: true });
   console.log('\n[WebPreferences: Packaged Production]');
   console.log(JSON.stringify(packagedWebPrefs, null, 2));

@@ -1,8 +1,7 @@
 /**
- * BCAMS Desktop — Database Migrations & Versioning (C2.3)
+ * BCAMS Desktop — Database Migrations & Versioning
  *
  * Implements versioned schema migrations with pre-migration backup and rollback.
- * Covers all 11 required tables per SR-031 / SR-032 / L1 / L2.
  */
 
 const fs = require('fs');
@@ -200,14 +199,14 @@ function getCurrentVersion(db) {
 }
 
 /**
- * Purges old backups per Decision O7 retention schedule (30-day retention).
+ * Purges old backups per retention schedule (30-day retention).
  * @param {string} backupsDir
  */
 function purgeOldBackups(backupsDir) {
   try {
     if (!fs.existsSync(backupsDir)) return;
     const now = Date.now();
-    const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days per Decision O7
+    const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
     const files = fs.readdirSync(backupsDir)
       .filter((f) => f.endsWith('.bak'))
       .map((f) => {
@@ -216,13 +215,13 @@ function purgeOldBackups(backupsDir) {
       })
       .sort((a, b) => b.mtime - a.mtime);
 
-    // Retain backups within 30-day window per Decision O7; purge older ones (retaining at least latest 1)
+    // Retain backups within 30-day window; purge older ones (retaining at least latest 1)
     for (let i = 1; i < files.length; i++) {
       if (now - files[i].mtime > RETENTION_MS || i >= 10) {
-        try { fs.unlinkSync(files[i].file); } catch {}
+        try { fs.unlinkSync(files[i].file); } catch { }
       }
     }
-  } catch {}
+  } catch { }
 }
 
 /**
@@ -239,7 +238,7 @@ function createPreMigrationBackup(dbPath, currentVersion, db) {
     fs.mkdirSync(backupsDir, { recursive: true });
   }
 
-  // Purge old backups per Decision O7 retention schedule
+  // Purge old backups per retention schedule
   purgeOldBackups(backupsDir);
 
   const backupFileName = `bcams-data.v${currentVersion}.bak`;
@@ -260,7 +259,7 @@ function createPreMigrationBackup(dbPath, currentVersion, db) {
   if (db && typeof db.pragma === 'function') {
     try {
       db.pragma('wal_checkpoint(TRUNCATE)');
-    } catch {}
+    } catch { }
   }
 
   // If the DB file exists on disk, perform a copy

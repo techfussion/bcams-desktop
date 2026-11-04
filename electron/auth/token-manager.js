@@ -1,8 +1,8 @@
 /**
- * BCAMS Desktop — Main Process Token Manager (C2.4 / L7 / L8)
+ * BCAMS Desktop — Main Process Token Manager
  *
  * Centralizes authentication token lifecycle management in the Electron main process:
- * - Access token kept strictly in memory (never written to disk or localStorage)
+ * - Access token kept in memory (never written to disk or localStorage)
  * - Refresh token encrypted at rest via safeStorage (DPAPI/Keychain)
  * - Central token rotation with refresh reuse detection
  * - Immediate sign-out and token purge on reuse failure or expiry
@@ -28,7 +28,7 @@ class TokenManager {
     this.safeStorage = safeStorageEngine;
     this.getMainWindow = options.getMainWindow || (() => null);
 
-    // In-memory access token strictly isolated from disk
+    // In-memory access token isolated from disk
     this.accessToken = null;
     this._inFlightRotatePromise = null;
   }
@@ -121,7 +121,7 @@ class TokenManager {
         const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
         return payload.accountId || payload.sub || payload.id || null;
       }
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -133,7 +133,7 @@ class TokenManager {
     if (fs.existsSync(this.tokenStoragePath)) {
       try {
         fs.unlinkSync(this.tokenStoragePath);
-      } catch {}
+      } catch { }
     }
   }
 
@@ -171,7 +171,7 @@ class TokenManager {
           // Full rotation: store both new access token and rotated safeStorage refresh token
           this.storeTokens(response.accessToken, response.refreshToken);
         } else {
-          // Grace redemption (F-057): update access token only, keep existing safeStorage refresh token
+          // Grace redemption: update access token only, keep existing safeStorage refresh token
           this.accessToken = response.accessToken;
         }
 

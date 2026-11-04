@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   startScannerCapture: (options) => ipcRenderer.invoke('scanner:startCapture', options),
   cancelScannerCapture: () => ipcRenderer.invoke('scanner:cancelCapture'),
 
-  // Scanner Port Hardware Abstraction (C2.6 / L14)
+  // Scanner Port Hardware Abstraction
   scanner: {
     getStatus: () => ipcRenderer.invoke('scanner:getStatus'),
     connect: (transport) => ipcRenderer.invoke('scanner:connect', transport),
@@ -54,10 +54,10 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   // Device Telemetry
   getDeviceInfo: () => ipcRenderer.invoke('device:getInfo'),
 
-  // Authentication & Deep-Link Payload (C2.4)
+  // Authentication & Deep-Link Payload 
   getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
 
-  // Authentication & Token Management in Main Process (C2.4 / L7 / L8)
+  // Authentication & Token Management in Main Process
   auth: {
     getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
     storeTokens: (accessToken, refreshToken) => ipcRenderer.invoke('auth:storeTokens', accessToken, refreshToken),
@@ -73,7 +73,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     },
   },
 
-  // Local Data & Repositories (C2.3) — Typed IPC endpoints, zero raw SQL
+  // Local Data & Repositories
   db: {
     getOutboxStatus: () => ipcRenderer.invoke('db:getOutboxStatus'),
     getReferenceData: (collection, itemId) => ipcRenderer.invoke('db:getReferenceData', collection, itemId),
@@ -82,7 +82,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     exportUnsyncedEvents: (passkey, exportPath) => ipcRenderer.invoke('db:exportUnsyncedEvents', passkey, exportPath),
   },
 
-  // Device Identity, Mode & Enrollment (C2.5 / Locked Decisions L3, L4)
+  // Device Identity, Mode & Enrollment
   device: {
     getStatus: () => ipcRenderer.invoke('device:getStatus'),
     enroll: (enrollmentCode, scannerSerial) => ipcRenderer.invoke('device:enroll', enrollmentCode, scannerSerial),
@@ -101,12 +101,12 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     },
   },
 
-  // Gate Terminal Kiosk (C2.5 / Locked Decision L4)
+  // Gate Terminal Kiosk
   kiosk: {
     exit: (adminPin) => ipcRenderer.invoke('kiosk:exit', adminPin),
   },
 
-  // Gate Operations (C2.5)
+  // Gate Operations
   gate: {
     clock: (payload) => ipcRenderer.invoke('gate:clock', payload),
     getTerminalState: () => ipcRenderer.invoke('gate:getTerminalState'),

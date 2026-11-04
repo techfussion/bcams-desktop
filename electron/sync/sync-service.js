@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Main Process Sync Service (Item 3 / C2.7 / L1, L13)
+ * BCAMS Desktop — Main Process Sync Service
  *
  * Wires @bcams/core SyncOrchestrator, PushEngine, PullEngine, and OutboxStateMachine
  * to local production adapters in the Electron main process.
@@ -20,7 +20,7 @@ class SyncService {
     deviceManager = null,
     getApiBaseUrl = () => DEFAULT_DEV_API_ORIGIN,
     logger = null,
-    notifyUi = () => {},
+    notifyUi = () => { },
   }) {
     if (!encDb) throw new Error('SyncService requires encDb');
     if (!storageAdapter) throw new Error('SyncService requires storageAdapter');
@@ -102,9 +102,9 @@ class SyncService {
 
   /**
    * Executes device check-in:
-   * 1. Lease extension / verification (stores into offline_leases per Decision O2)
+   * 1. Lease extension / verification (stores into offline_leases) 
    * 2. Permission snapshot update (stores into scoped_reference_data)
-   * 3. Time calibration anchor (SR-008: verifies server signature, stores in trusted_time)
+   * 3. Time calibration anchor (verifies server signature, stores in trusted_time)
    */
   async checkIn() {
     const rawDb = this.encDb ? this.encDb.getRawDb() : null;
@@ -116,7 +116,7 @@ class SyncService {
       timeAnchor: null,
     };
 
-    // 1. Time Calibration Anchor (SR-008)
+    // 1. Time Calibration Anchor
     try {
       const anchorRes = await this.networkPort.send({
         method: 'POST',
@@ -139,14 +139,14 @@ class SyncService {
               VALUES ('anchor', ?, ?)
               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
             `).run(JSON.stringify(anchorRes.data), new Date().toISOString());
-          } catch {}
+          } catch { }
         }
       }
     } catch (err) {
       if (this.logger?.warn) this.logger.warn(`Check-in time anchor notice: ${err.message}`);
     }
 
-    // 2. Lease Renewal (Decision O2)
+    // 2. Lease Renewal
     try {
       const leaseRes = await this.networkPort.send({
         method: 'GET',
@@ -171,7 +171,7 @@ class SyncService {
               leaseRes.data.signature || 'server-sig',
               deviceId
             );
-          } catch {}
+          } catch { }
         }
       }
     } catch (err) {
@@ -195,7 +195,7 @@ class SyncService {
                 data = excluded.data,
                 updated_at = excluded.updated_at
             `).run(JSON.stringify(permRes.data), new Date().toISOString());
-          } catch {}
+          } catch { }
         }
       }
     } catch (err) {
@@ -206,7 +206,7 @@ class SyncService {
   }
 
   /**
-   * Executes periodic device heartbeat reporting (Requirement 7 / SR-003).
+   * Executes periodic device heartbeat reporting.
    */
   async heartbeat(metrics = {}) {
     if (this.deviceManager && typeof this.deviceManager.sendHeartbeat === 'function') {

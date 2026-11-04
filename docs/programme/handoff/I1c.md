@@ -292,3 +292,4 @@ A thorough search across `src/` and `electron/` for `VITE_USE_MOCK_API`, `VITE_R
 
 > [!NOTE]
 > Per chunk instructions, tracker status is NOT marked as Done. Chunk `I1c` is ready for review and awaiting human acceptance.
+

@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — API Entry Point (C2.4 / L7)
+ * BCAMS Desktop — API Entry Point
  *
  * Real OpenAPI-generated HTTP client for production builds.
  * Mocks and test doubles are completely isolated from this production module.

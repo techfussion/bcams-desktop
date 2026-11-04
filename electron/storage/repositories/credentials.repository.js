@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Credentials Repository (C2.3 / O9)
+ * BCAMS Desktop — Credentials Repository
  *
  * Manages hashed offline credentials (Argon2id), failed-attempt tracking,
  * and account lockouts in the encrypted SQLite database.

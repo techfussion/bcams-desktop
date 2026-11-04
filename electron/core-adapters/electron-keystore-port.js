@@ -1,11 +1,11 @@
 /**
- * BCAMS Desktop — Electron KeyStorePort Adapter (C2.7 / Part A / L3, L13)
+ * BCAMS Desktop — Electron KeyStorePort Adapter
  *
  * Implements the KeyStorePort interface from @bcams/core.
  * Enforces sign-only architecture over DeviceKeyManager:
  * - ZERO private key getters: private key never leaves DeviceKeyManager memory/safeStorage
  * - Pinned server public key persisted in local encrypted SQLite database
- * - Dual-signed server key rotation protocol support (C2.R1 / L13)
+ * - Dual-signed server key rotation protocol support 
  */
 
 class ElectronKeyStorePort {
@@ -36,7 +36,7 @@ class ElectronKeyStorePort {
         if (row && row.device_id) {
           return row.device_id;
         }
-      } catch {}
+      } catch { }
     }
     return '00000000-0000-0000-0000-000000000000';
   }
@@ -87,7 +87,7 @@ class ElectronKeyStorePort {
             return parsed.publicKey;
           }
         }
-      } catch {}
+      } catch { }
     }
     if (this.defaultServerPinnedPublicKey) {
       return this.defaultServerPinnedPublicKey;

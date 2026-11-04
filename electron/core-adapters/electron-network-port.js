@@ -1,8 +1,8 @@
 /**
- * BCAMS Desktop — Electron NetworkPort Adapter (C2.7 / Part A / L3, L7, L8, L13)
+ * BCAMS Desktop — Electron NetworkPort Adapter
  *
  * Implements the NetworkPort interface from @bcams/core for the Electron main process:
- * - C2.5 Dual-factor HTTP request signing: attaches x-bcams-signature, timestamp, nonce, device-id
+ * - Dual-factor HTTP request signing: attaches x-bcams-signature, timestamp, nonce, device-id
  * - Single-flight token refresh mutex: concurrent 401s share a single refresh call
  * - Surfacing 403 (device suspended / forbidden) and 426 (client upgrade required) to UI
  */
@@ -34,7 +34,7 @@ class ElectronNetworkPort {
     this.keyManager = keyManager;
     this.tokenManager = tokenManager;
     this.getDeviceId = getDeviceId || (() => '00000000-0000-0000-0000-000000000000');
-    this.notifyUi = notifyUi || (() => {});
+    this.notifyUi = notifyUi || (() => { });
     this.fetch = fetchFn || global.fetch;
 
     // Mutex for single-flight token refresh across concurrent requests
@@ -149,7 +149,7 @@ class ElectronNetworkPort {
         }
       }
 
-      // Handle 403 Forbidden / Device Suspended: surface to UI ONLY on device-suspended error code (Item 7)
+      // Handle 403 Forbidden / Device Suspended: surface to UI ONLY on device-suspended error code
       if (res.status === 403) {
         const isDeviceSuspended =
           resData?.code === 'DEVICE_SUSPENDED' ||

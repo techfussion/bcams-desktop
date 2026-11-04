@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Step-Up Authentication Modal (C2.4 / L8)
+ * BCAMS Desktop — Step-Up Authentication Modal
  *
  * Re-authenticates the current user before performing critical actions
  * requiring step-up verification (@RequireStepUp on backend).

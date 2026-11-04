@@ -16,7 +16,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Department } from '@/types';
-import { Building2, AlertCircle } from 'lucide-react';
 
 const departmentSchema = z.object({
   name: z.string().min(3, 'Department name must be at least 3 characters'),
@@ -115,7 +114,6 @@ export function DepartmentFormDialog({
               />
               {errors.name && (
                 <p className="text-destructive text-[11px] mt-1 flex items-center gap-1">
-                  <AlertCircle className="h-3 w-3" />
                   {errors.name}
                 </p>
               )}
@@ -134,7 +132,6 @@ export function DepartmentFormDialog({
                 />
                 {errors.code && (
                   <p className="text-destructive text-[11px] mt-1 flex items-center gap-1">
-                    <AlertCircle className="h-3 w-3" />
                     {errors.code}
                   </p>
                 )}
@@ -152,7 +149,6 @@ export function DepartmentFormDialog({
                 />
                 {errors.faculty && (
                   <p className="text-destructive text-[11px] mt-1 flex items-center gap-1">
-                    <AlertCircle className="h-3 w-3" />
                     {errors.faculty}
                   </p>
                 )}

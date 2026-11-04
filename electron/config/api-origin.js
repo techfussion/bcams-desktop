@@ -17,8 +17,6 @@
  *    - Environment variable override: process.env.BCAMS_API_URL
  *    - Provisioned config file: options.configPath
  *    - Development fallback: process.env.VITE_API_URL || DEFAULT_DEV_API_ORIGIN (http://localhost:3000)
- * 
- * Satisfies: SR-031, SR-036, Locked Decision L7.
  */
 
 const fs = require('fs');

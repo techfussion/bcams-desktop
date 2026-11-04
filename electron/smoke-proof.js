@@ -183,7 +183,7 @@ async function runSmokeRuntimeProof(context) {
       coveragePercentage: Math.round((channelsWithSchemaCount / runtimeRegisteredChannels.length) * 100),
     };
 
-    // 9. Dual-Sweep Handler Execution (Item 1):
+    // 9. Dual-Sweep Handler Execution):
     // Run every handler body with DeviceManager stubbed ACTIVE as workstation, then as gate_terminal, network stubbed.
     // Any non-mode error is a failure listed in failedChannels.
     const originalFetch = global.fetch;
@@ -223,9 +223,9 @@ async function runSmokeRuntimeProof(context) {
     const originalWinMax = mainWindow?.maximize;
 
     if (mainWindow) {
-      mainWindow.close = () => {};
-      mainWindow.minimize = () => {};
-      mainWindow.maximize = () => {};
+      mainWindow.close = () => { };
+      mainWindow.minimize = () => { };
+      mainWindow.maximize = () => { };
     }
 
     if (tokenManager) {

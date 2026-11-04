@@ -116,7 +116,7 @@ const sidebarItems: SidebarItem[] = [
     visible: user => canViewReports(user) && !isSessionCapturer(user),
   },
 
-  // 16. Flagged-Event Review Queue (L12 — Super Admin, HOD, Lecturer)
+  // 16. Flagged-Event Review Queue (Super Admin, HOD, Lecturer)
   {
     label: 'Review Queue',
     path: '/review-queue',

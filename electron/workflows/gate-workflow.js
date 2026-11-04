@@ -1,16 +1,16 @@
 /**
- * BCAMS Desktop — Gate Attendance Terminal Workflow (C2.7 / Part B / L4, L5, L11, O2)
+ * BCAMS Desktop — Gate Attendance Terminal Workflow
  *
  * Implements the operational workflow for Gate Terminals:
  * - Local 1:N biometric identification against decrypted-in-memory staff roster
  * - Single clock-in and single clock-out per staff member per calendar day
- * - THIRD SAME-DAY SCAN RULE (Locked Decision L11):
+ * - THIRD SAME-DAY SCAN RULE:
  *   A third same-day scan is TOTALLY IGNORED:
  *   - Displays clear explanatory message
  *   - Creates ZERO events, ZERO outbox rows, and ZERO flags
  * - Provisional punctuality display: 9:00 AM expected, 60-minute grace period
- * - Server is strictly authoritative for final attendance outcomes (Locked Decision L5)
- * - Offline lease expiry handling: Gate Terminals continue working with lease_expired flag (Decision O2)
+ * - Server is strictly authoritative for final attendance outcomes
+ * - Offline lease expiry handling: Gate Terminals continue working with lease_expired flag
  */
 
 const { appendOutboxEventTransaction } = require('../storage/repositories/outbox.repository');
@@ -58,7 +58,7 @@ class GateWorkflow {
   }
 
   /**
-   * Ensures persistent staff_daily_scans table exists in local encrypted SQLite database (Item 5).
+   * Ensures persistent staff_daily_scans table exists in local encrypted SQLite database
    */
   _ensureTables() {
     const rawDb = this.encDb.getRawDb();
@@ -78,11 +78,11 @@ class GateWorkflow {
       rawDb.prepare(`
         CREATE INDEX IF NOT EXISTS idx_staff_daily_scans_date ON staff_daily_scans(work_date)
       `).run();
-    } catch {}
+    } catch { }
   }
 
   /**
-   * Resolves the institution IANA timezone from the signed policy or defaults to Africa/Lagos (Item 4).
+   * Resolves the institution IANA timezone from the signed policy or defaults to Africa/Lagos
    * @returns {string} IANA timezone identifier
    */
   getInstitutionTimezone() {
@@ -99,14 +99,14 @@ class GateWorkflow {
           if (parsed.timezone) return parsed.timezone;
           if (parsed.institutionTimezone) return parsed.institutionTimezone;
         }
-      } catch {}
+      } catch { }
     }
 
     return 'Africa/Lagos';
   }
 
   /**
-   * Converts a UTC ISO string to zoned institutional calendar date and time (Item 4).
+   * Converts a UTC ISO string to zoned institutional calendar date and time.
    * Prevents UTC string-slicing defects across timezone offsets and midnight boundaries.
    *
    * @param {string} utcIsoString UTC ISO 8601 string
@@ -142,7 +142,7 @@ class GateWorkflow {
   }
 
   /**
-   * Evaluates offline lease status per Decision O2 (7-day default lease).
+   * Evaluates offline lease status (7-day default lease).
    * Gate Terminals keep functioning after expiry with a lease_expired flag.
    *
    * @returns {{ isExpired: boolean, remainingMs: number }}
@@ -191,7 +191,7 @@ class GateWorkflow {
       if (row && row.data) {
         return JSON.parse(row.data);
       }
-    } catch {}
+    } catch { }
     return null;
   }
 
@@ -207,8 +207,7 @@ class GateWorkflow {
     if (!rawDb) return { hasClockIn: false, hasClockOut: false, scanCount: 0 };
 
     try {
-      // 1. Check persistent staff_daily_scans ledger first (Item 5)
-      // This survives acknowledgments, outbox purges, re-baselines, and app restarts
+      // 1. Check persistent staff_daily_scans ledger
       const scanRow = rawDb
         .prepare(
           'SELECT scan_count, has_clock_in, has_clock_out FROM staff_daily_scans WHERE staff_id = ? AND work_date = ?'
@@ -282,7 +281,7 @@ class GateWorkflow {
     }
 
     const claimedTime = this.clockPort.nowWallClock();
-    // Resolve workDate, hours, minutes using institutional IANA timezone (Item 4)
+    // Resolve workDate, hours, minutes using institutional IANA timezone
     const { workDate, hours, minutes, timeZone } = this.getZonedDateAndTime(claimedTime);
 
     // 2. Biometric Quality Minimum (Rule R-016 / SRS FR-2.2)
@@ -331,7 +330,7 @@ class GateWorkflow {
     // 5. Query daily scans for this staff member today
     const { hasClockIn, hasClockOut } = this.getTodayStaffScans(staffPersonId, workDate);
 
-    // 6. THIRD SAME-DAY SCAN RULE (Locked Decision L11)
+    // 6. THIRD SAME-DAY SCAN RULE
     // "a third same-day scan is ignored totally: it is not recorded, not flagged and not stored."
     if (hasClockIn && hasClockOut) {
       return {
@@ -352,7 +351,7 @@ class GateWorkflow {
     const clockType = !hasClockIn ? 'IN' : 'OUT';
     const eventType = clockType === 'IN' ? 'CLOCK_IN' : 'CLOCK_OUT';
 
-    // 8. Provisional Punctuality Evaluation for Clock-In (L5, L11, Item 4)
+    // 8. Provisional Punctuality Evaluation for Clock-In
     // Expected hours: 9:00 AM, 60-minute grace period (until 10:00 AM) in institutional timezone.
     let provisionalPunctuality = null;
     let message = '';
@@ -365,10 +364,10 @@ class GateWorkflow {
       message = 'Clock Out Recorded • Provisional Departure — Server Authoritative';
     }
 
-    // 9. Check lease status (Decision O2)
+    // 9. Check lease status
     const lease = this.checkLeaseStatus();
 
-    // 10. Update persistent staff_daily_scans ledger (Item 5)
+    // 10. Update persistent staff_daily_scans ledger
     // Survives outbox syncs, acknowledgements, app restarts, and re-baselines
     const rawDb = this.encDb.getRawDb();
     if (rawDb) {
@@ -392,10 +391,10 @@ class GateWorkflow {
             clockType === 'OUT' ? 1 : 0,
             claimedTime
           );
-      } catch {}
+      } catch { }
     }
 
-    // 11. Atomic Event Creation & Chaining (Item 5 / L3 / L5)
+    // 11. Atomic Event Creation & Chaining
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
       deviceId,
@@ -425,7 +424,7 @@ class GateWorkflow {
     if (this.pushEngine && this.isOnline()) {
       Promise.resolve()
         .then(() => this.pushEngine.pushBatch(50))
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return {

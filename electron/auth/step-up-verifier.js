@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Step-Up Authorization Token Verifier (Item 10 / C2.R3 / L12)
+ * BCAMS Desktop — Step-Up Authorization Token Verifier
  *
  * Verifies cryptographic structure, expiry, SUPER_ADMIN role, and active user binding
  * for high-privilege operations such as database emergency export.

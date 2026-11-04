@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Device Suspended Banner (C2.5 / Locked Decision L3)
+ * BCAMS Desktop — Device Suspended Banner
  *
  * Displays high-visibility security alert when device is placed into SUSPENDED state
  * by Super Admin or due to peripheral hardware scanner serial mismatch.

@@ -4,8 +4,6 @@
  * Sanitizes tokens, passwords, biometric minutiae, URL query parameters,
  * activation codes, error stacks, and personal identifiers (PII) before emitting
  * to stdout, files, or telemetry.
- * 
- * Satisfies: SR-031, Locked Decision L7.
  */
 
 const SENSITIVE_KEY_REGEX = /^(?:password|passwd|secret|token|apiKey|api_key|access_token|accessToken|refresh_token|refreshToken|key|pin|credential|hash|salt|minutiae|probeHash|template|biometric|biometricData|auth|authorization|cookie|session|activationCode|activation_code|enrollmentCode|enrollment_code)$/i;

@@ -119,7 +119,7 @@ export interface BcamsApi {
   // Sync
   getSyncState(): Promise<SyncState>;
 
-  // Account Management (Admin Users - C2.8)
+  // Account Management (Admin Users)
   getAdminUsers(): Promise<any[]>;
   inviteAdminUser(payload: { email: string; role: string; departmentId?: string; fullName?: string }): Promise<any>;
   resendInvitation(accountId: string): Promise<any>;
@@ -129,25 +129,25 @@ export interface BcamsApi {
   deactivateAdminUser(accountId: string): Promise<any>;
   revokeUserSessions(accountId: string): Promise<any>;
 
-  // Audit Viewer (C2.8)
+  // Audit Viewer
   getAuditLogs(filters?: { action?: string; actorId?: string; entityType?: string; startDate?: string; endDate?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number; page: number; limit: number }>;
   exportAuditLogs(filters?: Record<string, any>): Promise<string>;
   verifyAuditChain(): Promise<{ verified: boolean; chainLength?: number; rootHash?: string; currentHash?: string; message?: string }>;
   getLatestAuditCheckpoint(): Promise<any>;
 
-  // Device Console (C2.8)
+  // Device Console
   getAdminDevices(): Promise<any[]>;
   createDeviceEnrollmentCode(payload: { role: string; assignedLocation?: string; scannerSerial?: string }): Promise<{ enrollmentCode: string; expiresAt: string }>;
   approveDevice(deviceId: string): Promise<any>;
   suspendDevice(deviceId: string, reason?: string): Promise<any>;
   revokeDevice(deviceId: string, reason?: string): Promise<any>;
 
-  // Flagged-Event Review Queue (C2.8 / L12)
+  // Flagged-Event Review Queue
   getFlaggedEvents(filters?: { eventType?: string; issueType?: string; status?: string; departmentId?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number }>;
   getFlaggedEventDetails(id: string): Promise<any>;
   acknowledgeFlaggedEvent(id: string, notes: string): Promise<any>;
 
-  // Sync Health & Fleet Alerts (C2.8)
+  // Sync Health & Fleet Alerts
   getSyncHealthOverview(): Promise<any>;
   getDeviceSyncHealth(deviceId: string): Promise<any>;
   getAlerts(): Promise<any[]>;

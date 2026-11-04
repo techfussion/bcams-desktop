@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Update Required Modal (C2.5 / Requirement 7)
+ * BCAMS Desktop — Update Required Modal
  *
  * Enforces server-authoritative minimum client version (minVersion).
  * Blocks biometric captures and session operations until client application is updated.

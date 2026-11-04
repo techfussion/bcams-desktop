@@ -4,7 +4,7 @@
  * Interactive inspection drawer/dialog for:
  * - Real-time synchronization state & manual trigger
  * - Offline queue inspection (Attendance, Clock, Audit)
- * - FR-4 Monotonic-Clock Cross-Check Calibration Pair
+ * - Monotonic-Clock Cross-Check Calibration Pair
  * - Clock drift anomaly simulation and review
  */
 import React from 'react';
@@ -246,8 +246,8 @@ export function SyncCenterModal() {
             {syncingNow
               ? 'Synchronizing Events...'
               : connection === 'offline'
-              ? 'Offline — Connect to Sync'
-              : `Sync ${pendingItems.length} Events Now`}
+                ? 'Offline — Connect to Sync'
+                : `Sync ${pendingItems.length} Events Now`}
           </Button>
         </div>
       </div>

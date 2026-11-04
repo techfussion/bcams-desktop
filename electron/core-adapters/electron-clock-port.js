@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Electron ClockPort Adapter (C2.7 / Part A / L9, L13)
+ * BCAMS Desktop — Electron ClockPort Adapter
  *
  * Implements the ClockPort interface from @bcams/core for the Electron main process.
  * Provides:
@@ -82,7 +82,7 @@ class ElectronClockPort {
             return id;
           }
         }
-      } catch {}
+      } catch { }
     }
 
     // 2. macOS: sysctl -n kern.boottime
@@ -102,10 +102,10 @@ class ElectronClockPort {
           this._cachedBootId = hash;
           return hash;
         }
-      } catch {}
+      } catch { }
     }
 
-    // 3. Windows & General Fallback: Persisted random token regenerated when os.uptime() goes backwards (Item 6)
+    // 3. Windows & General Fallback: Persisted random token regenerated when os.uptime() goes backwards
     // Strictly zero wall-clock input (Date.now() is NEVER used) so changing system time never alters the boot ID.
     try {
       const currentUptime = this._getUptime();
@@ -115,7 +115,7 @@ class ElectronClockPort {
       if (fs.existsSync(stateFile)) {
         try {
           state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-        } catch {}
+        } catch { }
       }
 
       // If state is missing, or current uptime went backwards (system rebooted), generate new token
@@ -127,7 +127,7 @@ class ElectronClockPort {
         };
         try {
           fs.writeFileSync(stateFile, JSON.stringify(newState), 'utf8');
-        } catch {}
+        } catch { }
         this._cachedBootId = newBootId;
         return newBootId;
       }
@@ -136,7 +136,7 @@ class ElectronClockPort {
       state.lastUptime = currentUptime;
       try {
         fs.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
-      } catch {}
+      } catch { }
       this._cachedBootId = state.bootId;
       return state.bootId;
     } catch {

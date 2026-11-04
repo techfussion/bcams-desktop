@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Real-Run Authentication Verification Script (Chunk I1a)
+ * BCAMS Desktop — Real-Run Authentication Verification Script
  *
  * Verifies live authentication contracts against running NestJS container (http://127.0.0.1:3000).
  * Every endpoint, HTTP method, request payload, and response shape is strictly validated

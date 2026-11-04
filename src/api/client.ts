@@ -1,8 +1,8 @@
 /**
- * BCAMS Desktop — Generated OpenAPI API Client (C2.4 / L7)
+ * BCAMS Desktop — Generated OpenAPI API Client
  *
  * Real HTTP client interfacing directly with the backend API.
- * - Bound directly to the frozen OpenAPI v1 contract
+ * - Bound directly to the OpenAPI v1 contract
  * - Validates response status and boundaries
  * - Access token retrieved from in-memory main process store (zero tokens in localStorage)
  * - Automatic token rotation retry on 401
@@ -23,7 +23,6 @@ import type {
 /**
  * Authoritative client request headers allow-list strictly aligned with backend CORS allowedHeaders.
  * Headers not in this allow-list are strictly filtered out to prevent CORS preflight rejection.
- * Satisfies: Task 4 / SR-031 / C2.1 / I1c.
  */
 export const ALLOWED_API_HEADERS = [
   'Content-Type',
@@ -90,7 +89,7 @@ export class RealApiClient implements BcamsApi {
 
   /**
    * Identifies whether an endpoint is a device-capability route requiring
-   * cryptographic device request signing (SR-001 / C2.5 / C1.2).
+   * cryptographic device request signing.
    * User and public routes strictly do NOT attach device signing.
    */
   private isDeviceCapabilityRoute(endpoint: string): boolean {
@@ -129,7 +128,7 @@ export class RealApiClient implements BcamsApi {
   }
 
   /**
-   * Cryptographically signs the request using the device private key (C2.5 / SR-001).
+   * Cryptographically signs the request using the device private key.
    */
   private async signDeviceRequest(
     method: string,
@@ -271,7 +270,7 @@ export class RealApiClient implements BcamsApi {
     }
   }
 
-  // ─── AUTHENTICATION ENDPOINTS (Requirement 4) ───────────────────────────
+  // ─── AUTHENTICATION ENDPOINTS ────────────────────────────────────────────
 
   async login(credentials: {
     usernameOrEmail: string;
@@ -787,7 +786,7 @@ export class RealApiClient implements BcamsApi {
     return this.request('/sync/health');
   }
 
-  // ─── ACCOUNT MANAGEMENT (C2.8) ──────────────────────────────────────────
+  // ─── ACCOUNT MANAGEMENT ──────────────────────────────────────────
 
   async getAdminUsers(): Promise<any[]> {
     return this.request('/admin-users');
@@ -867,7 +866,7 @@ export class RealApiClient implements BcamsApi {
     return this.request('/audit-logs/checkpoint/latest');
   }
 
-  // ─── DEVICE CONSOLE (C2.8) ───────────────────────────────────────────────
+  // ─── DEVICE CONSOLE  ───────────────────────────────────────────────
 
   async getAdminDevices(): Promise<any[]> {
     return this.request('/admin/devices');
@@ -900,7 +899,7 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  // ─── FLAGGED-EVENT REVIEW QUEUE (C2.8 / L12) ─────────────────────────────
+  // ─── FLAGGED-EVENT REVIEW QUEUE ─────────────────────────────
 
   async getFlaggedEvents(filters?: { eventType?: string; issueType?: string; status?: string; departmentId?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number }> {
     const params = new URLSearchParams();
@@ -925,7 +924,7 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  // ─── SYNC HEALTH & FLEET ALERTS (C2.8) ───────────────────────────────────
+  // ─── SYNC HEALTH & FLEET ALERTS  ───────────────────────────────────
 
   async getSyncHealthOverview(): Promise<any> {
     return this.request('/sync-health/overview');

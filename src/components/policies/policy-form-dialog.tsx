@@ -18,7 +18,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Policy, PolicyType, PolicyScope, Department, Course } from '@/types';
-import { ShieldAlert, AlertCircle } from 'lucide-react';
 
 const policySchema = z.object({
   type: z.enum(['attendance_threshold', 'session_duration', 'geofence_radius', 'biometric_enrollment', 'staff_gate_hours', 'punctuality_hours']),
@@ -121,9 +120,6 @@ export function PolicyFormDialog({
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-full bg-primary-50 text-primary flex items-center justify-center">
-                <ShieldAlert className="h-4 w-4" />
-              </div>
               <div>
                 <DialogTitle>Create Governance Policy</DialogTitle>
                 <DialogDescription className="text-xs">

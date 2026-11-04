@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Course, Department } from '@/types';
-import { BookOpen, AlertCircle } from 'lucide-react';
 
 const courseSchema = z.object({
   code: z

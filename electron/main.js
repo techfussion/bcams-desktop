@@ -1,16 +1,5 @@
 /**
  * BCAMS Desktop — Electron Main Process
- * 
- * Hardened main process adhering to SR-031, SR-032, and SR-036:
- * - Electron 44.x (supported line, Chromium 152, embedded Node 24)
- * - Custom app protocol (app://app/index.html) replacing file://
- * - Strict Content Security Policy (no remote script/style hosts, no unsafe-eval)
- * - Navigation, webview, and window-open guards with domain allowlist
- * - Allowlisted, schema-validated IPC with sender frame validation and redacted logging
- * - DevTools disabled in packaged builds; dev flags stripped from production
- * - Least-privilege permission handler (geolocation only for trusted app origin)
- * - bcams:// deep-link protocol handler with strict parsing for activation and password reset
- * - Hardware/OS-level safeStorage encryption wrapper
  */
 
 const { app, BrowserWindow, protocol, net, ipcMain, shell, session } = require('electron');
@@ -62,7 +51,7 @@ let SimulatedAdapter = null;
 if (!app.isPackaged && process.env.NODE_ENV !== 'production') {
   try {
     ({ SimulatedAdapter } = require('./scanner/simulated-adapter'));
-  } catch {}
+  } catch { }
 }
 
 const logger = createRedactingLogger(console);
@@ -169,23 +158,23 @@ function initEncryptedDatabase() {
       storageDir: dbDir,
       onWipeComplete: () => {
         if (encDb) {
-          try { encDb.close(); } catch {}
+          try { encDb.close(); } catch { }
           encDb = null;
         }
         if (fs.existsSync(dbPath)) {
-          try { fs.unlinkSync(dbPath); } catch {}
+          try { fs.unlinkSync(dbPath); } catch { }
         }
         if (fs.existsSync(`${dbPath}-wal`)) {
-          try { fs.unlinkSync(`${dbPath}-wal`); } catch {}
+          try { fs.unlinkSync(`${dbPath}-wal`); } catch { }
         }
         if (fs.existsSync(`${dbPath}-shm`)) {
-          try { fs.unlinkSync(`${dbPath}-shm`); } catch {}
+          try { fs.unlinkSync(`${dbPath}-shm`); } catch { }
         }
         if (fs.existsSync(keyPath)) {
-          try { fs.unlinkSync(keyPath); } catch {}
+          try { fs.unlinkSync(keyPath); } catch { }
         }
         if (fs.existsSync(tokenPath)) {
-          try { fs.unlinkSync(tokenPath); } catch {}
+          try { fs.unlinkSync(tokenPath); } catch { }
         }
         initEncryptedDatabase();
       },
@@ -201,7 +190,7 @@ function initEncryptedDatabase() {
         let origin = null;
         try {
           origin = resolveApiOrigin({ isPackaged: app.isPackaged });
-        } catch {}
+        } catch { }
         if (!origin && !app.isPackaged) origin = DEFAULT_DEV_API_ORIGIN;
         return origin || '';
       },
@@ -286,7 +275,7 @@ try {
   // Excluded in release builds
 }
 
-// If smoke proof runner is absent, --smoke is completely inert (Item 3)
+// If smoke proof runner is absent, --smoke is completely inert
 const isSmokeMode = process.argv.includes('--smoke') && typeof runSmokeRuntimeProof === 'function';
 let tempSmokeUserDataDir = null;
 if (isSmokeMode) {
@@ -465,7 +454,7 @@ function createWindow() {
   }
 }
 
-// 5. Hardware Scanner Port Subsystem (Locked Decision L14 / C2.6)
+// 5. Hardware Scanner Port Subsystem
 initScannerSubsystem();
 
 // 6. Assert Channel Security Classification & Register Allowlisted IPC Channels
@@ -494,7 +483,7 @@ registerSecureIpcHandler(ipcMain, 'window:close', () => {
   mainWindow?.close();
 }, logger);
 
-// Scanner Port Handlers (C2.6 / L14 / SR-016 / Requirements 1-5)
+// Scanner Port Handlers
 registerSecureIpcHandler(ipcMain, 'scanner:getStatus', async () => {
   return await scannerPort.getStatus();
 }, logger);
@@ -606,7 +595,7 @@ registerSecureIpcHandler(ipcMain, 'auth:hasSession', () => {
   return tokenManager.hasSession();
 }, logger);
 
-// 6b. Encrypted Database & Local Persistence Handlers (C2.3)
+// 6b. Encrypted Database & Local Persistence Handlers
 registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
   if (!encDb) throw new Error('Database not initialized');
   const rawDb = encDb.getRawDb();
@@ -620,7 +609,7 @@ registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
     if (oldestRow && oldestRow.created_at) {
       oldestUnsyncedAgeMs = Math.max(0, Date.now() - new Date(oldestRow.created_at).getTime());
     }
-  } catch {}
+  } catch { }
 
   let leaseRemainingMs = 7 * 24 * 3600 * 1000;
   let leaseStatus = 'VALID';
@@ -637,20 +626,20 @@ registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
         leaseStatus = 'WARNING';
       }
     }
-  } catch {}
+  } catch { }
 
   let lastSyncAt = null;
   try {
     const cursorRow = rawDb.prepare('SELECT last_sync_at FROM sync_cursor LIMIT 1').get();
     if (cursorRow) lastSyncAt = cursorRow.last_sync_at;
-  } catch {}
+  } catch { }
 
   let syncErrors = [];
   try {
     syncErrors = rawDb
       .prepare("SELECT id, message, created_at FROM queue_diagnostics WHERE level = 'ERROR' ORDER BY created_at DESC LIMIT 5")
       .all();
-  } catch {}
+  } catch { }
 
   return {
     ...diag,
@@ -677,7 +666,7 @@ registerSecureIpcHandler(ipcMain, 'db:verifyOfflineCredentials', async (_, data)
   if (!encDb) throw new Error('Database not initialized');
   const rawDb = encDb.getRawDb();
 
-  // Verify offline lease is valid (Decision O9 / O2)
+  // Verify offline lease is valid
   try {
     const leaseRow = rawDb
       .prepare('SELECT expires_at FROM offline_leases ORDER BY expires_at DESC LIMIT 1')
@@ -694,7 +683,7 @@ registerSecureIpcHandler(ipcMain, 'db:verifyOfflineCredentials', async (_, data)
         };
       }
     }
-  } catch {}
+  } catch { }
 
   const result = await credentialsRepo.authenticateOffline(rawDb, data.username, data.password);
   return {
@@ -712,7 +701,7 @@ registerSecureIpcHandler(ipcMain, 'db:getDiagnostics', (_, data) => {
 registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => {
   if (!encDb) throw new Error('Database not initialized');
 
-  // Gating per Requirement 7:
+  // Gating:
   // - Workstations require Super Admin step-up authorization
   // - Gate terminals require local Admin PIN verification
   const currentRole = deviceManager ? (deviceManager.getMode() || deviceManager.getState().deviceRole) : 'WORKSTATION';
@@ -739,14 +728,14 @@ registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => 
     }
   }
 
-  // Export path is strictly main-chosen under app userData, ignoring any client-supplied path (Requirement 13)
+  // Export path is strictly main-chosen under app userData, ignoring any client-supplied path
   const userDataPath = app.getPath('userData');
   const exportDir = path.join(userDataPath, 'exports');
   const exportPath = path.join(exportDir, `unsynced-events-${Date.now()}.bcams-enc`);
   return encDb.exportUnsyncedEventsEncrypted(exportPath, data.passkey);
 }, logger);
 
-// 6c. Device Enrollment & Mode Management Handlers (C2.5 / L3 / L4)
+// 6c. Device Enrollment & Mode Management Handlers
 registerSecureIpcHandler(ipcMain, 'device:getStatus', () => {
   if (isDatabaseLocked) {
     return {
@@ -850,7 +839,7 @@ registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
     try {
       const diag = outboxRepo.getOutboxDiagnostics(encDb.getRawDb());
       pendingCount = (diag.pending || 0) + (diag.sending || 0);
-    } catch {}
+    } catch { }
   }
   return {
     mode: state.deviceRole || 'GATE_TERMINAL',
@@ -914,12 +903,12 @@ app.whenReady().then(() => {
     return permission === 'geolocation' && isNavigationAllowed(url);
   });
 
-  // Initialize Encrypted SQLite Database in Main Process (C2.3)
+  // Initialize Encrypted SQLite Database in Main Process
   initEncryptedDatabase();
 
   createWindow();
 
-  // Start continuous heartbeat & sync cycle scheduler (Item 3 / Requirement 7 / SR-003)
+  // Start continuous heartbeat & sync cycle scheduler
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   heartbeatInterval = setInterval(async () => {
     if (deviceManager && isNetworkOnline) {
@@ -956,12 +945,12 @@ app.on('will-quit', () => {
     try {
       encDb.close();
       logger.info('Encrypted SQLite database closed cleanly');
-    } catch {}
+    } catch { }
   }
   if (tempSmokeUserDataDir && fs.existsSync(tempSmokeUserDataDir)) {
     try {
       fs.rmSync(tempSmokeUserDataDir, { recursive: true, force: true });
-    } catch {}
+    } catch { }
   }
 });
 

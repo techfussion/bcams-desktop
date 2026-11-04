@@ -3,9 +3,9 @@
  * 
  * Enforces packaging boundaries:
  * 1. In release builds (BCAMS_BUILD_SMOKE !== '1'), smoke proof test code
- *    (smoke-proof.js) is strictly excluded from the bundle (Item 1).
- * 2. Test harness worker (crash-test-worker.js) is strictly excluded from all
- *    packaged distributions (Item 13).
+ *    (smoke-proof.js) is excluded from the bundle.
+ * 2. Test harness worker (crash-test-worker.js) is excluded from all
+ *    packaged distributions.
  */
 
 module.exports = async function beforePack(context) {

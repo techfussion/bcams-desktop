@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Database Key Manager (C2.3 / SR-031 / SR-032)
+ * BCAMS Desktop — Database Key Manager
  *
  * Manages the 256-bit AES encryption key for SQLCipher / better-sqlite3-multiple-ciphers.
  * The key is generated randomly, wrapped via Electron safeStorage (OS-backed DPAPI / Keychain),

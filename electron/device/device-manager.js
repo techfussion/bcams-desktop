@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Device Manager & Mode Enforcement (C2.5 / Locked Decisions L3, L4 / SR-001, SR-003, SR-008)
+ * BCAMS Desktop — Device Manager & Mode Enforcement
  *
  * Implements:
  * - Device identity lifecycle: UNENROLLED -> PENDING -> ACTIVE -> SUSPENDED -> REVOKED
@@ -200,7 +200,7 @@ class DeviceManager {
   }
 
   /**
-   * Requests an enrollment challenge from the backend (Item 11 / L3).
+   * Requests an enrollment challenge from the backend
    * @param {string} apiBaseUrl
    */
   async requestEnrollmentChallenge(apiBaseUrl) {
@@ -322,7 +322,7 @@ class DeviceManager {
   }
 
   /**
-   * Polls device approval status from the backend (Item 11 / L3).
+   * Polls device approval status from the backend.
    * When status becomes ACTIVE, issues scoped rotating token and sets device role.
    *
    * @param {string} apiBaseUrl
@@ -446,7 +446,7 @@ class DeviceManager {
   }
 
   /**
-   * Sends periodic device heartbeat to backend (Requirement 7 / SR-003).
+   * Sends periodic device heartbeat to backend.
    *
    * @param {string} apiBaseUrl
    * @param {object} [metrics]
@@ -509,7 +509,7 @@ class DeviceManager {
   }
 
   /**
-   * Executes atomic device wipe upon revocation (Locked Decisions L3, L4).
+   * Executes atomic device wipe upon revocation.
    * Shreds device key, drops local encrypted database, purges templates, and resets to unenrolled.
    *
    * @param {string} [apiBaseUrl]
@@ -534,7 +534,7 @@ class DeviceManager {
             },
           });
         }
-      } catch {}
+      } catch { }
     }
 
     // 3. Mark wiped in SQLite if still open
@@ -546,7 +546,7 @@ class DeviceManager {
         db.prepare('DELETE FROM encrypted_templates').run();
         db.prepare('DELETE FROM scoped_reference_data').run();
       }
-    } catch {}
+    } catch { }
 
     // 4. Notify onWipeComplete to close DB and unlink files
     if (typeof this.onWipeComplete === 'function') {
@@ -583,7 +583,7 @@ class DeviceManager {
           return await verifyArgon2id(pin, adminCred.password_hash);
         }
       }
-    } catch {}
+    } catch { }
 
     // Fallback kiosk pin: '998877' or environment override
     const fallbackPin = process.env.BCAMS_ADMIN_PIN || '998877';

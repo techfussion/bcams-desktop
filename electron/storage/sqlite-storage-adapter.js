@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — SQLite Storage Adapter (C2.3 / C2.7 / StoragePort)
+ * BCAMS Desktop — SQLite Storage Adapter
  *
  * Implements the framework-agnostic StoragePort interface from @bcams/core
  * backed by the main process's encrypted SQLite database.
@@ -294,7 +294,7 @@ class SqliteStorageAdapter {
       throw new Error('SqliteStorageAdapter requires an EncryptedDatabase or raw Database instance');
     }
     this.encDb = encDb;
-    // Single serializer across all writers on the connection (Item 5 / L1 / L2)
+    // Single serializer across all writers on the connection
     this._mutex = (encDb && typeof encDb.getMutex === 'function')
       ? encDb.getMutex()
       : (encDb._mutex || new AsyncMutex());
@@ -361,7 +361,7 @@ class SqliteStorageAdapter {
 
   /**
    * Executes an asynchronous transactional block with immediate write-lock and rollback on error.
-   * Serializes all transactions via mutex to prevent overlapping transactions on SQLite connection (Requirement 11).
+   * Serializes all transactions via mutex to prevent overlapping transactions on SQLite connection.
    *
    * @template R
    * @param {(tx: StorageTransactionImpl) => Promise<R>} fn
@@ -379,7 +379,7 @@ class SqliteStorageAdapter {
       } catch (err) {
         try {
           db.prepare('ROLLBACK').run();
-        } catch {}
+        } catch { }
         throw err;
       }
     });

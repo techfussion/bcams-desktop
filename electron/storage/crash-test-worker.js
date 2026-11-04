@@ -1,5 +1,5 @@
 /**
- * Helper child process worker for crash-durability testing (C2.3)
+ * Helper child process worker for crash-durability testing
  *
  * Spawns an encrypted database connection in WAL mode, writes rapid transactions,
  * and expects to be killed abruptly via SIGKILL mid-write.

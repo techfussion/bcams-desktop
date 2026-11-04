@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Storage Module Index (C2.3)
+ * BCAMS Desktop — Storage Module Index
  */
 
 const { DbKeyManager } = require('./db-key-manager');

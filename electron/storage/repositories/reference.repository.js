@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Scoped Reference Data Repository (C2.3)
+ * BCAMS Desktop — Scoped Reference Data Repository
  *
  * Manages cached offline reference data (students, courses, lecturers),
  * sync cursors, and tombstones in the encrypted database.

@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Asynchronous Mutex Serializer (Item 5 / L1 / L2)
+ * BCAMS Desktop — Asynchronous Mutex Serializer
  *
  * Provides serialized asynchronous mutual exclusion for SQLite database connection writers.
  * Guarantees that concurrent transactional writes do not overlap or conflict.

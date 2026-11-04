@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Gate Kiosk Exit Dialog (C2.5 / Locked Decision L4)
+ * BCAMS Desktop — Gate Kiosk Exit Dialog
  *
  * Provides authorized administrator exit from Gate Terminal fullscreen kiosk mode
  * upon verification of Admin PIN (Argon2id offline verifier or system PIN).
