@@ -60,6 +60,18 @@ class TokenManager {
   }
 
   /**
+   * Updates only the in-memory access token (e.g. for step-up claim elevation).
+   * Does not touch the stored refresh token on disk.
+   * @param {string} accessToken
+   */
+  setAccessToken(accessToken) {
+    if (typeof accessToken !== 'string' || accessToken.length === 0) {
+      throw new Error('Cannot set empty accessToken');
+    }
+    this.accessToken = accessToken;
+  }
+
+  /**
    * Returns the current in-memory access token.
    * @returns {string | null}
    */
@@ -151,12 +163,18 @@ class TokenManager {
       try {
         const response = await this._postJson(refreshUrl, { refreshToken });
 
-        if (!response.accessToken || !response.refreshToken) {
-          throw new Error('Backend refresh response did not contain both accessToken and refreshToken');
+        if (!response.accessToken) {
+          throw new Error('Backend refresh response did not contain accessToken');
         }
 
-        // Store new rotated tokens
-        this.storeTokens(response.accessToken, response.refreshToken);
+        if (response.refreshToken) {
+          // Full rotation: store both new access token and rotated safeStorage refresh token
+          this.storeTokens(response.accessToken, response.refreshToken);
+        } else {
+          // Grace redemption (F-057): update access token only, keep existing safeStorage refresh token
+          this.accessToken = response.accessToken;
+        }
+
         return { accessToken: response.accessToken };
       } catch (err) {
         // Any 401, 403 or failure during refresh implies invalidation or reuse family revocation

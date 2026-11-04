@@ -274,6 +274,7 @@ async function runSmokeRuntimeProof(context) {
       'device:getInfo': [],
       'auth:getDeepLinkPayload': [],
       'auth:storeTokens': ['access-token', 'refresh-token'],
+      'auth:setAccessToken': ['smoke-access-token'],
       'auth:getAccessToken': [],
       'auth:refreshToken': [],
       'auth:clearTokens': [],

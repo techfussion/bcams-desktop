@@ -112,15 +112,15 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
     // 6. Handlers Executed Check
     expect(checks.handlersExecuted).toBeDefined();
     expect(checks.handlersExecuted.tested).toBe(true);
-    expect(checks.handlersExecuted.totalExecuted).toBe(36);
+    expect(checks.handlersExecuted.totalExecuted).toBe(37);
     expect(checks.handlersExecuted.sweepsTested).toEqual(['WORKSTATION', 'GATE_TERMINAL']);
     expect(checks.handlersExecuted.failedChannels).toEqual([]);
 
     // 7. Schema Coverage Check
     expect(checks.schemaCoverage).toBeDefined();
     expect(checks.schemaCoverage.tested).toBe(true);
-    expect(checks.schemaCoverage.totalRegisteredChannels).toBe(36);
-    expect(checks.schemaCoverage.channelsWithValidSchema).toBe(36);
+    expect(checks.schemaCoverage.totalRegisteredChannels).toBe(37);
+    expect(checks.schemaCoverage.channelsWithValidSchema).toBe(37);
     expect(checks.schemaCoverage.coveragePercentage).toBe(100);
   }, 65000);
 

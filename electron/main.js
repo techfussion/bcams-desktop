@@ -580,6 +580,12 @@ registerSecureIpcHandler(ipcMain, 'auth:storeTokens', (_, data) => {
   return { success: true };
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'auth:setAccessToken', (_, data) => {
+  if (!tokenManager) throw new Error('Token manager not initialized');
+  tokenManager.setAccessToken(data.accessToken);
+  return { success: true };
+}, logger);
+
 registerSecureIpcHandler(ipcMain, 'auth:getAccessToken', () => {
   if (!tokenManager) return null;
   return tokenManager.getAccessToken();

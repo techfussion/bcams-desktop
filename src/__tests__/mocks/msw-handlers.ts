@@ -11,6 +11,16 @@ import { mockApi } from './mock-adapter';
 import type {
   Session, Student, Lecturer, Staff, Course, Department, Policy, AcademicSession,
 } from '@/types';
+import type {
+  LoginResponseContract,
+  RefreshTokenResponseContract,
+  StepUpResponseContract,
+  MfaSetupResponseContract,
+  MfaConfirmResponseContract,
+  LogoutResponseContract,
+  ActivationResponseContract,
+  PasswordResetResponseContract,
+} from '@/api/auth-contracts';
 
 import constants from '../../../electron/config/api-origin.constants.json';
 
@@ -40,7 +50,7 @@ export const handlers = [
         { status: 401 }
       );
     }
-    return HttpResponse.json({
+    return HttpResponse.json<LoginResponseContract>({
       accessToken: 'test-jwt-access-token',
       refreshToken: 'test-jwt-refresh-token',
       mfaRequired: false,
@@ -53,11 +63,11 @@ export const handlers = [
   }),
 
   http.post(`${BASE_URL}/auth/logout`, async () => {
-    return HttpResponse.json({ success: true });
+    return HttpResponse.json<LogoutResponseContract>({ success: true, message: 'Logged out successfully' });
   }),
 
   http.post(`${BASE_URL}/auth/refresh`, async () => {
-    return HttpResponse.json({
+    return HttpResponse.json<RefreshTokenResponseContract>({
       accessToken: 'refreshed-jwt-access-token',
       refreshToken: 'refreshed-jwt-refresh-token',
     });
@@ -164,10 +174,13 @@ export const handlers = [
   }),
 
   http.post(`${BASE_URL}/auth/mfa/setup`, async () => {
-    return HttpResponse.json({
+    return HttpResponse.json<MfaSetupResponseContract>({
       secret: 'JBSWY3DPEHPK3PXP',
-      qrCodeDataUrl: 'data:image/svg+xml;utf8,<svg></svg>',
-      recoveryCodes: ['REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005', 'REC-006', 'REC-007', 'REC-008'],
+      otpauthUrl: 'otpauth://totp/BCAMS:admin@institution.edu?secret=JBSWY3DPEHPK3PXP&issuer=BCAMS',
+      recoveryCodes: [
+        'REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005',
+        'REC-006', 'REC-007', 'REC-008', 'REC-009', 'REC-010',
+      ],
     });
   }),
 
@@ -179,9 +192,8 @@ export const handlers = [
         { status: 400 }
       );
     }
-    return HttpResponse.json({
-      success: true,
-      recoveryCodes: ['REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005', 'REC-006', 'REC-007', 'REC-008'],
+    return HttpResponse.json<MfaConfirmResponseContract>({
+      message: 'MFA successfully enabled on account',
     });
   }),
 
@@ -599,7 +611,10 @@ export const handlers = [
   // ─── C2.8 ADMIN & OPERATIONS HANDLERS ───────────────────────────────────
 
   http.post(`${BASE_URL}/auth/step-up`, async () => {
-    return HttpResponse.json({ success: true, stepUpToken: 'step-up-tok-xyz' });
+    return HttpResponse.json<StepUpResponseContract>({
+      stepUpToken: 'step-up-tok-xyz',
+      expiresAt: Math.floor(Date.now() / 1000) + 300,
+    });
   }),
 
   http.get(`${BASE_URL}/admin-users`, async () => {

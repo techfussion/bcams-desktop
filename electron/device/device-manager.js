@@ -18,6 +18,7 @@ const { getChannelClass, CHANNEL_CLASSES } = require('../security-config');
 // Channels classified by device mode trust boundaries
 const WORKSTATION_ONLY_CHANNELS = new Set([
   'auth:storeTokens',
+  'auth:setAccessToken',
   'auth:getAccessToken',
   'auth:refreshToken',
   'auth:clearTokens',

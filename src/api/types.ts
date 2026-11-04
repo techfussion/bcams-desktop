@@ -15,6 +15,9 @@ import type {
 export interface BcamsApi {
   // Auth
   getCurrentUser(): Promise<User>;
+  stepUp(password: string, totpCode?: string): Promise<{ stepUpToken: string; expiresAt: number }>;
+  setupMfa(): Promise<{ secret: string; otpauthUrl: string; recoveryCodes: string[] }>;
+  confirmMfa(totpCode: string): Promise<{ message: string }>;
 
   // Dashboard
   getDashboardStats(scope?: { departmentId?: string; isInstitutionWide?: boolean; lecturerId?: string; academicSession?: string }): Promise<Record<string, any>>;

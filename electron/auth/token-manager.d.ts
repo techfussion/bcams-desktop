@@ -14,6 +14,7 @@ export declare class TokenManager {
   );
 
   storeTokens(accessToken: string, refreshToken: string): void;
+  setAccessToken(accessToken: string): void;
   getAccessToken(): string | null;
   getRefreshToken(): string | null;
   hasSession(): boolean;

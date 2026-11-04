@@ -119,6 +119,33 @@ export const mockApi: BcamsApi = {
     return mockUsers[currentUserId] || mockUsers['user-sa'];
   },
 
+  async stepUp(_password: string, _totpCode?: string) {
+    await delay(50);
+    return {
+      stepUpToken: 'mock-step-up-token-elevated',
+      expiresAt: Math.floor(Date.now() / 1000) + 300,
+    };
+  },
+
+  async setupMfa() {
+    await delay(50);
+    return {
+      secret: 'JBSWY3DPEHPK3PXP',
+      otpauthUrl: 'otpauth://totp/BCAMS:admin@institution.edu?secret=JBSWY3DPEHPK3PXP&issuer=BCAMS',
+      recoveryCodes: [
+        'REC-001', 'REC-002', 'REC-003', 'REC-004', 'REC-005',
+        'REC-006', 'REC-007', 'REC-008', 'REC-009', 'REC-010',
+      ],
+    };
+  },
+
+  async confirmMfa(_totpCode: string) {
+    await delay(50);
+    return {
+      message: 'MFA successfully enabled on account',
+    };
+  },
+
   async getDashboardStats(scope?: { departmentId?: string; isInstitutionWide?: boolean; lecturerId?: string; academicSession?: string }) {
     await delay(100);
     const deptId = scope?.departmentId;

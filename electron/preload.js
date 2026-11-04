@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   auth: {
     getDeepLinkPayload: () => ipcRenderer.invoke('auth:getDeepLinkPayload'),
     storeTokens: (accessToken, refreshToken) => ipcRenderer.invoke('auth:storeTokens', accessToken, refreshToken),
+    setAccessToken: (accessToken) => ipcRenderer.invoke('auth:setAccessToken', accessToken),
     getAccessToken: () => ipcRenderer.invoke('auth:getAccessToken'),
     refreshToken: () => ipcRenderer.invoke('auth:refreshToken'),
     clearTokens: () => ipcRenderer.invoke('auth:clearTokens'),

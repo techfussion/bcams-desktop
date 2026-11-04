@@ -135,6 +135,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'device:getInfo',
   'auth:getDeepLinkPayload',
   'auth:storeTokens',
+  'auth:setAccessToken',
   'auth:getAccessToken',
   'auth:refreshToken',
   'auth:clearTokens',
@@ -183,6 +184,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'auth:hasSession': CHANNEL_CLASSES.PUBLIC,
 
   // User channels (valid user session, no device required)
+  'auth:setAccessToken': CHANNEL_CLASSES.USER,
   'auth:refreshToken': CHANNEL_CLASSES.USER,
   'auth:clearTokens': CHANNEL_CLASSES.USER,
   'db:getReferenceData': CHANNEL_CLASSES.USER,
@@ -380,6 +382,19 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Unexpected extra arguments for auth:storeTokens.' };
       }
       return { valid: true, data: { accessToken, refreshToken } };
+    },
+  },
+
+  'auth:setAccessToken': {
+    validate: (args) => {
+      const accessToken = args && args[0];
+      if (typeof accessToken !== 'string' || accessToken.length === 0) {
+        return { valid: false, error: 'Invalid accessToken: must be non-empty string.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for auth:setAccessToken.' };
+      }
+      return { valid: true, data: { accessToken } };
     },
   },
 

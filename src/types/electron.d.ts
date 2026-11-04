@@ -80,6 +80,18 @@ export interface BcamsDesktopBridge {
 
   // Authentication & Deep-Link Payload (C2.4)
   getDeepLinkPayload: () => Promise<DeepLinkPayload | null>;
+
+  // Authentication & Token Lifecycle Management (C2.4 / L7 / L8 / I1a)
+  auth?: {
+    getDeepLinkPayload: () => Promise<DeepLinkPayload | null>;
+    storeTokens: (accessToken: string, refreshToken: string) => Promise<{ success: boolean }>;
+    setAccessToken: (accessToken: string) => Promise<{ success: boolean }>;
+    getAccessToken: () => Promise<string | null>;
+    refreshToken: () => Promise<{ accessToken: string; refreshToken?: string }>;
+    clearTokens: () => Promise<{ success: boolean }>;
+    hasSession: () => Promise<boolean>;
+    onSessionExpired: (callback: () => void) => () => void;
+  };
 }
 
 declare global {

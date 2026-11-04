@@ -37,8 +37,15 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
     setError(null);
 
     try {
-      const res = await (api as any).stepUp(password, totpCode || undefined);
-      if (res?.success) {
+      const res = await api.stepUp(password, totpCode || undefined);
+      if (res?.stepUpToken) {
+        if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
+          try {
+            await (window as any).bcamsDesktop.auth.setAccessToken(res.stepUpToken);
+          } catch {
+            // ignore
+          }
+        }
         onSuccess(res.stepUpToken);
       } else {
         setError('Verification failed. Check your password or authenticator code.');

@@ -319,13 +319,17 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       await waitFor(() => {
         expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
         expect(screen.getByText('REC-001')).toBeTruthy();
-        expect(screen.getByText('REC-008')).toBeTruthy();
+        expect(screen.getByText('REC-010')).toBeTruthy();
       });
 
       // Copy recovery codes to clipboard
       const copyBtn = screen.getByRole('button', { name: /Copy Codes/i });
       fireEvent.click(copyBtn);
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('REC-001\nREC-002'));
+
+      // Check the acknowledgement checkbox
+      const ackCheckbox = screen.getByLabelText(/I have saved/i);
+      fireEvent.click(ackCheckbox);
 
       // Test invalid TOTP code
       const totpInput = screen.getByPlaceholderText('000000');

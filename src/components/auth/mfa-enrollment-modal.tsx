@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,11 +21,13 @@ interface MfaEnrollmentModalProps {
 export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollmentModalProps) {
   const [setupData, setSetupData] = useState<{
     secret: string;
+    otpauthUrl: string;
     qrCodeDataUrl: string;
     recoveryCodes: string[];
   } | null>(null);
 
   const [totpCode, setTotpCode] = useState('');
+  const [hasSavedCodes, setHasSavedCodes] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedCodes, setCopiedCodes] = useState(false);
@@ -36,10 +39,27 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
     async function initMfa() {
       setIsLoading(true);
       setError(null);
+      setHasSavedCodes(false);
       try {
-        const res = await (api as any).setupMfa();
+        const res = await api.setupMfa();
         if (isMounted) {
-          setSetupData(res);
+          let qrCodeDataUrl = '';
+          if (res.otpauthUrl) {
+            try {
+              qrCodeDataUrl = await QRCode.toDataURL(res.otpauthUrl, {
+                width: 200,
+                margin: 2,
+              });
+            } catch (qrErr) {
+              console.error('Failed to generate QR code locally:', qrErr);
+            }
+          }
+          setSetupData({
+            secret: res.secret,
+            otpauthUrl: res.otpauthUrl,
+            qrCodeDataUrl,
+            recoveryCodes: res.recoveryCodes || [],
+          });
         }
       } catch (err) {
         if (isMounted) {
@@ -65,6 +85,10 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasSavedCodes) {
+      setError('Please acknowledge that you have saved your recovery codes before proceeding.');
+      return;
+    }
     if (!totpCode || totpCode.length !== 6) {
       setError('Please enter a valid 6-digit authenticator code');
       return;
@@ -74,12 +98,9 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
     setError(null);
 
     try {
-      const res = await (api as any).confirmMfa(totpCode);
-      if (res?.success) {
-        onCompleted();
-      } else {
-        setError('Invalid verification code. Check your authenticator app and try again.');
-      }
+      await api.confirmMfa(totpCode);
+      // F-056: 2xx response without success boolean is success (the backend sends a message)
+      onCompleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'MFA confirmation failed');
     } finally {
@@ -164,6 +185,20 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
                     </code>
                   ))}
                 </div>
+                <div className="pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-foreground select-none">
+                    <input
+                      type="checkbox"
+                      checked={hasSavedCodes}
+                      onChange={(e) => {
+                        setHasSavedCodes(e.target.checked);
+                        if (error) setError(null);
+                      }}
+                      className="rounded border-input text-primary focus:ring-ring h-4 w-4"
+                    />
+                    <span>I have saved these 10 recovery codes in a safe place</span>
+                  </label>
+                </div>
               </div>
             )}
 
@@ -198,7 +233,7 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
                     Cancel
                   </Button>
                 )}
-                <Button type="submit" disabled={isSubmitting || totpCode.length !== 6}>
+                <Button type="submit" disabled={isSubmitting || totpCode.length !== 6 || !hasSavedCodes}>
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />

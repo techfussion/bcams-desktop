@@ -115,6 +115,7 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
     expect(publicAndUserChannels.length).toBeGreaterThan(0);
     // Explicitly check auth channels are in public or user
     expect(publicAndUserChannels).toContain('auth:getAccessToken');
+    expect(publicAndUserChannels).toContain('auth:setAccessToken');
     expect(publicAndUserChannels).toContain('auth:storeTokens');
     expect(publicAndUserChannels).toContain('auth:refreshToken');
     expect(publicAndUserChannels).toContain('auth:clearTokens');
@@ -130,6 +131,7 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       'scanner:identify': ['valid-probe-minutiae'],
       'scanner:configure': [{ timeout: 5000 }],
       'auth:storeTokens': ['access-tok', 'refresh-tok'],
+      'auth:setAccessToken': ['access-tok-elevated'],
       'db:getReferenceData': ['departments'],
       'db:verifyOfflineCredentials': ['user', 'pass'],
       'db:getDiagnostics': [50],

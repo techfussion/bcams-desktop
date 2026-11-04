@@ -331,21 +331,29 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  async stepUp(password: string, totpCode?: string): Promise<{ success: boolean; stepUpToken?: string }> {
-    return this.request('/auth/step-up', {
+  async stepUp(password: string, totpCode?: string): Promise<{ stepUpToken: string; expiresAt: number }> {
+    const res = await this.request<{ stepUpToken: string; expiresAt: number }>('/auth/step-up', {
       method: 'POST',
       body: JSON.stringify({ password, totpCode }),
     });
+    if (res?.stepUpToken && typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
+      try {
+        await (window as any).bcamsDesktop.auth.setAccessToken(res.stepUpToken);
+      } catch {
+        // Safe fallback in mock or non-Electron test environments
+      }
+    }
+    return res;
   }
 
-  async setupMfa(): Promise<{ secret: string; qrCodeDataUrl: string; recoveryCodes: string[] }> {
+  async setupMfa(): Promise<{ secret: string; otpauthUrl: string; recoveryCodes: string[] }> {
     return this.request('/auth/mfa/setup', {
       method: 'POST',
       body: JSON.stringify({}),
     });
   }
 
-  async confirmMfa(totpCode: string): Promise<{ success: boolean; recoveryCodes: string[] }> {
+  async confirmMfa(totpCode: string): Promise<{ message: string }> {
     return this.request('/auth/mfa/confirm', {
       method: 'POST',
       body: JSON.stringify({ totpCode }),
