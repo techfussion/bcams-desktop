@@ -73,7 +73,7 @@ export function IdleLockModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-card w-full max-w-md rounded-xl border shadow-2xl p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-200">
         <div className="flex flex-col items-center text-center space-y-2">
           <h2 className="text-xl font-bold tracking-tight text-foreground">Session Locked</h2>

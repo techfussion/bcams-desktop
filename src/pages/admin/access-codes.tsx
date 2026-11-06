@@ -167,9 +167,9 @@ export function AccessCodesPage() {
 
   if (!isSuperAdmin && !isHod) {
     return (
-      <div className="p-8 text-center text-slate-400">
-        <Lock className="w-12 h-12 mx-auto mb-3 text-red-500/50" />
-        <h2 className="text-lg font-semibold text-white">Access Denied</h2>
+      <div className="p-8 text-center text-muted-foreground">
+        <Lock className="w-12 h-12 mx-auto mb-3 text-destructive/50" />
+        <h2 className="text-lg font-semibold text-foreground">Access Denied</h2>
         <p className="text-sm mt-1">This page requires Super Administrator or Head of Department privileges.</p>
       </div>
     );
@@ -178,15 +178,15 @@ export function AccessCodesPage() {
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center space-x-3">
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
               <KeyRound className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white">Access Codes & Credentials</h1>
-              <p className="text-sm text-slate-400">
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Access Codes & Credentials</h1>
+              <p className="text-sm text-muted-foreground">
                 {isSuperAdmin
                   ? 'Issue and manage one-time activation and password reset codes for institution personnel.'
                   : `Issue access codes for students, lecturers, and staff in your department.`}
@@ -208,12 +208,12 @@ export function AccessCodesPage() {
 
       {/* Main Tabs */}
       <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'single' | 'bulk')}>
-        <TabsList className="bg-slate-900 border border-slate-800 p-1">
-          <TabsTrigger value="single" className="text-xs data-[state=active]:bg-slate-800 text-slate-300">
+        <TabsList className="bg-muted p-1 print:hidden">
+          <TabsTrigger value="single" className="text-xs">
             <UserCheck className="w-3.5 h-3.5 mr-1.5" />
             Single Issuance
           </TabsTrigger>
-          <TabsTrigger value="bulk" className="text-xs data-[state=active]:bg-slate-800 text-slate-300">
+          <TabsTrigger value="bulk" className="text-xs">
             <Users className="w-3.5 h-3.5 mr-1.5" />
             Bulk Issuance & Printable Sheet
           </TabsTrigger>
@@ -221,22 +221,22 @@ export function AccessCodesPage() {
 
         {/* TAB 1: SINGLE ISSUANCE */}
         <TabsContent value="single" className="mt-4 space-y-4">
-          <Card className="bg-slate-900 border-slate-800 text-slate-100">
+          <Card className="border border-border bg-card shadow-xs">
             <CardHeader>
-              <CardTitle className="text-base text-white">Single Account Access Code</CardTitle>
-              <CardDescription className="text-xs text-slate-400">
+              <CardTitle className="text-base text-foreground">Single Account Access Code</CardTitle>
+              <CardDescription className="text-xs text-muted-foreground">
                 Generate a single-use 12-character code (Crockford Base32) for account activation or password reset.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-3">
+              <div className="p-4 bg-muted/40 border border-border rounded-xl space-y-3">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+                  <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600">
                     <KeyRound className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-semibold text-white">Direct Individual Issuance</h4>
-                    <p className="text-xs text-slate-400">
+                    <h4 className="text-sm font-semibold text-foreground">Direct Individual Issuance</h4>
+                    <p className="text-xs text-muted-foreground">
                       Issue a code by entering a student matric number, staff number, or username.
                     </p>
                   </div>
@@ -246,7 +246,7 @@ export function AccessCodesPage() {
                   <Button
                     onClick={() => setIsSingleDialogOpen(true)}
                     variant="outline"
-                    className="border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
+                    className="text-xs h-9"
                   >
                     Open Single Issuance Dialog
                   </Button>
@@ -254,7 +254,7 @@ export function AccessCodesPage() {
               </div>
 
               {isHod && (
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-400 flex items-start space-x-2">
+                <div className="p-3 bg-muted/40 border border-border rounded-lg text-xs text-muted-foreground flex items-start space-x-2">
                   <Building2 className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                   <span>
                     Departmental Scope Enforced: You can only issue codes for students, lecturers, and staff
@@ -271,17 +271,17 @@ export function AccessCodesPage() {
         <TabsContent value="bulk" className="mt-4 space-y-4">
           {!bulkResults ? (
             /* BULK CONFIGURATION FORM */
-            <Card className="bg-slate-900 border-slate-800 text-slate-100">
+            <Card className="border border-border bg-card shadow-xs">
               <CardHeader>
-                <CardTitle className="text-base text-white">Bulk Code Issuance</CardTitle>
-                <CardDescription className="text-xs text-slate-400">
+                <CardTitle className="text-base text-foreground">Bulk Code Issuance</CardTitle>
+                <CardDescription className="text-xs text-muted-foreground">
                   Generate one-time access codes in batch for an entire department or role group under a single step-up.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 {bulkError && (
-                  <div className="p-3 bg-red-950/60 border border-red-800 rounded-lg text-red-200 text-xs flex items-start space-x-2">
-                    <ShieldAlert className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                  <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-xs flex items-start space-x-2">
+                    <ShieldAlert className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
                     <div>
                       <p className="font-semibold">Server Refusal:</p>
                       <p>{bulkError}</p>
@@ -290,11 +290,11 @@ export function AccessCodesPage() {
                 )}
 
                 {/* 500 Limit Warning Banner */}
-                <div className="p-3 bg-amber-950/40 border border-amber-900/60 rounded-lg text-amber-200 text-xs flex items-start space-x-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2">
+                  <AlertTriangle className="w-4 h-4 text-warning-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold">Bulk Batch Limit: Maximum 500 accounts per operation</p>
-                    <p className="text-[11px] text-amber-300/80 mt-0.5">
+                    <p className="text-[11px] text-warning-700 mt-0.5">
                       All codes in the batch are generated atomically inside one database transaction under a single
                       audit entry and single step-up elevation. Codes are never stored or logged and will only be shown
                       once on the resulting sheet.
@@ -305,7 +305,7 @@ export function AccessCodesPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Scope / Department */}
                   <div className="space-y-1.5">
-                    <label htmlFor="bulk-department" className="text-xs font-medium text-slate-300">
+                    <label htmlFor="bulk-department" className="text-xs font-medium text-foreground">
                       Department Scope
                     </label>
                     {isHod ? (
@@ -313,14 +313,14 @@ export function AccessCodesPage() {
                         id="bulk-department"
                         value={user?.departmentId || 'Own Department'}
                         disabled
-                        className="bg-slate-950 border-slate-800 text-slate-400 text-xs h-9 cursor-not-allowed"
+                        className="text-xs h-9 cursor-not-allowed bg-muted text-muted-foreground"
                       />
                     ) : (
                       <select
                         id="bulk-department"
                         value={bulkDepartmentId}
                         onChange={(e) => setBulkDepartmentId(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 text-white text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
+                        className="w-full bg-background border border-input text-foreground text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                       >
                         <option value="">All Departments (Institution-Wide)</option>
                         {departments.map((dept) => (
@@ -334,14 +334,14 @@ export function AccessCodesPage() {
 
                   {/* Role Filter */}
                   <div className="space-y-1.5">
-                    <label htmlFor="bulk-role" className="text-xs font-medium text-slate-300">
+                    <label htmlFor="bulk-role" className="text-xs font-medium text-foreground">
                       Target Role
                     </label>
                     <select
                       id="bulk-role"
                       value={bulkRole}
                       onChange={(e) => setBulkRole(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 text-white text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full bg-background border border-input text-foreground text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                     >
                       <option value="ALL">All Authorized Personnel</option>
                       <option value="STUDENT">Students Only</option>
@@ -359,9 +359,9 @@ export function AccessCodesPage() {
                     id="bulk-only-invited"
                     checked={bulkOnlyInvited}
                     onChange={(e) => setBulkOnlyInvited(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-800 bg-slate-950 text-primary focus:ring-primary"
+                    className="h-4 w-4 rounded border-input bg-background text-primary focus:ring-primary"
                   />
-                  <label htmlFor="bulk-only-invited" className="text-xs text-slate-300 cursor-pointer">
+                  <label htmlFor="bulk-only-invited" className="text-xs text-foreground cursor-pointer">
                     Only issue codes for <strong>INVITED</strong> accounts (pending initial activation)
                   </label>
                 </div>
@@ -390,12 +390,12 @@ export function AccessCodesPage() {
           ) : (
             /* BULK PRINTABLE SHEET VIEW */
             <div className="space-y-4">
-              <div className="flex items-center justify-between bg-slate-900 border border-slate-800 p-4 rounded-xl print:hidden">
+              <div className="flex items-center justify-between bg-muted/40 border border-border p-4 rounded-xl print:hidden">
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-foreground">
                     Bulk Access Codes Generated: {bulkResults.count} Account(s)
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Print this sheet or copy individual codes. Codes are stored only in volatile memory and will
                     be purged once cleared or upon leaving this page.
                   </p>
@@ -412,17 +412,17 @@ export function AccessCodesPage() {
                   <Button
                     onClick={handleClearBulkSheet}
                     variant="outline"
-                    className="border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs h-9"
+                    className="text-xs h-9"
                   >
-                    <Trash2 className="w-3.5 h-3.5 mr-1.5 text-red-400" />
+                    <Trash2 className="w-3.5 h-3.5 mr-1.5 text-destructive" />
                     <span>Clear & Close</span>
                   </Button>
                 </div>
               </div>
 
               {/* Security Banner */}
-              <div className="p-3 bg-amber-950/40 border border-amber-900/60 rounded-lg text-amber-200 text-xs flex items-start space-x-2 print:hidden">
-                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+              <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2 print:hidden">
+                <AlertTriangle className="w-4 h-4 text-warning-600 flex-shrink-0 mt-0.5" />
                 <p>
                   <strong>Single-Use Policy:</strong> Each access code is valid for 48 hours (activation) or 24 hours
                   (password reset) and burns after 5 incorrect redemption attempts. Codes are never stored in browser
@@ -431,12 +431,12 @@ export function AccessCodesPage() {
               </div>
 
               {/* Roster Table (Print-Ready) */}
-              <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden print:bg-white print:text-black print:border-black">
-                <div className="p-4 border-b border-slate-800 print:border-black">
-                  <h2 className="text-base font-bold text-white print:text-black">
+              <div className="bg-white border border-border rounded-xl shadow-xs overflow-hidden print:border-none print:shadow-none">
+                <div className="p-4 border-b border-border print:border-b-2 print:border-black">
+                  <h2 className="text-base font-bold text-foreground print:text-black">
                     BCAMS — Authorized Access Codes Roster
                   </h2>
-                  <div className="flex justify-between text-xs text-slate-400 print:text-gray-600 mt-1">
+                  <div className="flex justify-between text-xs text-muted-foreground print:text-black mt-1">
                     <span>Generated on: {new Date().toLocaleString()}</span>
                     <span>Total Records: {bulkResults.count}</span>
                   </div>
@@ -444,7 +444,7 @@ export function AccessCodesPage() {
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-950 text-slate-300 border-b border-slate-800 print:bg-gray-100 print:text-black print:border-black font-semibold">
+                    <thead className="bg-slate-50 text-muted-foreground border-b border-border print:bg-gray-100 print:text-black print:border-b-2 print:border-black font-semibold">
                       <tr>
                         <th className="p-3">#</th>
                         <th className="p-3">Identifier</th>
@@ -455,23 +455,23 @@ export function AccessCodesPage() {
                         <th className="p-3 text-right print:hidden">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800 print:divide-black">
+                    <tbody className="divide-y divide-border print:divide-black">
                       {bulkResults.results.map((item, idx) => (
-                        <tr key={item.accountId} className="hover:bg-slate-800/40 print:hover:bg-transparent">
-                          <td className="p-3 text-slate-500 print:text-black">{idx + 1}</td>
-                          <td className="p-3 font-medium text-white print:text-black">{item.identifier}</td>
-                          <td className="p-3 text-slate-400 print:text-black font-mono">{item.username}</td>
-                          <td className="p-3 font-mono text-sm font-bold text-emerald-400 print:text-black select-all">
+                        <tr key={item.accountId} className="hover:bg-muted/50 print:hover:bg-transparent">
+                          <td className="p-3 text-muted-foreground print:text-black">{idx + 1}</td>
+                          <td className="p-3 font-medium text-foreground print:text-black">{item.identifier}</td>
+                          <td className="p-3 text-muted-foreground print:text-black font-mono">{item.username}</td>
+                          <td className="p-3 font-mono text-sm font-bold text-primary print:text-black select-all">
                             {item.code}
                           </td>
-                          <td className="p-3 text-slate-400 print:text-black">
+                          <td className="p-3 text-muted-foreground print:text-black">
                             {new Date(item.expiresAt).toLocaleString(undefined, {
                               dateStyle: 'short',
                               timeStyle: 'short',
                             })}
                           </td>
                           <td className="p-3">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 print:border print:border-black print:bg-transparent print:text-black">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-muted text-muted-foreground border border-border print:border-black print:bg-transparent print:text-black">
                               {item.status}
                             </span>
                           </td>
@@ -479,10 +479,10 @@ export function AccessCodesPage() {
                             <Button
                               onClick={() => handleCopyCode(item.code, idx)}
                               variant="ghost"
-                              className="h-7 px-2 text-xs text-slate-400 hover:text-white"
+                              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                             >
                               {copiedCodeIndex === idx ? (
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -494,7 +494,7 @@ export function AccessCodesPage() {
                   </table>
                 </div>
 
-                <div className="p-3 bg-slate-950 border-t border-slate-800 text-[11px] text-slate-500 print:bg-white print:text-gray-600 print:border-black">
+                <div className="p-3 bg-muted/30 border-t border-border text-[11px] text-muted-foreground print:bg-white print:text-black print:border-t-2 print:border-black">
                   Notice: Distribute individual codes securely to authorized account owners only. Account redemption
                   is performed at the BCAMS Desktop terminal under &apos;Activate my account&apos; or &apos;Forgot password?&apos;.
                 </div>

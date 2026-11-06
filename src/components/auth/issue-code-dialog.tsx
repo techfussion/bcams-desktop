@@ -279,17 +279,17 @@ export function IssueCodeDialog({
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
-        <DialogContent className="max-w-md bg-slate-900 border-slate-800 text-slate-100 p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-md bg-background border-border text-foreground p-6 print:border-none print:shadow-none print:p-0">
+          <DialogHeader className="print:hidden">
             <div className="flex items-center space-x-2">
               <div className="p-2 rounded-lg bg-primary/10 text-primary">
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-white">
+                <DialogTitle className="text-lg font-bold text-foreground">
                   {issuedResult ? 'Access Code Generated' : 'Issue One-Time Access Code'}
                 </DialogTitle>
-                <DialogDescription className="text-slate-400 text-xs mt-0.5">
+                <DialogDescription className="text-muted-foreground text-xs mt-0.5">
                   {issuedResult
                     ? 'Provide this one-time access code to the authorized account holder.'
                     : 'Generates a secure 12-character Crockford Base32 one-time access code.'}
@@ -299,8 +299,8 @@ export function IssueCodeDialog({
           </DialogHeader>
 
           {error && (
-            <div className="p-3 bg-red-950/60 border border-red-800 rounded-lg text-red-200 text-xs flex items-start space-x-2 my-2">
-              <ShieldAlert className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-xs flex items-start space-x-2 my-2 print:hidden">
+              <ShieldAlert className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="font-semibold">Server Refusal:</p>
                 <p>{error}</p>
@@ -310,72 +310,74 @@ export function IssueCodeDialog({
 
           {issuedResult ? (
             /* ISSUED RESULT VIEW */
-            <div className="space-y-4 my-2">
-              <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl text-center space-y-2">
-                <div className="flex items-center justify-center gap-2">
-                  <span className="text-xs uppercase font-semibold text-slate-400">
-                    {issuedResult.isReset ? 'Password Reset Code' : 'Activation Code'}
-                  </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/20 text-primary font-mono font-medium">
-                    {issuedResult.role}
-                  </span>
+            <div className="my-2">
+              <div className="space-y-4 print:hidden">
+                <div className="p-4 bg-muted/40 border border-border rounded-xl text-center space-y-2">
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="text-xs uppercase font-semibold text-muted-foreground">
+                      {issuedResult.isReset ? 'Password Reset Code' : 'Activation Code'}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 font-mono font-medium">
+                      {issuedResult.role}
+                    </span>
+                  </div>
+
+                  <div className="py-2">
+                    <span className="font-mono text-2xl font-bold tracking-widest text-primary select-all">
+                      {issuedResult.code}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-muted-foreground">
+                    Target Account:{' '}
+                    <span className="font-mono text-foreground font-semibold">{issuedResult.username}</span>
+                  </div>
+
+                  <div className="text-[11px] text-muted-foreground">
+                    Expires:{' '}
+                    {new Date(issuedResult.expiresAt).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </div>
                 </div>
 
-                <div className="py-2">
-                  <span className="font-mono text-2xl font-bold tracking-widest text-emerald-400 select-all">
-                    {issuedResult.code}
-                  </span>
+                <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2">
+                  <AlertTriangle className="w-4 h-4 text-warning-600 flex-shrink-0 mt-0.5" />
+                  <p>
+                    <strong>Single-Use Security Notice:</strong> This code is shown only once and will never be
+                    displayed again. It is cancelled automatically after 5 incorrect redemption attempts.
+                  </p>
                 </div>
 
-                <div className="text-[11px] text-slate-400">
-                  Target Account:{' '}
-                  <span className="font-mono text-slate-200 font-semibold">{issuedResult.username}</span>
+                <div className="flex gap-2 pt-2">
+                  <Button
+                    onClick={handleCopyCode}
+                    variant="outline"
+                    className="flex-1 text-xs h-9"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 mr-1.5" />
+                        <span>Copy Code</span>
+                      </>
+                    )}
+                  </Button>
+
+                  <Button
+                    onClick={handlePrintSlip}
+                    variant="outline"
+                    className="flex-1 text-xs h-9"
+                  >
+                    <Printer className="w-3.5 h-3.5 mr-1.5" />
+                    <span>Print Slip</span>
+                  </Button>
                 </div>
-
-                <div className="text-[11px] text-slate-500">
-                  Expires:{' '}
-                  {new Date(issuedResult.expiresAt).toLocaleString(undefined, {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}
-                </div>
-              </div>
-
-              <div className="p-3 bg-amber-950/40 border border-amber-900/60 rounded-lg text-amber-200 text-xs flex items-start space-x-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <p>
-                  <strong>Single-Use Security Notice:</strong> This code is shown only once and will never be
-                  displayed again. It is cancelled automatically after 5 incorrect redemption attempts.
-                </p>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <Button
-                  onClick={handleCopyCode}
-                  variant="outline"
-                  className="flex-1 border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 mr-1.5" />
-                      <span>Copy Code</span>
-                    </>
-                  )}
-                </Button>
-
-                <Button
-                  onClick={handlePrintSlip}
-                  variant="outline"
-                  className="flex-1 border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
-                >
-                  <Printer className="w-3.5 h-3.5 mr-1.5" />
-                  <span>Print Slip</span>
-                </Button>
               </div>
 
               {/* Printable Slip (visible only during window.print()) */}
@@ -398,20 +400,20 @@ export function IssueCodeDialog({
             /* ISSUANCE INPUT FORM */
             <div className="space-y-4 my-2">
               {targetAccount ? (
-                <div className="p-3 bg-slate-950 border border-slate-800 rounded-lg space-y-1 text-xs">
-                  <div className="text-slate-400">Target User:</div>
-                  <div className="text-sm font-semibold text-white">
+                <div className="p-3 bg-muted/40 border border-border rounded-lg space-y-1 text-xs">
+                  <div className="text-muted-foreground">Target User:</div>
+                  <div className="text-sm font-semibold text-foreground">
                     {targetAccount.fullName || targetAccount.username}
                   </div>
-                  <div className="text-[11px] text-slate-400 flex gap-2">
-                    <span>Role: <strong className="text-slate-300">{targetAccount.role}</strong></span>
-                    <span>Status: <strong className="text-slate-300">{targetAccount.status || 'INVITED'}</strong></span>
+                  <div className="text-[11px] text-muted-foreground flex gap-2">
+                    <span>Role: <strong className="text-foreground">{targetAccount.role}</strong></span>
+                    <span>Status: <strong className="text-foreground">{targetAccount.status || 'INVITED'}</strong></span>
                   </div>
                 </div>
               ) : (
                 <>
                   <div className="space-y-1.5">
-                    <label htmlFor="issue-identifier" className="text-xs font-medium text-slate-300">
+                    <label htmlFor="issue-identifier" className="text-xs font-medium text-foreground">
                       Person Identifier (Matric Number, Staff Number, or Username)
                     </label>
                     <Input
@@ -422,19 +424,19 @@ export function IssueCodeDialog({
                         setIdentifier(e.target.value);
                         if (error) setError(null);
                       }}
-                      className="bg-slate-950 border-slate-800 text-white text-xs h-9"
+                      className="text-xs h-9"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="issue-role" className="text-xs font-medium text-slate-300">
+                    <label htmlFor="issue-role" className="text-xs font-medium text-foreground">
                       Account Role
                     </label>
                     <select
                       id="issue-role"
                       value={targetRole}
                       onChange={(e) => setTargetRole(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 text-white text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full bg-background border border-input text-foreground text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                     >
                       <option value="STUDENT">Student</option>
                       <option value="LECTURER">Lecturer</option>
@@ -443,7 +445,7 @@ export function IssueCodeDialog({
                       {!isHod && <option value="SUPER_ADMINISTRATOR">Super Administrator</option>}
                     </select>
                     {isHod && (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-muted-foreground">
                         Department Heads can issue codes for students, lecturers, and staff in their own department.
                       </p>
                     )}
@@ -453,11 +455,11 @@ export function IssueCodeDialog({
             </div>
           )}
 
-          <DialogFooter className="pt-2">
+          <DialogFooter className="pt-2 print:hidden">
             {issuedResult ? (
               <Button
                 onClick={handleClose}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
+                className="w-full text-xs h-9"
               >
                 Done
               </Button>
@@ -467,7 +469,7 @@ export function IssueCodeDialog({
                   onClick={handleClose}
                   variant="outline"
                   disabled={isSubmitting}
-                  className="border-slate-800 text-slate-400 hover:text-white text-xs h-9"
+                  className="text-xs h-9"
                 >
                   Cancel
                 </Button>
