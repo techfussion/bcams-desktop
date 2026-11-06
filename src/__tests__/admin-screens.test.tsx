@@ -86,17 +86,17 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('Issue Access Code')).toBeTruthy();
+        expect(screen.getByText('Account Management')).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /reset code/i }).length).toBeGreaterThan(0);
       });
 
-      fireEvent.click(screen.getByText('Issue Access Code'));
+      // Click Reset Code on the first administrative user row (Prof. Ibrahim Bello)
+      const resetButtons = screen.getAllByRole('button', { name: /reset code/i });
+      fireEvent.click(resetButtons[0]);
 
       await waitFor(() => {
         expect(screen.getByText('Issue One-Time Access Code')).toBeTruthy();
       });
-
-      const identifierInput = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001/i);
-      fireEvent.change(identifierInput, { target: { value: 'newlecturer@institution.edu' } });
 
       const issueBtn = screen.getByRole('button', { name: /issue code/i });
       fireEvent.click(issueBtn);
@@ -104,7 +104,7 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
       await waitFor(() => {
         expect(screen.getByText('Access Code Generated')).toBeTruthy();
         expect(issueSpy).toHaveBeenCalledWith(expect.objectContaining({
-          username: 'newlecturer@institution.edu',
+          accountId: 'usr-admin-1',
         }));
       });
     });

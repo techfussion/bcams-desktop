@@ -81,7 +81,7 @@ export function IssueCodeDialog({
   const isHod = Boolean(
     currentUser?.isHOD ||
     currentUser?.role?.toUpperCase() === 'HOD' ||
-    (currentUser as any)?.roles?.includes('HOD')
+    currentUser?.roles?.includes('HOD')
   );
 
   // Close and wipe code from memory immediately
@@ -100,8 +100,6 @@ export function IssueCodeDialog({
       const payload: {
         accountId?: string;
         personId?: string;
-        username?: string;
-        role?: string;
       } = {};
 
       if (targetAccount?.accountId) {
@@ -110,66 +108,127 @@ export function IssueCodeDialog({
         payload.personId = targetAccount.personId;
       } else {
         const query = identifier.trim();
+        if (!query) {
+          setError('Identifier is required. Please provide a matric number or staff number.');
+          setIsSubmitting(false);
+          return;
+        }
+
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
         if (isUuid) {
           payload.accountId = query;
         } else {
+          const queryLower = query.toLowerCase();
           if (targetRole === 'STUDENT') {
-            const students = await api.getStudents({ search: query }).catch(() => []);
-            const match = students.find(
-              (s: any) =>
-                s.matricNumber?.toLowerCase() === query.toLowerCase() ||
-                s.email?.toLowerCase() === query.toLowerCase() ||
-                s.fullName?.toLowerCase() === query.toLowerCase()
+            const students = await api.getStudents();
+            const matches = students.filter(
+              (s) => s.matricNumber?.trim().toLowerCase() === queryLower
             );
-            if (match?.personId || match?.id) {
-              payload.personId = match.personId || match.id;
+            if (matches.length === 0) {
+              setError(`No person found matching identifier "${query}"`);
+              setIsSubmitting(false);
+              return;
             }
+            if (matches.length > 1) {
+              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+              setIsSubmitting(false);
+              return;
+            }
+            const match = matches[0];
+            if (!match.personId) {
+              setError(`No person ID found for student "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
+            payload.personId = match.personId;
           } else if (targetRole === 'LECTURER') {
-            const lecturers = await api.getLecturers({ search: query }).catch(() => []);
-            const match = lecturers.find(
-              (l: any) =>
-                l.staffNumber?.toLowerCase() === query.toLowerCase() ||
-                l.email?.toLowerCase() === query.toLowerCase() ||
-                l.fullName?.toLowerCase() === query.toLowerCase()
+            const lecturers = await api.getLecturers();
+            const matches = lecturers.filter(
+              (l) => l.staffNumber?.trim().toLowerCase() === queryLower
             );
-            if (match?.personId || match?.id) {
-              payload.personId = match.personId || match.id;
+            if (matches.length === 0) {
+              setError(`No person found matching identifier "${query}"`);
+              setIsSubmitting(false);
+              return;
             }
+            if (matches.length > 1) {
+              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+              setIsSubmitting(false);
+              return;
+            }
+            const match = matches[0];
+            if (!match.personId) {
+              setError(`No person ID found for lecturer "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
+            payload.personId = match.personId;
           } else if (targetRole === 'STAFF') {
-            const staffList = await api.getStaff({ search: query }).catch(() => []);
-            const match = staffList.find(
-              (st: any) =>
-                st.staffNumber?.toLowerCase() === query.toLowerCase() ||
-                st.email?.toLowerCase() === query.toLowerCase() ||
-                st.fullName?.toLowerCase() === query.toLowerCase()
+            const staffList = await api.getStaff();
+            const matches = staffList.filter(
+              (st) => st.staffNumber?.trim().toLowerCase() === queryLower
             );
-            if (match?.personId || match?.id) {
-              payload.personId = match.personId || match.id;
+            if (matches.length === 0) {
+              setError(`No person found matching identifier "${query}"`);
+              setIsSubmitting(false);
+              return;
             }
+            if (matches.length > 1) {
+              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+              setIsSubmitting(false);
+              return;
+            }
+            const match = matches[0];
+            if (!match.personId) {
+              setError(`No person ID found for staff member "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
+            payload.personId = match.personId;
           } else {
-            try {
-              const admins = await api.getAdminUsers();
-              const match = admins.find(
-                (a: any) =>
-                  a.username?.toLowerCase() === query.toLowerCase() ||
-                  a.email?.toLowerCase() === query.toLowerCase()
-              );
-              if (match?.id) {
-                payload.accountId = match.id;
-              } else if (match?.personId) {
-                payload.personId = match.personId;
-              }
-            } catch {
-              // Ignore
+            interface AdminUserRecord {
+              id?: string;
+              username?: string;
+              email?: string;
+              personId?: string;
             }
-          }
-
-          if (!payload.accountId && !payload.personId) {
-            payload.username = query;
-            payload.role = targetRole;
+            let admins: AdminUserRecord[] = [];
+            try {
+              admins = await api.getAdminUsers();
+            } catch {
+              admins = [];
+            }
+            const matches = admins.filter(
+              (a) => a.username?.trim().toLowerCase() === queryLower
+            );
+            if (matches.length === 0) {
+              setError(`No person found matching identifier "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
+            if (matches.length > 1) {
+              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+              setIsSubmitting(false);
+              return;
+            }
+            const match = matches[0];
+            if (match.id) {
+              payload.accountId = match.id;
+            } else if (match.personId) {
+              payload.personId = match.personId;
+            } else {
+              setError(`No account or person ID found for "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
           }
         }
+      }
+
+      if (!payload.accountId && !payload.personId) {
+        setError(`No person found matching identifier "${identifier.trim()}"`);
+        setIsSubmitting(false);
+        return;
       }
 
       const res = await api.issueCode(payload);
@@ -184,13 +243,19 @@ export function IssueCodeDialog({
       });
 
       if (onSuccess) onSuccess();
-    } catch (err: any) {
-      if (err?.message?.includes('STEP_UP_REQUIRED') || err?.status === 403 && err?.message?.toLowerCase().includes('step-up')) {
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const errObj = typeof err === 'object' && err !== null ? (err as Record<string, unknown>) : null;
+      const status = errObj ? errObj.status : undefined;
+      if (
+        errMsg.includes('STEP_UP_REQUIRED') ||
+        (status === 403 && errMsg.toLowerCase().includes('step-up'))
+      ) {
         setShowStepUp(true);
         return;
       }
 
-      setError(err?.message || 'Failed to issue code. Server refused request.');
+      setError(errMsg || 'Failed to issue code. Server refused request.');
     } finally {
       setIsSubmitting(false);
     }

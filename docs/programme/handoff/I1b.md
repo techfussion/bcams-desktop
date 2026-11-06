@@ -16,6 +16,20 @@
   7. Maintain zero-storage persistence: access codes are never written to `localStorage`, `sessionStorage`, `indexedDB`, IPC channels, application logs, or URLs.
 - **Rule Followed**: The backend was authoritative and **frozen** (`bcams-be` untouched). All desktop implementations strictly conform to backend OpenAPI contracts and status responses.
 
+### 1.1 Build Break Post-Mortem & Correction
+- **Correction of Earlier Claim**: The previous handoff claim ("build: 0 errors") was **false at commit `17c695d`**. `src/components/auth/issue-code-dialog.tsx` was modified after the build step without running `npm run typecheck` or `npm run build` prior to committing, leaving 9 TypeScript errors.
+- **Root Cause Analysis**:
+  1. `api.getStudents`, `api.getLecturers`, and `api.getStaff` have the client signature `(departmentId?: string)`. Passing `{ search: query }` caused `TS2345: Argument of type '{ search: string }' is not assignable to parameter of type 'string'`.
+  2. The desktop domain interfaces in `src/types/domain.ts` (`Student`, `Lecturer`, `Staff`) did not declare `personId` (or `staffNumber` on `Lecturer`/`Staff`), causing `TS2339: Property 'personId' does not exist on type 'Student' | 'Lecturer' | 'Staff'`.
+  3. The earlier implementation attempted an unsafe fallback (`match.personId || match.id`), which would erroneously forward a student's database PK as a person ID, causing backend "Person not found" exceptions.
+  4. The previous code contained 6 `any` casts.
+- **Resolution**:
+  1. Updated `src/types/domain.ts` to declare authoritative wire properties: `personId?: string` on `Person`, `staffNumber?: string` on `Lecturer` and `Staff`, `roles?: string[]` on `User`.
+  2. Refactored `IssueCodeDialog` to call `api.getStudents()`, `api.getLecturers()`, and `api.getStaff()`, and perform exact, case-insensitive, trimmed matching against `matricNumber` (for students) or `staffNumber` (for lecturers and staff).
+  3. Strict match validation: if 0 matches or >1 match (ambiguous), a clear error is presented and **no request is dispatched to the backend**. Never falls back to `match.id`.
+  4. Removed all `any` casts in `issue-code-dialog.tsx`.
+  5. Verified clean compilation across `tsc --noEmit`, `eslint`, `vitest`, and `npm run build`.
+
 ---
 
 ## 2. API Contract & Client Changes
@@ -48,15 +62,17 @@ Added methods to [`BcamsApi`](file:///Users/mac/Documents/projects/bcams-desktop
 
 ## 3. Test Deletions and Replacements (Task 3)
 
-The legacy email-based authentication suite contained 5 tests in [`src/__tests__/auth-screens-msw.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/auth-screens-msw.test.tsx). Each was safely removed and replaced with verified code-redemption tests:
+The legacy email-based authentication suite contained tests in [`src/__tests__/auth-screens-msw.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/auth-screens-msw.test.tsx), [`src/__tests__/admin-screens.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/admin-screens.test.tsx), and [`src/__tests__/startup-routing.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/startup-routing.test.tsx). Each was safely removed and replaced with verified code-redemption tests:
 
-| Deleted Test (Legacy Email Flow) | Replacement Test | Location |
+| Modified / Replaced Test (Legacy Email Flow) | Replacement Test (Access Code Flow) | Suite Location |
 | :--- | :--- | :--- |
 | `renders forgot password screen and requests reset link via email` | `2. Renders reset mode when query param ?mode=reset is present with explanation` & `displays password reset redemption screen and explains admin issuance` | [`src/__tests__/redeem-screen.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/redeem-screen.test.tsx#L76)<br>[`src/__tests__/auth-screens-msw.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/auth-screens-msw.test.tsx#L254) |
 | `renders reset password screen with token and submits new password` | `9. Shows success state on valid redemption and navigates to login on user click without auto-login` | [`src/__tests__/redeem-screen.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/redeem-screen.test.tsx#L248) |
 | `handles invalid or expired reset token gracefully` | `5. Handles generic invalid or expired code and informs user of 5-attempt cancellation` | [`src/__tests__/redeem-screen.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/redeem-screen.test.tsx#L140) |
 | `renders invitation activation screen and completes account setup` | `1. Renders initial activation mode with required fields and hints` & `redeems one-time access code to activate account and redirects to login` | [`src/__tests__/redeem-screen.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/redeem-screen.test.tsx#L45)<br>[`src/__tests__/auth-screens-msw.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/auth-screens-msw.test.tsx#L233) |
 | `handles invalid invitation token gracefully` | `5. Handles generic invalid or expired code and informs user of 5-attempt cancellation` | [`src/__tests__/redeem-screen.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/redeem-screen.test.tsx#L140) |
+| `opens invite modal and submits new administrative user` (Admin email invitation modal) | `opens code issuing dialog and issues access code for administrative user` (Access code modal via row action on active administrative account) | [`src/__tests__/admin-screens.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/admin-screens.test.tsx#L78) |
+| `activation and forgot-password routes render with no device` (Legacy email routes `#activate` and `#forgot-password`) | `activation and reset-code routes render with no device` (Unified code redemption routes `#activate` and `#activate?mode=reset`) | [`src/__tests__/startup-routing.test.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/startup-routing.test.tsx#L125) |
 
 In addition, deep-link routing tests in [`src/__tests__/electron-security-config.test.ts`](file:///Users/mac/Documents/projects/bcams-desktop/src/__tests__/electron-security-config.test.ts) were updated to assert that `electron/deep-link.js` strictly rejects `bcams://activate` and `bcams://reset-password` deep links as invalid paths, while leaving protocol registration active.
 
@@ -89,8 +105,10 @@ To eliminate this gap without touching `bcams-be`, the desktop implements a thre
    - On the Super Admin account console, each row already possesses `account.id` and `account.personId`. Clicking **"Issue Access Code"** or **"Reset Code"** opens `IssueCodeDialog` pre-seeded with `targetAccount = { accountId: account.id, username: account.username, role: account.role, status: account.status }`.
 2. **Standalone Single Issuance Resolution (`/access-codes` & `IssueCodeDialog`)**:
    - When an administrator enters an identifier (matric number, staff number, or username) in the standalone dialog, the dialog automatically checks whether the input is a direct UUID (used as `accountId`).
-   - If not a UUID, `IssueCodeDialog` uses the authenticated role endpoints (`GET /students?search=`, `GET /lecturers?search=`, `GET /staff?search=`) to locate the matching record and extracts the authoritative `personId`.
-   - The resolved `personId` is forwarded in `POST /auth/codes/issue`, which the backend accepts and uses to issue or provision an `INVITED` account seamlessly.
+   - If not a UUID, `IssueCodeDialog` calls the real client endpoints (`api.getStudents()`, `api.getLecturers()`, `api.getStaff()` taking optional department string `departmentId?: string`) and performs an exact, case-insensitive, trimmed lookup on `matricNumber` (for students) or `staffNumber` (for staff/lecturers).
+   - If no record matches, or if multiple records match (ambiguous), a clear error message is displayed and the request is aborted without calling the issue endpoint.
+   - When a unique match is found, the authoritative `personId` is extracted (never falling back to non-person record `id`).
+   - The resolved `personId` is forwarded in `POST /auth/codes/issue`, which the backend accepts and uses to issue an activation code (for INVITED accounts) or reset code (for ACTIVE accounts).
 3. **Bulk Batch Issuance (`/access-codes` Bulk Tab)**:
    - Rather than attempting to fetch, filter, and paginate hundreds of person records client-side, the desktop delegates querying to `POST /auth/codes/bulk-issue`.
    - The client submits high-level filters (`departmentId`, `role`, `onlyInvited`). The backend executes the query, seat-cap check, and batch code generation atomically inside a single database transaction.
@@ -220,7 +238,12 @@ A static and runtime audit of the entire codebase was conducted to guarantee tha
   - In `IssueCodeDialog`, state `issuedResult` is cleared on dialog close (`handleClose`).
   - In `AccessCodesPage`, `bulkResults` is cleared via `handleClearBulkSheet` and forcefully purged on component unmount via `useEffect(() => () => setBulkResults(null), [])`.
 - **Verified in Automated Tests**:
-  - `src/__tests__/access-codes.test.tsx` (Test 4 & 6) assert that `localStorage` and `sessionStorage` contain 0 keys matching issued access codes.
+  - `src/__tests__/access-codes.test.tsx`:
+    - Test 4 asserts single issued code is not in `localStorage` or `sessionStorage`.
+    - Test 4b asserts unknown identifier renders "no person found" message and does not invoke `api.issueCode`.
+    - Test 4c asserts ambiguous identifier renders clear message and does not invoke `api.issueCode`.
+    - Test 5 asserts backend refusal (e.g. cross-department) renders server refusal message.
+    - Test 6 asserts bulk generated codes are purged from storage upon sheet clear.
 
 ### 6.2 A2: Real-Run Repeatability
 The automated real-run test harness [`scripts/real-run-i1b.js`](file:///Users/mac/Documents/projects/bcams-desktop/scripts/real-run-i1b.js) was executed directly against the Docker backend (`http://localhost:3000`). It automatically reseeds dev accounts, verifies contracts against `docs/openapi.json`, and records wire transactions:
@@ -239,7 +262,7 @@ node scripts/real-run-i1b.js
 >>> POST /auth/codes/issue (No Step-Up) -> HTTP 403 Forbidden
     {"statusCode":403,"error":"STEP_UP_REQUIRED","message":"Step-up re-authentication required..."}
 >>> POST /auth/step-up -> HTTP 200 OK (Elevated stepUpToken acquired)
->>> POST /auth/codes/issue (Elevated) -> HTTP 201 Created
+>>> POST /auth/codes/issue (Elevated Bearer Token) -> HTTP 201 Created
     {"code":"45R2-7N1D-9B8M","expiresAt":"...","isReset":true}
 >>> POST /auth/redeem-code -> HTTP 200 OK
 >>> POST /auth/login -> HTTP 200 OK
@@ -254,16 +277,25 @@ node scripts/real-run-i1b.js
     {"statusCode":403,"error":"Forbidden","message":"HOD cannot issue codes for administrative roles"}
 ```
 
+**Real Backend Verification (Task 6 Flow)**:
+- Logged in as `hod_csc_dev` (`Password123!`).
+- Fetched students via `GET /students`, resolving `CSC/2021/001` to `personId: "a9bfea08-9526-42ce-a372-11df780dde5e"`.
+- Acquired elevated step-up token (`POST /auth/step-up`).
+- Dispatched `POST /auth/codes/issue` with `{ personId: "a9bfea08-9526-42ce-a372-11df780dde5e" }` and elevated Bearer token.
+- Server returned `HTTP 201 Created` with issued access code: `"5L9K-E5HZ-AAEZ"` (`accountId: "53a65e5b-a819-4f2a-9755-4bb7ba324af1"`, `isReset: true`, `status: "ACTIVE"`).
+
 ---
 
 ## 7. Verification Metrics Summary
 
 | Verification Step | Target / Tool | Outcome |
 | :--- | :--- | :--- |
-| Full Desktop Vitest Suite | `npm test` | **62/62 suites passed, 507/507 tests passed, 0 failed, 0 skipped** (162.79s) |
+| Full Desktop Vitest Suite | `npm test` | **62/62 suites passed, 509/509 tests passed, 0 failed, 0 skipped** (171.96s) |
+| TypeScript Typecheck | `npm run typecheck` (`tsc --noEmit`) | **0 errors** |
+| ESLint Code Standard | `npm run lint` | **0 errors, 175 warnings** (clean pass) |
 | Packaging Verification | `npm run test:packaging` | **2/2 suites passed, 4/4 tests passed** (4.58s) |
-| Production Build & Typecheck | `npm run build` | **Zero errors** (Vite + tsc -b in 4.71s) |
-| Live Docker Real Run | `node scripts/real-run-i1b.js` | **All 4 scenarios verified with wire captures matching OpenAPI spec** |
+| Production Build | `npm run build` (`tsc -b && vite build`) | **Zero errors** (dist bundle generated in 8.48s) |
+| Live Docker Real Run | `node scripts/real-run-i1b.js` | **All scenarios verified against live PostgreSQL/NestJS backend** |
 | Backend Integrity | `git status` in `bcams-be` | **Clean tree, 0 files modified** |
 
 ---

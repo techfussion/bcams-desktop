@@ -24,6 +24,7 @@ import { api } from '@/api';
 import { AccessCodesPage } from '@/pages/admin/access-codes';
 import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
 import { RoleGuard } from '@/components/common/role-guard';
+import { Student } from '@/types';
 
 function switchTabTo(tabRoleName: RegExp) {
   const tab = screen.getByRole('tab', { name: tabRoleName });
@@ -164,17 +165,56 @@ describe('Chunk I1b: Access Codes Administration Page', () => {
     expect(screen.queryByText(/access codes & credentials/i)).toBeNull();
   });
 
-  it('4. Single Issue Dialog issues code, allows copy and print, and zeroes memory on close', async () => {
+  it('4. Single Issue Dialog resolves student among several, issues code, allows copy/print, and zeroes memory', async () => {
     useAuthStore.setState({ user: mockSuperAdminUser, isAuthenticated: true });
 
+    const mockStudents: Student[] = [
+      {
+        id: 'stu-001',
+        personId: 'person-001',
+        matricNumber: 'CSC/2021/001',
+        fullName: 'First Student',
+        specializations: ['student'],
+        departmentId: 'dept-csc-001',
+        departmentName: 'Computer Science',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Computer Science',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+      {
+        id: 'stu-042',
+        personId: 'person-alice-01',
+        matricNumber: 'CSC/2023/042',
+        fullName: 'Alice Bob',
+        specializations: ['student'],
+        departmentId: 'dept-csc-001',
+        departmentName: 'Computer Science',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Computer Science',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+    ];
+    vi.spyOn(api, 'getStudents').mockResolvedValue(mockStudents);
+
     const issueSpy = vi.spyOn(api, 'issueCode').mockResolvedValue({
+      accountId: 'acc-alice-01',
       code: '3K9P-4M7Q-2V8X',
       expiresAt: '2026-11-08T12:00:00.000Z',
       isReset: false,
       role: 'STUDENT',
       username: 'stu_alice_csc',
       status: 'INVITED',
-    } as any);
+    });
 
     const onClose = vi.fn();
 
@@ -188,21 +228,18 @@ describe('Chunk I1b: Access Codes Administration Page', () => {
 
     expect(screen.getByRole('heading', { name: /issue one-time access code/i })).toBeTruthy();
 
-    // Fill identifier
+    // Fill identifier with case variation and whitespace to verify trimming and case-insensitivity
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001/i), {
-      target: { value: 'stu_alice_csc' },
+      target: { value: '  csc/2023/042  ' },
     });
 
     // Click issue button
     fireEvent.click(screen.getByRole('button', { name: /^issue code$/i }));
 
     await waitFor(() => {
-      expect(issueSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          username: 'stu_alice_csc',
-          role: 'STUDENT',
-        })
-      );
+      expect(issueSpy).toHaveBeenCalledWith({
+        personId: 'person-alice-01',
+      });
     });
 
     // Result view should render code (both on screen and in printable slip)
@@ -233,8 +270,135 @@ describe('Chunk I1b: Access Codes Administration Page', () => {
     unmount();
   });
 
+  it('4b. Unknown identifier shows clear "no person found" message and sends nothing to issue endpoint', async () => {
+    useAuthStore.setState({ user: mockHodUser, isAuthenticated: true });
+
+    vi.spyOn(api, 'getStudents').mockResolvedValue([
+      {
+        id: 'stu-001',
+        personId: 'person-001',
+        matricNumber: 'CSC/2021/001',
+        fullName: 'First Student',
+        specializations: ['student'],
+        departmentId: 'dept-csc-001',
+        departmentName: 'Computer Science',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Computer Science',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+    ]);
+    const issueSpy = vi.spyOn(api, 'issueCode');
+
+    render(
+      <IssueCodeDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        currentUser={mockHodUser}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001/i), {
+      target: { value: 'CSC/2021/999' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^issue code$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('No person found matching identifier "CSC/2021/999"')).toBeTruthy();
+    });
+
+    expect(issueSpy).not.toHaveBeenCalled();
+  });
+
+  it('4c. Ambiguous identifier shows clear message and sends nothing to issue endpoint', async () => {
+    useAuthStore.setState({ user: mockHodUser, isAuthenticated: true });
+
+    vi.spyOn(api, 'getStudents').mockResolvedValue([
+      {
+        id: 'stu-dup-1',
+        personId: 'person-dup-1',
+        matricNumber: 'CSC/2021/DUP',
+        fullName: 'Duplicate One',
+        specializations: ['student'],
+        departmentId: 'dept-csc-001',
+        departmentName: 'Computer Science',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Computer Science',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+      {
+        id: 'stu-dup-2',
+        personId: 'person-dup-2',
+        matricNumber: 'CSC/2021/DUP',
+        fullName: 'Duplicate Two',
+        specializations: ['student'],
+        departmentId: 'dept-csc-001',
+        departmentName: 'Computer Science',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Computer Science',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+    ]);
+    const issueSpy = vi.spyOn(api, 'issueCode');
+
+    render(
+      <IssueCodeDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        currentUser={mockHodUser}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001/i), {
+      target: { value: 'CSC/2021/DUP' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^issue code$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/multiple records match identifier "CSC\/2021\/DUP"/i)).toBeTruthy();
+    });
+
+    expect(issueSpy).not.toHaveBeenCalled();
+  });
+
   it('5. Single Issue displays backend refusal cleanly (e.g. out of department)', async () => {
     useAuthStore.setState({ user: mockHodUser, isAuthenticated: true });
+
+    vi.spyOn(api, 'getStudents').mockResolvedValue([
+      {
+        id: 'stu-eee-01',
+        personId: 'person-charlie-eee',
+        matricNumber: 'EEE/2023/099',
+        fullName: 'Charlie Outside Dept',
+        specializations: ['student'],
+        departmentId: 'dept-eee-002',
+        departmentName: 'Electrical Engineering',
+        biometricStatus: 'activated',
+        enrolledFingers: 4,
+        createdAt: '',
+        updatedAt: '',
+        level: 100,
+        programme: 'BSc Electrical Engineering',
+        academicSession: '2025/2026',
+        courseEnrollments: [],
+      },
+    ]);
 
     vi.spyOn(api, 'issueCode').mockRejectedValue(
       new Error('Forbidden: Cannot issue code for user outside your department (CSC).')
@@ -249,7 +413,7 @@ describe('Chunk I1b: Access Codes Administration Page', () => {
     );
 
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001/i), {
-      target: { value: 'stu_charlie_eee' },
+      target: { value: 'EEE/2023/099' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: /^issue code$/i }));
