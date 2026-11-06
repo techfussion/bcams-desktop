@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { StepUpModal } from '@/components/auth/step-up-modal';
+import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
 import { OfflineNotice } from '@/components/common/offline-notice';
 import { PageSkeleton, ErrorState, EmptyState } from '@/components/common/empty-error-states';
 import { api } from '@/api';
@@ -61,14 +62,6 @@ export function AccountManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
 
-  // Invite Modal
-  const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteFullName, setInviteFullName] = useState('');
-  const [inviteRole, setInviteRole] = useState('LECTURER');
-  const [inviteDepartmentId, setInviteDepartmentId] = useState('');
-  const [isInviting, setIsInviting] = useState(false);
-
   // Departments for dropdown
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
 
@@ -78,6 +71,10 @@ export function AccountManagementPage() {
   // Step-Up Re-Authentication Modal for Critical Actions (Deactivation)
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [userToDeactivate, setUserToDeactivate] = useState<AdminUser | null>(null);
+
+  // Access Code Issuance Modal (B1a / I1b)
+  const [isIssueCodeOpen, setIsIssueCodeOpen] = useState(false);
+  const [issueCodeTarget, setIssueCodeTarget] = useState<AdminUser | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -99,86 +96,6 @@ export function AccountManagementPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  // Invite Admin User
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail || isOffline) return;
-
-    setIsInviting(true);
-    try {
-      await api.inviteAdminUser({
-        email: inviteEmail.trim(),
-        fullName: inviteFullName.trim() || undefined,
-        role: inviteRole,
-        departmentId: inviteDepartmentId || undefined,
-      });
-
-      toast({
-        title: 'Invitation Sent',
-        description: `Invitation successfully dispatched to ${inviteEmail}.`,
-        variant: 'success',
-      });
-
-      setIsInviteOpen(false);
-      setInviteEmail('');
-      setInviteFullName('');
-      setInviteDepartmentId('');
-      await loadData();
-    } catch (err: any) {
-      toast({
-        title: 'Invitation Failed',
-        description: err?.message || 'Failed to create user invitation.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsInviting(false);
-    }
-  };
-
-  // Resend Invitation
-  const handleResendInvitation = async (user: AdminUser) => {
-    if (isOffline) return;
-    setActiveActionId(user.id);
-    try {
-      await api.resendInvitation(user.id);
-      toast({
-        title: 'Invitation Resent',
-        description: `New invitation token dispatched to ${user.email}.`,
-        variant: 'success',
-      });
-    } catch (err: any) {
-      toast({
-        title: 'Resend Failed',
-        description: err?.message || 'Could not resend invitation.',
-        variant: 'destructive',
-      });
-    } finally {
-      setActiveActionId(null);
-    }
-  };
-
-  // Admin-Initiated Password Reset Link
-  const handleSendResetLink = async (user: AdminUser) => {
-    if (isOffline) return;
-    setActiveActionId(user.id);
-    try {
-      await api.sendAdminResetLink(user.id);
-      toast({
-        title: 'Reset Link Dispatched',
-        description: `Administrative password reset link sent to ${user.email}.`,
-        variant: 'success',
-      });
-    } catch (err: any) {
-      toast({
-        title: 'Reset Failed',
-        description: err?.message || 'Failed to generate password reset link.',
-        variant: 'destructive',
-      });
-    } finally {
-      setActiveActionId(null);
-    }
-  };
 
   // Revoke Active Sessions
   const handleRevokeSessions = async (user: AdminUser) => {
@@ -295,12 +212,15 @@ export function AccountManagementPage() {
             </Button>
             <Button
               size="sm"
-              onClick={() => setIsInviteOpen(true)}
+              onClick={() => {
+                setIssueCodeTarget(null);
+                setIsIssueCodeOpen(true);
+              }}
               disabled={isOffline}
               className="gap-1.5 h-9 text-xs bg-primary text-white"
             >
-              <UserPlus className="h-3.5 w-3.5" />
-              Invite Admin User
+              <KeyRound className="h-3.5 w-3.5" />
+              Issue Access Code
             </Button>
           </div>
         </div>
@@ -316,7 +236,7 @@ export function AccountManagementPage() {
             description={
               searchQuery || roleFilter !== 'all'
                 ? 'No user accounts match the current filter criteria.'
-                : 'No administrative user accounts exist. Create an invitation to get started.'
+                : 'No administrative user accounts exist. Issue an access code to get started.'
             }
           />
         ) : (
@@ -374,11 +294,14 @@ export function AccountManagementPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => handleResendInvitation(user)}
+                                onClick={() => {
+                                  setIssueCodeTarget(user);
+                                  setIsIssueCodeOpen(true);
+                                }}
                                 disabled={isActing || isOffline}
                                 className="h-7 text-[11px] px-2"
                               >
-                                {isActing ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Resend Invite'}
+                                Issue Code
                               </Button>
                             )}
                             {user.status === 'ACTIVE' && (
@@ -386,12 +309,15 @@ export function AccountManagementPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => handleSendResetLink(user)}
+                                  onClick={() => {
+                                    setIssueCodeTarget(user);
+                                    setIsIssueCodeOpen(true);
+                                  }}
                                   disabled={isActing || isOffline}
                                   className="h-7 text-[11px] px-2"
-                                  title="Send admin-initiated password reset link"
+                                  title="Issue one-time password reset code"
                                 >
-                                  Reset Link
+                                  Reset Code
                                 </Button>
                                 <Button
                                   variant="outline"
@@ -426,109 +352,27 @@ export function AccountManagementPage() {
         )}
       </div>
 
-      {/* Invite Modal */}
-      <Dialog open={isInviteOpen} onOpenChange={setIsInviteOpen}>
-        <DialogContent className="sm:max-w-[460px]">
-          <DialogHeader>
-            <DialogTitle>Invite Administrative User</DialogTitle>
-            <DialogDescription className="text-xs">
-              Dispatch an activation link to onboard an institutional administrator or lecturer.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleInvite} className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Email Address *</label>
-              <Input
-                type="email"
-                placeholder="staff@institution.edu"
-                required
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                className="h-9 text-xs"
-                disabled={isInviting}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Full Name (Optional)</label>
-              <Input
-                type="text"
-                placeholder="Dr. Grace Eze"
-                value={inviteFullName}
-                onChange={(e) => setInviteFullName(e.target.value)}
-                className="h-9 text-xs"
-                disabled={isInviting}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Role *</label>
-              <Select value={inviteRole} onValueChange={setInviteRole} disabled={isInviting}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="SUPER_ADMINISTRATOR">Super Administrator</SelectItem>
-                  <SelectItem value="HOD">Head of Department (HOD)</SelectItem>
-                  <SelectItem value="LECTURER">Lecturer</SelectItem>
-                  <SelectItem value="OFFLINE_SYNC_OPERATOR">Offline Sync Operator</SelectItem>
-                  <SelectItem value="STUDENT_SESSION_CAPTURER">Student Session Capturer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {(inviteRole === 'HOD' || inviteRole === 'LECTURER') && departments.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">Assigned Department</label>
-                <Select
-                  value={inviteDepartmentId}
-                  onValueChange={setInviteDepartmentId}
-                  disabled={isInviting}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select Department..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {departments.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {d.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            <DialogFooter className="pt-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsInviteOpen(false)}
-                disabled={isInviting}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isInviting || !inviteEmail}
-                className="bg-primary text-white"
-              >
-                {isInviting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    Sending...
-                  </>
-                ) : (
-                  'Send Invitation'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* Access Code Issuance Modal (B1a / I1b) */}
+      <IssueCodeDialog
+        isOpen={isIssueCodeOpen}
+        onClose={() => {
+          setIsIssueCodeOpen(false);
+          setIssueCodeTarget(null);
+        }}
+        targetAccount={
+          issueCodeTarget
+            ? {
+                accountId: issueCodeTarget.id,
+                username: issueCodeTarget.email,
+                role: issueCodeTarget.role,
+                status: issueCodeTarget.status,
+                fullName: issueCodeTarget.fullName,
+              }
+            : null
+        }
+        currentUser={{ role: 'SUPER_ADMINISTRATOR', isSuperAdmin: true } as any}
+        onSuccess={() => loadData()}
+      />
 
       {/* Step-Up Re-Authentication Modal for Critical Account Deactivation */}
       <StepUpModal

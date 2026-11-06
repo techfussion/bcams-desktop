@@ -18,6 +18,9 @@ export interface BcamsApi {
   stepUp(password: string, totpCode?: string): Promise<{ stepUpToken: string; expiresAt: number }>;
   setupMfa(): Promise<{ secret: string; otpauthUrl: string; recoveryCodes: string[] }>;
   confirmMfa(totpCode: string): Promise<{ message: string }>;
+  redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }>;
+  issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }>;
+  bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }>;
 
   // Dashboard
   getDashboardStats(scope?: { departmentId?: string; isInstitutionWide?: boolean; lecturerId?: string; academicSession?: string }): Promise<Record<string, any>>;
@@ -121,9 +124,6 @@ export interface BcamsApi {
 
   // Account Management (Admin Users)
   getAdminUsers(): Promise<any[]>;
-  inviteAdminUser(payload: { email: string; role: string; departmentId?: string; fullName?: string }): Promise<any>;
-  resendInvitation(accountId: string): Promise<any>;
-  sendAdminResetLink(accountId: string): Promise<any>;
   updateAdminUserStatus(accountId: string, status: string): Promise<any>;
   updateAdminUserRole(accountId: string, role: string): Promise<any>;
   deactivateAdminUser(accountId: string): Promise<any>;

@@ -328,31 +328,30 @@ export class RealApiClient implements BcamsApi {
     };
   }
 
-  async activateInvitation(token: string, password: string): Promise<any> {
-    return this.request('/auth/activate-invitation', {
+  async redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }> {
+    const pwd = payload.password || payload.newPassword;
+    return this.request('/auth/redeem-code', {
       method: 'POST',
-      body: JSON.stringify({ token, password }),
+      body: JSON.stringify({
+        identifier: payload.identifier,
+        code: payload.code,
+        password: pwd,
+        newPassword: pwd,
+      }),
     });
   }
 
-  async activateWithCode(identifier: string, activationCode: string, password: string): Promise<any> {
-    return this.request('/auth/activate-code', {
+  async issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }> {
+    return this.request('/auth/codes/issue', {
       method: 'POST',
-      body: JSON.stringify({ identifier, activationCode, password }),
+      body: JSON.stringify(payload),
     });
   }
 
-  async requestPasswordReset(email: string): Promise<{ success: boolean; message: string }> {
-    return this.request('/auth/forgot-password', {
+  async bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }> {
+    return this.request('/auth/codes/bulk-issue', {
       method: 'POST',
-      body: JSON.stringify({ email }),
-    });
-  }
-
-  async resetPassword(token: string, newPassword: string): Promise<any> {
-    return this.request('/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({ token, newPassword }),
+      body: JSON.stringify(payload),
     });
   }
 
@@ -790,25 +789,6 @@ export class RealApiClient implements BcamsApi {
 
   async getAdminUsers(): Promise<any[]> {
     return this.request('/admin-users');
-  }
-
-  async inviteAdminUser(payload: { email: string; role: string; departmentId?: string; fullName?: string }): Promise<any> {
-    return this.request('/auth/invitations', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async resendInvitation(accountId: string): Promise<any> {
-    return this.request(`/auth/invitations/${accountId}/resend`, {
-      method: 'POST',
-    });
-  }
-
-  async sendAdminResetLink(accountId: string): Promise<any> {
-    return this.request(`/auth/admin/reset-link/${accountId}`, {
-      method: 'POST',
-    });
   }
 
   async updateAdminUserStatus(accountId: string, status: string): Promise<any> {

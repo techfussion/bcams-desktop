@@ -107,16 +107,16 @@
         }
       }
     },
-    "/auth/invitations": {
+    "/auth/codes/issue": {
       "post": {
-        "operationId": "AuthController_createInvitation",
+        "operationId": "AuthController_issueCode",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateInvitationDto"
+                "$ref": "#/components/schemas/IssueCodeDto"
               }
             }
           }
@@ -128,19 +128,20 @@
         }
       }
     },
-    "/auth/invitations/{accountId}/resend": {
+    "/auth/codes/bulk-issue": {
       "post": {
-        "operationId": "AuthController_resendInvitation",
-        "parameters": [
-          {
-            "name": "accountId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
+        "operationId": "AuthController_bulkIssueCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIssueCodeDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "201": {
             "description": ""
@@ -148,43 +149,22 @@
         }
       }
     },
-    "/auth/activate-invitation": {
+    "/auth/redeem-code": {
       "post": {
-        "operationId": "AuthController_activateInvitation",
+        "operationId": "AuthController_redeemCode",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ActivateInvitationDto"
+                "$ref": "#/components/schemas/RedeemCodeDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": ""
-          }
-        }
-      }
-    },
-    "/auth/activation-code/fallback": {
-      "post": {
-        "operationId": "AuthController_generateActivationCode",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActivationCodeFallbackDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
             "description": ""
           }
         }
@@ -206,68 +186,6 @@
         },
         "responses": {
           "200": {
-            "description": ""
-          }
-        }
-      }
-    },
-    "/auth/forgot-password": {
-      "post": {
-        "operationId": "AuthController_forgotPassword",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RequestPasswordResetDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        }
-      }
-    },
-    "/auth/reset-password": {
-      "post": {
-        "operationId": "AuthController_resetPassword",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResetPasswordDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        }
-      }
-    },
-    "/auth/admin/reset-link/{accountId}": {
-      "post": {
-        "operationId": "AuthController_adminInitiateReset",
-        "parameters": [
-          {
-            "name": "accountId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
             "description": ""
           }
         }
@@ -4898,27 +4816,19 @@
         "type": "object",
         "properties": {}
       },
-      "CreateInvitationDto": {
+      "IssueCodeDto": {
         "type": "object",
         "properties": {}
       },
-      "ActivateInvitationDto": {
+      "BulkIssueCodeDto": {
         "type": "object",
         "properties": {}
       },
-      "ActivationCodeFallbackDto": {
+      "RedeemCodeDto": {
         "type": "object",
         "properties": {}
       },
       "ActivateWithCodeDto": {
-        "type": "object",
-        "properties": {}
-      },
-      "RequestPasswordResetDto": {
-        "type": "object",
-        "properties": {}
-      },
-      "ResetPasswordDto": {
         "type": "object",
         "properties": {}
       },

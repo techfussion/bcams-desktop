@@ -311,33 +311,16 @@ describe('Electron Hardening & Security Configuration (C2.1b)', () => {
     });
   });
 
-  describe('7. Deep-Link Protocol Hardening (Requirement 7)', () => {
-    it('drops email parameter and extracts only the token for activate route', () => {
-      const raw = 'bcams://activate?token=abcdef1234567890&email=leaked_user@institution.edu';
-      const parsed = parseDeepLink(raw);
-      expect(parsed).toEqual({
-        route: 'activate',
-        token: 'abcdef1234567890',
-      });
-      expect((parsed as any).email).toBeUndefined();
-    });
+  describe('7. Deep-Link Protocol Hardening (Requirement 7 / I1b)', () => {
+    it('rejects removed email deep-link actions (activate and reset-password) per Decision B1a / I1b', () => {
+      const activateUrl = 'bcams://activate?token=abcdef1234567890&email=leaked_user@institution.edu';
+      expect(parseDeepLink(activateUrl)).toBeNull();
 
-    it('parses activate route with only token parameter', () => {
-      const raw = 'bcams://activate?token=a1b2c3d4e5f6g7h8';
-      const parsed = parseDeepLink(raw);
-      expect(parsed).toEqual({
-        route: 'activate',
-        token: 'a1b2c3d4e5f6g7h8',
-      });
-    });
+      const activateSimple = 'bcams://activate?token=a1b2c3d4e5f6g7h8';
+      expect(parseDeepLink(activateSimple)).toBeNull();
 
-    it('parses reset-password route', () => {
-      const raw = 'bcams://reset-password?token=a1b2c3d4e5f6g7h8';
-      const parsed = parseDeepLink(raw);
-      expect(parsed).toEqual({
-        route: 'reset-password',
-        token: 'a1b2c3d4e5f6g7h8',
-      });
+      const resetUrl = 'bcams://reset-password?token=a1b2c3d4e5f6g7h8';
+      expect(parseDeepLink(resetUrl)).toBeNull();
     });
 
     it('rejects malformed, injected, or non-bcams links', () => {

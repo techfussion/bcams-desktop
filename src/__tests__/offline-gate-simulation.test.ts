@@ -358,7 +358,7 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
 
       expect(res.success).toBe(false);
       expect(res.status).toBe('OFFLINE_REFUSED');
-      expect(res.message).toContain('online-only on workstations per institutional policy (L17)');
+      expect(res.message).toContain('online-only on workstations per institutional policy');
     });
 
     it('blocks capture when location is unknown or unacquired (Decision O1)', async () => {

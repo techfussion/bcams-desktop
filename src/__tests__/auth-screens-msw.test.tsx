@@ -21,8 +21,6 @@ import { useAuthStore } from '../stores/auth-store';
 // Pages & Components
 import { LoginPage } from '../pages/auth/login';
 import { ActivatePage } from '../pages/auth/activate';
-import { ForgotPasswordPage } from '../pages/auth/forgot-password';
-import { ResetPasswordPage } from '../pages/auth/reset-password';
 import { MfaEnrollmentModal } from '../components/auth/mfa-enrollment-modal';
 import { StepUpModal } from '../components/auth/step-up-modal';
 import { IdleLockModal } from '../components/auth/idle-lock-modal';
@@ -128,68 +126,8 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
     });
   });
 
-  // ─── 2. ACTIVATION SCREEN ───────────────────────────────────────────────────
-  describe('2. Account Activation Paths', () => {
-    it('activates account via deep-link pre-populated token', async () => {
-      mockGetDeepLinkPayload.mockResolvedValue({
-        action: 'activate',
-        token: 'deep-link-secret-token-123',
-      });
-
-      render(
-        <MemoryRouter initialEntries={['/activate']}>
-          <ActivatePage />
-        </MemoryRouter>
-      );
-
-      // Deep link payload automatically populates the token field
-      await waitFor(() => {
-        const tokenInput = screen.getByPlaceholderText('Paste 64-character token from invitation') as HTMLInputElement;
-        expect(tokenInput.value).toBe('deep-link-secret-token-123');
-      });
-
-      const passInputs = screen.getAllByPlaceholderText('••••••••••••');
-      const submitBtn = screen.getByRole('button', { name: /Activate Account/i });
-
-      fireEvent.change(passInputs[0], { target: { value: 'ComplexPassword123!' } });
-      fireEvent.change(passInputs[1], { target: { value: 'ComplexPassword123!' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Account successfully activated/i)).toBeTruthy();
-      });
-    });
-
-    it('activates account via manual invitation token entry and rejects invalid token', async () => {
-      render(
-        <MemoryRouter initialEntries={['/activate']}>
-          <ActivatePage />
-        </MemoryRouter>
-      );
-
-      const tokenInput = screen.getByPlaceholderText('Paste 64-character token from invitation');
-      const passInputs = screen.getAllByPlaceholderText('••••••••••••');
-      const submitBtn = screen.getByRole('button', { name: /Activate Account/i });
-
-      // Attempt with invalid token
-      fireEvent.change(tokenInput, { target: { value: 'invalid-token' } });
-      fireEvent.change(passInputs[0], { target: { value: 'ComplexPassword123!' } });
-      fireEvent.change(passInputs[1], { target: { value: 'ComplexPassword123!' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Invalid or expired invitation token/i)).toBeTruthy();
-      });
-
-      // Submit with valid invitation token
-      fireEvent.change(tokenInput, { target: { value: 'valid-invitation-token' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Account successfully activated/i)).toBeTruthy();
-      });
-    });
-
+  // ─── 2. REDEMPTION SCREEN (ACTIVATION & RESET) ──────────────────────────────
+  describe('2. Account Activation & Reset Code Flow (Chunk I1b / Decision B1a)', () => {
     it('activates account via 12-character activation code with identifier confirmation', async () => {
       render(
         <MemoryRouter initialEntries={['/activate']}>
@@ -197,108 +135,59 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
         </MemoryRouter>
       );
 
-      // Switch to Activation Code tab (Radix triggers on pointerDown/click)
-      const codeTab = screen.getByRole('tab', { name: /Activation Code/i });
-      fireEvent.pointerDown(codeTab);
-      fireEvent.click(codeTab);
-
-      const idInput = await screen.findByPlaceholderText('e.g. CSC/2021/001 or STF-102');
+      const idInput = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i);
       const codeInput = screen.getByPlaceholderText('XXXX-XXXX-XXXX');
-      const passInputs = screen.getAllByPlaceholderText('••••••••••••');
+      const passInput = screen.getByLabelText(/^new password$/i);
+      const confirmInput = screen.getByLabelText(/^confirm new password$/i);
       const submitBtn = screen.getByRole('button', { name: /Activate Account/i });
 
-      // Attempt invalid code length (e.g. 5 chars)
+      // Attempt invalid code
+      fireEvent.change(idInput, { target: { value: 'invalid-id' } });
+      fireEvent.change(codeInput, { target: { value: 'INVALID12345' } });
+      fireEvent.change(passInput, { target: { value: 'ComplexPassword123!' } });
+      fireEvent.change(confirmInput, { target: { value: 'ComplexPassword123!' } });
+      fireEvent.click(submitBtn);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Invalid or expired code or identifier/i)).toBeTruthy();
+      });
+
+      // Submit valid code
       fireEvent.change(idInput, { target: { value: 'STF/2026/042' } });
-      fireEvent.change(codeInput, { target: { value: 'SHORT' } });
-      fireEvent.change(passInputs[0], { target: { value: 'ComplexPassword123!' } });
-      fireEvent.change(passInputs[1], { target: { value: 'ComplexPassword123!' } });
+      fireEvent.change(codeInput, { target: { value: '2345-6789-ABCD' } });
       fireEvent.click(submitBtn);
 
       await waitFor(() => {
-        expect(screen.getByText(/Invalid 12-character activation code/i)).toBeTruthy();
-      });
-
-      // Submit valid 12-character code
-      fireEvent.change(codeInput, { target: { value: 'ABCD-1234-EFGH' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Account successfully activated/i)).toBeTruthy();
+        expect(screen.getByText(/Account Activated Successfully/i)).toBeTruthy();
       });
     });
-  });
 
-  // ─── 3. FORGOT PASSWORD SCREEN ──────────────────────────────────────────────
-  describe('3. Forgot Password Screen', () => {
-    it('dispatches reset request via institutional email', async () => {
+    it('resets password via reset code mode (?mode=reset) with identifier confirmation', async () => {
       render(
-        <MemoryRouter initialEntries={['/forgot-password']}>
-          <ForgotPasswordPage />
+        <MemoryRouter initialEntries={['/activate?mode=reset']}>
+          <ActivatePage />
         </MemoryRouter>
       );
 
-      const emailInput = screen.getByPlaceholderText('user@institution.edu');
-      const submitBtn = screen.getByRole('button', { name: /Send Reset Link/i });
+      expect(screen.getByRole('heading', { name: /Reset Password/i })).toBeTruthy();
+      expect(
+        screen.getByText(/administrator or department head issues a one-time reset code/i)
+      ).toBeTruthy();
 
-      fireEvent.change(emailInput, { target: { value: 'lecturer@institution.edu' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Check Your Email/i)).toBeTruthy();
-        expect(screen.getByText(/If an active account exists/i)).toBeTruthy();
-      });
-    });
-  });
-
-  // ─── 4. RESET PASSWORD SCREEN ───────────────────────────────────────────────
-  describe('4. Reset Password Screen', () => {
-    it('resets password with token from deep-link or manual entry', async () => {
-      mockGetDeepLinkPayload.mockResolvedValue({
-        action: 'reset-password',
-        token: 'valid-reset-token',
-      });
-
-      render(
-        <MemoryRouter initialEntries={['/reset-password']}>
-          <ResetPasswordPage />
-        </MemoryRouter>
-      );
-
-      await waitFor(() => {
-        const tokenInput = screen.getByPlaceholderText('Paste reset token from email') as HTMLInputElement;
-        expect(tokenInput.value).toBe('valid-reset-token');
-      });
-
-      const passInputs = screen.getAllByPlaceholderText('••••••••••••');
+      const idInput = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i);
+      const codeInput = screen.getByPlaceholderText('XXXX-XXXX-XXXX');
+      const passInput = screen.getByLabelText(/^new password$/i);
+      const confirmInput = screen.getByLabelText(/^confirm new password$/i);
       const submitBtn = screen.getByRole('button', { name: /Reset Password/i });
 
-      fireEvent.change(passInputs[0], { target: { value: 'BrandNewSecurePass123!' } });
-      fireEvent.change(passInputs[1], { target: { value: 'BrandNewSecurePass123!' } });
+      fireEvent.change(idInput, { target: { value: 'LEC/2026/001' } });
+      fireEvent.change(codeInput, { target: { value: '2345-6789-ABCD' } });
+      fireEvent.change(passInput, { target: { value: 'BrandNewSecurePass123!' } });
+      fireEvent.change(confirmInput, { target: { value: 'BrandNewSecurePass123!' } });
       fireEvent.click(submitBtn);
 
       await waitFor(() => {
-        expect(screen.getByText(/Password reset successfully/i)).toBeTruthy();
-      });
-    });
-
-    it('rejects invalid reset token with error message', async () => {
-      render(
-        <MemoryRouter initialEntries={['/reset-password']}>
-          <ResetPasswordPage />
-        </MemoryRouter>
-      );
-
-      const tokenInput = screen.getByPlaceholderText('Paste reset token from email');
-      const passInputs = screen.getAllByPlaceholderText('••••••••••••');
-      const submitBtn = screen.getByRole('button', { name: /Reset Password/i });
-
-      fireEvent.change(tokenInput, { target: { value: 'invalid' } });
-      fireEvent.change(passInputs[0], { target: { value: 'BrandNewSecurePass123!' } });
-      fireEvent.change(passInputs[1], { target: { value: 'BrandNewSecurePass123!' } });
-      fireEvent.click(submitBtn);
-
-      await waitFor(() => {
-        expect(screen.getByText(/Invalid or expired reset token/i)).toBeTruthy();
+        expect(screen.getByText(/Password Reset Successfully/i)).toBeTruthy();
       });
     });
   });

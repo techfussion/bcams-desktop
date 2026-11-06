@@ -1,0 +1,446 @@
+/**
+ * BCAMS Desktop — Shared Issue Code Dialog (Chunk I1b / Decision B1a)
+ *
+ * Implements single code issuance for SUPER_ADMINISTRATOR and HOD:
+ * - Issues an activation code (for INVITED/new account) or reset code (for ACTIVE account)
+ * - Requires Step-Up authentication (invokes StepUpModal if elevated token missing)
+ * - HOD is restricted to own department and cannot select Super Admin, HOD or out-of-department users
+ * - Displays the issued 12-character code ONCE with Copy Code and Print Slip
+ * - Memory isolation: Code is kept strictly in component state and cleared upon modal close
+ * - Never written to localStorage, sessionStorage, IndexedDB, IPC, or logger
+ */
+
+import React, { useState } from 'react';
+import { api } from '@/api';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { StepUpModal } from '@/components/auth/step-up-modal';
+import {
+  KeyRound,
+  Copy,
+  Check,
+  Printer,
+  ShieldAlert,
+  Loader2,
+  AlertTriangle,
+  UserCheck,
+} from 'lucide-react';
+import { User } from '@/types';
+
+export interface TargetAccountInfo {
+  accountId?: string;
+  personId?: string;
+  username?: string;
+  role?: string;
+  fullName?: string;
+  status?: string;
+  departmentId?: string;
+}
+
+export interface IssueCodeDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  targetAccount?: TargetAccountInfo | null;
+  currentUser?: User | null;
+  onSuccess?: () => void;
+}
+
+export function IssueCodeDialog({
+  isOpen,
+  onClose,
+  targetAccount,
+  currentUser,
+  onSuccess,
+}: IssueCodeDialogProps) {
+  // Input fields when targetAccount is not pre-provided
+  const [identifier, setIdentifier] = useState(targetAccount?.username || '');
+  const [targetRole, setTargetRole] = useState(targetAccount?.role || 'STUDENT');
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [issuedResult, setIssuedResult] = useState<{
+    code: string;
+    expiresAt: string;
+    isReset: boolean;
+    role: string;
+    username: string;
+    status: string;
+  } | null>(null);
+
+  const [copied, setCopied] = useState(false);
+  const [showStepUp, setShowStepUp] = useState(false);
+
+  const isHod = Boolean(
+    currentUser?.isHOD ||
+    currentUser?.role?.toUpperCase() === 'HOD' ||
+    (currentUser as any)?.roles?.includes('HOD')
+  );
+
+  // Close and wipe code from memory immediately
+  const handleClose = () => {
+    setIssuedResult(null);
+    setError(null);
+    setCopied(false);
+    onClose();
+  };
+
+  const executeIssueCode = async () => {
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const payload: {
+        accountId?: string;
+        personId?: string;
+        username?: string;
+        role?: string;
+      } = {};
+
+      if (targetAccount?.accountId) {
+        payload.accountId = targetAccount.accountId;
+      } else if (targetAccount?.personId) {
+        payload.personId = targetAccount.personId;
+      } else {
+        const query = identifier.trim();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
+        if (isUuid) {
+          payload.accountId = query;
+        } else {
+          if (targetRole === 'STUDENT') {
+            const students = await api.getStudents({ search: query }).catch(() => []);
+            const match = students.find(
+              (s: any) =>
+                s.matricNumber?.toLowerCase() === query.toLowerCase() ||
+                s.email?.toLowerCase() === query.toLowerCase() ||
+                s.fullName?.toLowerCase() === query.toLowerCase()
+            );
+            if (match?.personId || match?.id) {
+              payload.personId = match.personId || match.id;
+            }
+          } else if (targetRole === 'LECTURER') {
+            const lecturers = await api.getLecturers({ search: query }).catch(() => []);
+            const match = lecturers.find(
+              (l: any) =>
+                l.staffNumber?.toLowerCase() === query.toLowerCase() ||
+                l.email?.toLowerCase() === query.toLowerCase() ||
+                l.fullName?.toLowerCase() === query.toLowerCase()
+            );
+            if (match?.personId || match?.id) {
+              payload.personId = match.personId || match.id;
+            }
+          } else if (targetRole === 'STAFF') {
+            const staffList = await api.getStaff({ search: query }).catch(() => []);
+            const match = staffList.find(
+              (st: any) =>
+                st.staffNumber?.toLowerCase() === query.toLowerCase() ||
+                st.email?.toLowerCase() === query.toLowerCase() ||
+                st.fullName?.toLowerCase() === query.toLowerCase()
+            );
+            if (match?.personId || match?.id) {
+              payload.personId = match.personId || match.id;
+            }
+          } else {
+            try {
+              const admins = await api.getAdminUsers();
+              const match = admins.find(
+                (a: any) =>
+                  a.username?.toLowerCase() === query.toLowerCase() ||
+                  a.email?.toLowerCase() === query.toLowerCase()
+              );
+              if (match?.id) {
+                payload.accountId = match.id;
+              } else if (match?.personId) {
+                payload.personId = match.personId;
+              }
+            } catch {
+              // Ignore
+            }
+          }
+
+          if (!payload.accountId && !payload.personId) {
+            payload.username = query;
+            payload.role = targetRole;
+          }
+        }
+      }
+
+      const res = await api.issueCode(payload);
+
+      setIssuedResult({
+        code: res.code,
+        expiresAt: res.expiresAt,
+        isReset: res.isReset,
+        role: res.role,
+        username: res.username,
+        status: res.status,
+      });
+
+      if (onSuccess) onSuccess();
+    } catch (err: any) {
+      if (err?.message?.includes('STEP_UP_REQUIRED') || err?.status === 403 && err?.message?.toLowerCase().includes('step-up')) {
+        setShowStepUp(true);
+        return;
+      }
+
+      setError(err?.message || 'Failed to issue code. Server refused request.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    if (!issuedResult?.code) return;
+    try {
+      await navigator.clipboard.writeText(issuedResult.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handlePrintSlip = () => {
+    window.print();
+  };
+
+  return (
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
+        <DialogContent className="max-w-md bg-slate-900 border-slate-800 text-slate-100 p-6">
+          <DialogHeader>
+            <div className="flex items-center space-x-2">
+              <div className="p-2 rounded-lg bg-primary/10 text-primary">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-white">
+                  {issuedResult ? 'Access Code Generated' : 'Issue One-Time Access Code'}
+                </DialogTitle>
+                <DialogDescription className="text-slate-400 text-xs mt-0.5">
+                  {issuedResult
+                    ? 'Provide this one-time access code to the authorized account holder.'
+                    : 'Generates a secure 12-character Crockford Base32 one-time access code.'}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {error && (
+            <div className="p-3 bg-red-950/60 border border-red-800 rounded-lg text-red-200 text-xs flex items-start space-x-2 my-2">
+              <ShieldAlert className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold">Server Refusal:</p>
+                <p>{error}</p>
+              </div>
+            </div>
+          )}
+
+          {issuedResult ? (
+            /* ISSUED RESULT VIEW */
+            <div className="space-y-4 my-2">
+              <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl text-center space-y-2">
+                <div className="flex items-center justify-center gap-2">
+                  <span className="text-xs uppercase font-semibold text-slate-400">
+                    {issuedResult.isReset ? 'Password Reset Code' : 'Activation Code'}
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/20 text-primary font-mono font-medium">
+                    {issuedResult.role}
+                  </span>
+                </div>
+
+                <div className="py-2">
+                  <span className="font-mono text-2xl font-bold tracking-widest text-emerald-400 select-all">
+                    {issuedResult.code}
+                  </span>
+                </div>
+
+                <div className="text-[11px] text-slate-400">
+                  Target Account:{' '}
+                  <span className="font-mono text-slate-200 font-semibold">{issuedResult.username}</span>
+                </div>
+
+                <div className="text-[11px] text-slate-500">
+                  Expires:{' '}
+                  {new Date(issuedResult.expiresAt).toLocaleString(undefined, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3 bg-amber-950/40 border border-amber-900/60 rounded-lg text-amber-200 text-xs flex items-start space-x-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <p>
+                  <strong>Single-Use Security Notice:</strong> This code is shown only once and will never be
+                  displayed again. It is cancelled automatically after 5 incorrect redemption attempts.
+                </p>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <Button
+                  onClick={handleCopyCode}
+                  variant="outline"
+                  className="flex-1 border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 mr-1.5" />
+                      <span>Copy Code</span>
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  onClick={handlePrintSlip}
+                  variant="outline"
+                  className="flex-1 border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
+                >
+                  <Printer className="w-3.5 h-3.5 mr-1.5" />
+                  <span>Print Slip</span>
+                </Button>
+              </div>
+
+              {/* Printable Slip (visible only during window.print()) */}
+              <div className="hidden print:block text-black p-4 font-sans">
+                <h2 className="text-xl font-bold border-b pb-2">BCAMS — Access Credential Slip</h2>
+                <div className="my-4 space-y-1 text-sm">
+                  <p><strong>Account:</strong> {issuedResult.username}</p>
+                  <p><strong>Role:</strong> {issuedResult.role}</p>
+                  <p><strong>Type:</strong> {issuedResult.isReset ? 'Password Reset' : 'Initial Activation'}</p>
+                  <p className="text-2xl font-mono font-bold my-4 p-2 border bg-gray-50">{issuedResult.code}</p>
+                  <p><strong>Valid Until:</strong> {new Date(issuedResult.expiresAt).toLocaleString()}</p>
+                  <p className="text-xs text-gray-600 mt-4">
+                    Instructions: Open the BCAMS desktop application and select &apos;Activate my account&apos;
+                    or &apos;Forgot password?&apos; to redeem this code. This code is single-use and valid once.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* ISSUANCE INPUT FORM */
+            <div className="space-y-4 my-2">
+              {targetAccount ? (
+                <div className="p-3 bg-slate-950 border border-slate-800 rounded-lg space-y-1 text-xs">
+                  <div className="text-slate-400">Target User:</div>
+                  <div className="text-sm font-semibold text-white">
+                    {targetAccount.fullName || targetAccount.username}
+                  </div>
+                  <div className="text-[11px] text-slate-400 flex gap-2">
+                    <span>Role: <strong className="text-slate-300">{targetAccount.role}</strong></span>
+                    <span>Status: <strong className="text-slate-300">{targetAccount.status || 'INVITED'}</strong></span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <label htmlFor="issue-identifier" className="text-xs font-medium text-slate-300">
+                      Person Identifier (Matric Number, Staff Number, or Username)
+                    </label>
+                    <Input
+                      id="issue-identifier"
+                      placeholder="e.g. CSC/2023/001, STF-102, or username"
+                      value={identifier}
+                      onChange={(e) => {
+                        setIdentifier(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      className="bg-slate-950 border-slate-800 text-white text-xs h-9"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="issue-role" className="text-xs font-medium text-slate-300">
+                      Account Role
+                    </label>
+                    <select
+                      id="issue-role"
+                      value={targetRole}
+                      onChange={(e) => setTargetRole(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 text-white text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="STUDENT">Student</option>
+                      <option value="LECTURER">Lecturer</option>
+                      <option value="STAFF">Staff</option>
+                      {!isHod && <option value="HOD">Head of Department (HOD)</option>}
+                      {!isHod && <option value="SUPER_ADMINISTRATOR">Super Administrator</option>}
+                    </select>
+                    {isHod && (
+                      <p className="text-[11px] text-slate-500">
+                        Department Heads can issue codes for students, lecturers, and staff in their own department.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="pt-2">
+            {issuedResult ? (
+              <Button
+                onClick={handleClose}
+                className="w-full bg-slate-800 hover:bg-slate-700 text-white text-xs h-9"
+              >
+                Done
+              </Button>
+            ) : (
+              <div className="flex gap-2 w-full justify-end">
+                <Button
+                  onClick={handleClose}
+                  variant="outline"
+                  disabled={isSubmitting}
+                  className="border-slate-800 text-slate-400 hover:text-white text-xs h-9"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={executeIssueCode}
+                  disabled={isSubmitting || (!targetAccount && !identifier.trim())}
+                  className="bg-primary hover:bg-primary/90 text-white text-xs h-9"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                      <span>Issuing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5 mr-1.5" />
+                      <span>Issue Code</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Step-Up Modal when elevated authorization is required */}
+      <StepUpModal
+        isOpen={showStepUp}
+        onCancel={() => setShowStepUp(false)}
+        actionTitle="Issue Access Code"
+        onSuccess={() => {
+          setShowStepUp(false);
+          executeIssueCode();
+        }}
+      />
+    </>
+  );
+}
+
+export default IssueCodeDialog;

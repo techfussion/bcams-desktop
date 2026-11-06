@@ -73,104 +73,128 @@ export const handlers = [
     });
   }),
 
-  http.post(`${BASE_URL}/auth/invitations/activate`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { token?: string };
-    if (!body.token || body.token === 'invalid-token') {
+  http.post(`${BASE_URL}/auth/redeem-code`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      identifier?: string;
+      code?: string;
+      password?: string;
+      newPassword?: string;
+    };
+    const code = (body.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const password = body.password || body.newPassword;
+
+    if (body.identifier === 'rate-limited-user') {
       return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid or expired invitation token' },
+        { statusCode: 429, message: 'Too many redemption attempts. Please wait 5 minutes before trying again.' },
+        { status: 429 }
+      );
+    }
+
+    if (!code || code === 'INVALID12345' || body.identifier === 'invalid-id' || code.length !== 12) {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired code or identifier' },
         { status: 400 }
       );
     }
-    return HttpResponse.json({
-      success: true,
-      message: 'Account activated successfully',
-    });
-  }),
 
-  http.post(`${BASE_URL}/auth/activate-invitation`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { token?: string };
-    if (!body.token || body.token === 'invalid-token') {
+    if (password && password.length < 10) {
       return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid or expired invitation token' },
+        { statusCode: 400, message: 'Password must be at least 10 characters long' },
         { status: 400 }
       );
     }
+
     return HttpResponse.json({
-      success: true,
-      message: 'Account activated successfully',
+      message: 'Account successfully activated and password set',
+      accountId: 'acc-redeemed-123',
+      username: body.identifier || 'test-user',
     });
   }),
 
-  http.post(`${BASE_URL}/auth/activation-code/confirm`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { code?: string; identifier?: string };
-    const raw = (body.code || '').replace(/[^a-zA-Z0-9]/g, '');
-    if (!raw || raw.length !== 12) {
+  http.post(`${BASE_URL}/auth/codes/issue`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      accountId?: string;
+      personId?: string;
+      username?: string;
+      role?: string;
+    };
+
+    if (body.role === 'SUPER_ADMINISTRATOR' && body.username === 'sa-cap-exceeded') {
       return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid 12-character activation code' },
+        { statusCode: 400, message: 'Super Administrator seat cap reached (maximum 4 accounts permitted: active, suspended, or pending invitation).' },
         { status: 400 }
       );
     }
+
+    if (body.username === 'other-dept-student') {
+      return HttpResponse.json(
+        { statusCode: 403, message: 'HOD can only issue codes for accounts in their own department' },
+        { status: 403 }
+      );
+    }
+
+    if (body.role === 'SUPER_ADMINISTRATOR' && body.username === 'hod-trying-sa') {
+      return HttpResponse.json(
+        { statusCode: 403, message: 'HOD cannot issue codes for administrative roles' },
+        { status: 403 }
+      );
+    }
+
+    const isReset = body.username === 'active-lecturer' || body.accountId === 'acc-active-reset';
     return HttpResponse.json({
-      success: true,
-      message: 'Account activated successfully via offline code',
-    });
+      accountId: body.accountId || 'acc-issued-123',
+      username: body.username || 'user_issued',
+      role: body.role || 'STUDENT',
+      status: isReset ? 'ACTIVE' : 'INVITED',
+      isReset,
+      code: 'ABCD-EFGH-JKLM',
+      expiresAt: new Date(Date.now() + (isReset ? 24 : 48) * 3600 * 1000).toISOString(),
+    }, { status: 201 });
   }),
 
-  http.post(`${BASE_URL}/auth/activate-code`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { activationCode?: string; code?: string; identifier?: string };
-    const raw = (body.activationCode || body.code || '').replace(/[^a-zA-Z0-9]/g, '');
-    if (!raw || raw.length !== 12) {
+  http.post(`${BASE_URL}/auth/codes/bulk-issue`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      accountIds?: string[];
+      departmentId?: string;
+      role?: string;
+      onlyInvited?: boolean;
+    };
+
+    if (body.accountIds && body.accountIds.length > 500) {
       return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid 12-character activation code' },
+        { statusCode: 400, message: 'Bulk issuance limit exceeded: maximum 500 accounts per call' },
         { status: 400 }
       );
     }
-    return HttpResponse.json({
-      success: true,
-      message: 'Account activated successfully via offline code',
-    });
-  }),
 
-  http.post(`${BASE_URL}/auth/password-reset/request`, async () => {
-    return HttpResponse.json({
-      success: true,
-      message: 'Password reset link sent if account exists',
-    });
-  }),
-
-  http.post(`${BASE_URL}/auth/forgot-password`, async () => {
-    return HttpResponse.json({
-      success: true,
-      message: 'Password reset link sent if account exists',
-    });
-  }),
-
-  http.post(`${BASE_URL}/auth/password-reset/confirm`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { token?: string };
-    if (body.token === 'invalid') {
+    if (body.departmentId === 'dept-forbidden-other') {
       return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid or expired reset token' },
-        { status: 400 }
+        { statusCode: 403, message: 'HOD can only issue codes for their own department' },
+        { status: 403 }
       );
     }
-    return HttpResponse.json({
-      success: true,
-      message: 'Password has been reset successfully',
-    });
-  }),
 
-  http.post(`${BASE_URL}/auth/reset-password`, async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { token?: string };
-    if (body.token === 'invalid') {
-      return HttpResponse.json(
-        { statusCode: 400, message: 'Invalid or expired reset token' },
-        { status: 400 }
-      );
-    }
     return HttpResponse.json({
-      success: true,
-      message: 'Password has been reset successfully',
-    });
+      count: 2,
+      results: [
+        {
+          accountId: 'acc-bulk-1',
+          username: 'student_1',
+          identifier: 'CSC/2023/001',
+          code: '2345-6789-ABCD',
+          expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+          status: 'INVITED',
+        },
+        {
+          accountId: 'acc-bulk-2',
+          username: 'student_2',
+          identifier: 'CSC/2023/002',
+          code: 'EFGH-JKMN-PQRT',
+          expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+          status: 'INVITED',
+        },
+      ],
+    }, { status: 201 });
   }),
 
   http.post(`${BASE_URL}/auth/mfa/setup`, async () => {
@@ -620,22 +644,6 @@ export const handlers = [
   http.get(`${BASE_URL}/admin-users`, async () => {
     const users = await mockApi.getAdminUsers();
     return HttpResponse.json(users);
-  }),
-
-  http.post(`${BASE_URL}/auth/invitations`, async ({ request }) => {
-    const body = (await request.json()) as any;
-    const result = await mockApi.inviteAdminUser(body);
-    return HttpResponse.json(result);
-  }),
-
-  http.post(`${BASE_URL}/auth/invitations/:id/resend`, async ({ params }) => {
-    const result = await mockApi.resendInvitation(params.id as string);
-    return HttpResponse.json(result);
-  }),
-
-  http.post(`${BASE_URL}/auth/admin/reset-link/:id`, async ({ params }) => {
-    const result = await mockApi.sendAdminResetLink(params.id as string);
-    return HttpResponse.json(result);
   }),
 
   http.patch(`${BASE_URL}/admin/users/:id/status`, async ({ params, request }) => {

@@ -116,7 +116,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/invitations": {
+    "/auth/codes/issue": {
         parameters: {
             query?: never;
             header?: never;
@@ -125,14 +125,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["AuthController_createInvitation"];
+        post: operations["AuthController_issueCode"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/auth/invitations/{accountId}/resend": {
+    "/auth/codes/bulk-issue": {
         parameters: {
             query?: never;
             header?: never;
@@ -141,14 +141,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["AuthController_resendInvitation"];
+        post: operations["AuthController_bulkIssueCodes"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/auth/activate-invitation": {
+    "/auth/redeem-code": {
         parameters: {
             query?: never;
             header?: never;
@@ -157,23 +157,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["AuthController_activateInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/activation-code/fallback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AuthController_generateActivationCode"];
+        post: operations["AuthController_redeemCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -190,54 +174,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AuthController_activateWithCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/forgot-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AuthController_forgotPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/reset-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AuthController_resetPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/admin/reset-link/{accountId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AuthController_adminInitiateReset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3055,12 +2991,10 @@ export interface components {
     schemas: {
         LoginDto: Record<string, never>;
         RefreshTokenDto: Record<string, never>;
-        CreateInvitationDto: Record<string, never>;
-        ActivateInvitationDto: Record<string, never>;
-        ActivationCodeFallbackDto: Record<string, never>;
+        IssueCodeDto: Record<string, never>;
+        BulkIssueCodeDto: Record<string, never>;
+        RedeemCodeDto: Record<string, never>;
         ActivateWithCodeDto: Record<string, never>;
-        RequestPasswordResetDto: Record<string, never>;
-        ResetPasswordDto: Record<string, never>;
         StepUpDto: Record<string, never>;
         EnrollMfaDto: Record<string, never>;
         CreateStudentDto: Record<string, never>;
@@ -3255,7 +3189,7 @@ export interface operations {
             };
         };
     };
-    AuthController_createInvitation: {
+    AuthController_issueCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -3264,7 +3198,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateInvitationDto"];
+                "application/json": components["schemas"]["IssueCodeDto"];
             };
         };
         responses: {
@@ -3276,16 +3210,18 @@ export interface operations {
             };
         };
     };
-    AuthController_resendInvitation: {
+    AuthController_bulkIssueCodes: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                accountId: string;
-            };
+            path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkIssueCodeDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -3295,7 +3231,7 @@ export interface operations {
             };
         };
     };
-    AuthController_activateInvitation: {
+    AuthController_redeemCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -3304,32 +3240,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ActivateInvitationDto"];
+                "application/json": components["schemas"]["RedeemCodeDto"];
             };
         };
         responses: {
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AuthController_generateActivationCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ActivationCodeFallbackDto"];
-            };
-        };
-        responses: {
-            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3351,67 +3266,6 @@ export interface operations {
         };
         responses: {
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AuthController_forgotPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RequestPasswordResetDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AuthController_resetPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResetPasswordDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AuthController_adminInitiateReset: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                accountId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
                 headers: {
                     [name: string]: unknown;
                 };
