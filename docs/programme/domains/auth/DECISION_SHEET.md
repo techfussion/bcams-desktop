@@ -384,39 +384,77 @@ Authoritative decisions numbered `D-AUTH.1` through `D-AUTH.12` to guide integra
 - **Recommendation**: **Option A** (Strictly follow Locked Decision L3 and Proposal N1/N3. Shared-secret device headers violate the threat model; scanner swaps must remain informational telemetry).
 - **Effort**: Small (S). **Risk**: Low (Removes regression).
 
-### D-AUTH.5: Single-Session Policy Scope (Proposal N5)
-- **Context**: Lecturers move across classrooms and mobile devices. Strict global single-session creates massive friction and DoS griefing risks.
-- **Options**:
-  - *Option A*: Global single-session across all accounts.
-  - *Option B*: Single-session strictly enforced for `SUPER_ADMINISTRATOR`; concurrent sessions permitted for Lecturers, Staff, and Students with active session revocation UI.
-  - *Option C*: Unrestricted concurrent sessions for all roles.
-- **Recommendation**: **Option B** (Balances high security for administrative accounts with practical mobility for teaching staff).
-- **Effort**: Medium (M). **Risk**: Medium.
+### D-AUTH.5: Global Single-Active-Session Policy
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - A user may successfully sign in on another device.
+  - A successful new login immediately invalidates the user's previous active session.
+  - This applies globally to all user categories (Super Administrator, HOD, Lecturer, Staff, Student), not only Super Admin.
+  - The user does not need to sign out from the previous device; there is no device-selection prompt or confirmation step; the experience is seamless.
+  - Subsequent authenticated requests from the previous session must be rejected by the server and require a fresh login.
+  - Enforcement must happen server-side; clearing tokens locally on the old device is insufficient.
+- **Existing Technical Implementation Details**:
+  - The backend maintains active user sessions in the `user_sessions` PostgreSQL table via [`TokenService.createSession`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/token.service.ts#L306).
+  - Server-side token rejection already exists in [`JwtAuthGuard`](file:///Users/mac/Documents/projects/bcams-be/src/common/guards/jwt-auth.guard.ts#L89-L97): on every incoming authenticated request with a `sessionId` claim, it queries `prisma.userSession.findUnique({ where: { id: payload.sessionId } })` and throws `401 Unauthorized ('User session has been revoked')` if `userSession.isRevoked` is true.
+  - The desktop client handles 401 responses in [`RealApiClient`](file:///Users/mac/Documents/projects/bcams-desktop/src/api/client.ts#L224-L243) by attempting a token refresh via `auth.refreshToken()`. When the session is revoked on the server, rotation fails, the Electron main process invokes `clearTokens()`, emits `auth:on-session-expired`, and the renderer redirects to `/login`.
+- **Implementation Gaps**:
+  - **Backend Login Invalidation Missing**: In [`AuthService.login`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L757-L761), a new session is created via `createSession` without invalidating existing active sessions for `account.id`. The backend currently permits multiple concurrent active sessions across devices for all roles.
+  - **Remediation Required**: Before `createSession` in `AuthService.login`, execute `prisma.userSession.updateMany({ where: { accountId: account.id, isRevoked: false }, data: { isRevoked: true } })`.
+- **Open Questions**: None. Policy is unambiguous.
 
-### D-AUTH.6: Mitigate Super Admin Permanent DoS Lockout Risk
-- **Context**: 15-minute account lockout is global per account. An attacker knowing the admin username can repeatedly send 5 bad passwords to lock the Super Admin indefinitely.
-- **Options**:
-  - *Option A*: Keep 15-minute lockout for ordinary users; for Super Admin, require MFA verification before applying account-level lockout, or apply progressive delay per IP instead of complete account lockout.
-  - *Option B*: Add an out-of-band admin unlock CLI command (`npm run auth:unlock-account -- --username=...`).
-  - *Option C*: Both Option A and Option B.
-- **Recommendation**: **Option C** (Protects administrative availability against low-effort campus network griefing while retaining brute-force resistance).
-- **Effort**: Medium (M). **Risk**: Low.
+### D-AUTH.6: Super Admin Lockout DoS Protection & Emergency Unlock CLI
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - **Ordinary Accounts**: Retain the existing policy of five failed password attempts followed by a 15-minute global account lockout.
+  - **Super Admin Accounts**: Do not use a global account-wide lockout that allows a remote attacker to repeatedly lock out the administrator. Use progressive IP-based login delays instead.
+  - **Recovery Tooling**: Provide an emergency server-side CLI command:
+    `npm run auth:unlock-account -- --username=...`
+    The command must be restricted to authorized server operators (executed directly on server console) and all recovery actions must produce auditable security records.
+- **Existing Technical Implementation Details**:
+  - Backend [`AuthService.login`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L650-L675) enforces a 5-failure threshold and sets `lockedUntil = now + 15m`.
+  - Backend has progressive delay helper functions ([`getRateLimitKey`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L864), [`checkRateLimit`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L868), [`recordFailedAttempt`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L877)) keyed by `${ip || 'unknown'}:${username.toLowerCase()}`, imposing delays of $2^{\text{attempts}-3}$ seconds (up to 30s) starting at 3 failed attempts.
+- **Implementation Gaps**:
+  - **Super Admin Not Excluded from Account Lockout**: [`AuthService.login`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L652) indiscriminately sets `lockedUntil` on all accounts. An external attacker can lock out the Super Admin account institution-wide by submitting 5 incorrect passwords.
+  - **Missing Unlock CLI**: The script `src/cli/unlock-account.ts` and npm package script `auth:unlock-account` do not exist in `bcams-be`.
+  - **Missing Unlock Audit Action**: The audit trail lacks a dedicated `AUTH_ACCOUNT_UNLOCKED` or `SUPER_ADMIN_ACCOUNT_UNLOCKED` action for tracking manual unlocks.
+- **Open Questions / Clarifications for Product Owner**:
+  - *IP Determination Under Reverse Proxy*: When `bcams-be` runs behind an institutional reverse proxy (e.g. Nginx), `req.ip` reflects the proxy IP unless `trust proxy` is enabled. If disabled or spoofable, progressive IP delay could throttle all campus users or be circumvented by rotating `X-Forwarded-For` headers. Express `trust proxy` configuration must be confirmed for production deployment.
+  - *Delay Progression Schedule*: The current backend implementation caps progressive delay at 30 seconds after 8 attempts ($2^5$). Is this schedule acceptable, or should higher delays (e.g. 60s, 300s) be enforced for Super Admin login failures?
 
-### D-AUTH.7: Break-Glass CLI Enhancement for Solitary Admin MFA Loss
-- **Context**: `breakGlassSuperAdmin` refuses to run if any active Super Admin exists in the database. If the sole Super Admin loses their phone and recovery codes, the system is permanently locked.
-- **Options**:
-  - *Option A*: Add an explicit CLI emergency override flag: `npm run auth:break-glass -- --force-reset-active-admin --reason="..."`.
-  - *Option B*: Add a dedicated CLI tool: `npm run auth:reset-mfa -- --username=... --reason="..."`.
-- **Recommendation**: **Option B** (Cleaner separation of concerns: allows resetting an existing admin's lost authenticator without destroying account identity).
-- **Effort**: Small (S). **Risk**: Low.
+### D-AUTH.7: Dedicated Super Admin MFA Reset CLI
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - Provide a dedicated emergency server-side CLI command:
+    `npm run auth:reset-mfa -- --username=... --reason="..."`
+  - Reset MFA for the specified Super Admin without deleting or recreating the account.
+  - Require authorized server-console access.
+  - Require a mandatory, auditable reason for the recovery action (minimum 10 characters).
+  - Record an auditable recovery event in the transactional audit log.
+  - Require the administrator to complete full MFA enrollment again upon next login.
+- **Existing Technical Implementation Details**:
+  - The existing break-glass script ([`src/cli/break-glass-admin.ts`](file:///Users/mac/Documents/projects/bcams-be/src/cli/break-glass-admin.ts)) requires a `--reason` flag, but [`AuthService.breakGlassSuperAdmin`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.service.ts#L994-L998) strictly refuses to execute if any active Super Admin exists in the database. Consequently, if a solitary Super Admin loses their authenticator device and recovery codes, the system enters an unrecoverable state.
+- **Implementation Gaps**:
+  - **Missing CLI Script**: `src/cli/reset-mfa.ts` and the `auth:reset-mfa` npm script do not exist in `bcams-be`.
+  - **Missing Reset Service Method**: `AuthService` lacks a `resetMfaForUser(username, reason)` method that atomically clears `mfaSecret = null`, `mfaEnabled = false`, `mfaRecoveryCodes = []`, `lastAcceptedTotpStep = null`, revokes existing active sessions (`userSession.updateMany({ where: { accountId }, data: { isRevoked: true } })`), and records `AuditAction.AUTH_MFA_RESET`.
+- **Open Questions**: None. Policy is unambiguous.
 
-### D-AUTH.8: Step-Up Window Sliding Expiry in Bulk Administrative Operations
-- **Context**: 5-minute fixed step-up window causes repeated friction during bulk device enrollment, academic progression, and department configurations.
-- **Options**:
-  - *Option A*: Keep fixed 5-minute window strictly.
-  - *Option B*: Implement sliding window: each authenticated critical action within the window extends `stepUpUntil` by 5 minutes, up to a maximum session cap of 30 minutes.
-- **Recommendation**: **Option B** (Maintains high security against walk-away attacks while enabling uninterrupted administrative batch workflows).
-- **Effort**: Small (S). **Risk**: Low.
+### D-AUTH.8: Sliding Step-Up Expiry with Absolute Cap
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - Initial step-up authentication grants a 5-minute elevation window.
+  - Each successful authorized action extends the step-up authentication window by 5 minutes.
+  - The extension must never exceed 30 minutes from the original step-up authentication (absolute cap).
+  - Once the 30-minute absolute cap is reached, fresh step-up authentication is mandatory.
+  - Enforcement must occur server-side; failed, denied, or unauthorized actions must not extend the window.
+- **Existing Technical Implementation Details**:
+  - Initial step-up is performed via [`POST /auth/step-up`](file:///Users/mac/Documents/projects/bcams-be/src/modules/auth/auth.controller.ts#L156). Backend issues an access token with claim `stepUpUntil = now + 300` (5 minutes).
+  - Server-side enforcement occurs in [`StepUpGuard`](file:///Users/mac/Documents/projects/bcams-be/src/common/guards/step-up.guard.ts#L36-L42): checks `now >= user.stepUpUntil` and throws 403 `STEP_UP_EXPIRED`.
+- **Implementation Gaps**:
+  - **No Sliding Extension**: [`StepUpGuard`](file:///Users/mac/Documents/projects/bcams-be/src/common/guards/step-up.guard.ts) only inspects `user.stepUpUntil`. It never modifies or extends the window.
+  - **No Absolute Cap Tracking**: Because JWTs are stateless and immutable, the token only carries `stepUpUntil`. It does not carry `stepUpOriginalAt` or `stepUpCapUntil`.
+  - **Stateless Token Limitation**: Because access tokens are Bearer JWTs, extending the step-up window requires either returning a renewed access token in an HTTP response header (e.g. `X-Bcams-Renewed-Token`) on every critical action, or managing step-up state server-side in the `user_sessions` database record (`step_up_until`, `step_up_original_at`).
+- **Open Questions / Clarifications for Product Owner**:
+  - *Architectural Mechanism for Token Renewal*: Does the product owner prefer (A) session-backed database tracking for step-up elevation where `StepUpGuard` queries `user_sessions.step_up_until`, or (B) returning a refreshed JWT in a response header that the desktop client interceptor must capture and persist via `auth:setAccessToken`? (Option A is recommended as it avoids race conditions across rapid asynchronous requests).
 
 ### D-AUTH.9: Symmetrize MSW Test Handlers to Match Real Backend Contracts
 - **Context**: MSW test handlers mock fictitious contracts, masking desktop bugs in CI.
@@ -424,6 +462,7 @@ Authoritative decisions numbered `D-AUTH.1` through `D-AUTH.12` to guide integra
   - *Option A*: Update `src/__tests__/mocks/msw-handlers.ts` to strictly mirror real NestJS backend responses (including `otpauthUrl`, omitting `success` where absent, and mimicking grace window behavior).
   - *Option B*: Keep MSW as-is and rely on E2E tests.
 - **Recommendation**: **Option A** (Zero-tolerance for false-green mock suites; tests must enforce the actual backend contract).
+- **Status**: Implemented in Chunk `I1a` on `desktop/integration`.
 - **Effort**: Small (S). **Risk**: Low.
 
 ### D-AUTH.10: Public Device Status Method Standardization (GET)
@@ -432,23 +471,43 @@ Authoritative decisions numbered `D-AUTH.1` through `D-AUTH.12` to guide integra
   - *Option A*: Standardize on `GET /devices/status/:deviceId` across all client and backend documentation.
   - *Option B*: Change to `POST /devices/status`.
 - **Recommendation**: **Option A** (Status lookup is an idempotent, read-only query. Both `device-manager.js` and `device.controller.ts` already implement `GET`. No changes needed).
+- **Status**: Verified aligned across client and backend.
 - **Effort**: None. **Risk**: None.
 
-### D-AUTH.11: Idle Lock Re-Authentication Flow Hardening
-- **Context**: `auth-store.ts` calls `api.login` to unlock idle session. If the user has MFA enabled, `api.login` returns `mfaRequired: true`, but `auth-store.ts` does not challenge for TOTP on unlock, unlocking with password alone.
-- **Options**:
-  - *Option A*: Permit password-only re-auth for idle lock (treating physical workstation possession as factor 2).
-  - *Option B*: Require TOTP code on idle unlock if user has MFA enabled.
-- **Recommendation**: **Option A** (Industry standard for screensaver/idle unlock is password-only re-entry. Full primary login handles MFA).
-- **Effort**: None. **Risk**: Low.
+### D-AUTH.11: Password-Only Idle Desktop Unlock
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - The desktop client enters idle lock after 15 minutes of inactivity.
+  - Unlocking an existing workstation session requires the user's password only.
+  - TOTP and recovery codes are not required for idle unlock.
+  - Full primary login must still require MFA where the account has MFA enabled.
+  - Idle unlock is re-authentication of the existing workstation session, not a fresh primary login.
+- **Existing Technical Implementation Details**:
+  - Desktop [`IdleLockModal`](file:///Users/mac/Documents/projects/bcams-desktop/src/components/auth/idle-lock-modal.tsx#L15-L44) monitors activity events and triggers after 15 minutes of inactivity (`IDLE_TIMEOUT_MS = 15 * 60 * 1000`).
+  - When locked, [`setIdleLocked(true)`](file:///Users/mac/Documents/projects/bcams-desktop/src/stores/auth-store.ts#L149-L155) calls `window.bcamsDesktop.auth.clearTokens()`, wiping both in-memory access token and disk refresh token in Electron `TokenManager`.
+  - When the user submits the password, [`auth-store.ts#unlock`](file:///Users/mac/Documents/projects/bcams-desktop/src/stores/auth-store.ts#L133-L147) calls `api.login({ usernameOrEmail: user.username || user.email, password })`.
+- **Implementation Gaps**:
+  - **Fatal Flow Flaw on MFA Accounts**: Because `auth-store.ts#unlock` calls primary `POST /auth/login`, for any account with MFA enabled (mandatory for Super Admin per L8), the backend returns `{ mfaRequired: true }` without tokens. Because `login` does not throw an error, `unlock` sets `isLocked = false` and returns `true`. However, because `clearTokens()` previously wiped all credentials and `login` returned no tokens, the workstation is left with **zero access tokens and zero refresh tokens**. The subsequent user action immediately fails with 401 Unauthorized and forces a hard redirect to `/login`.
+  - **Session Re-Authentication Contract Missing**: There is no dedicated endpoint or contract for re-authenticating an existing session with password only. Primary login cannot be used for idle unlock without either bypassing MFA or demanding TOTP.
+  - **Token Wipe Contradiction**: Wiping refresh tokens on idle lock contradicts the definition of idle unlock as "re-authentication of the existing workstation session". The refresh token must remain encrypted in `safeStorage` during idle lock.
+- **Open Questions / Clarifications for Product Owner**:
+  - *Re-Authentication Mechanism*: Should session re-authentication be performed via (A) a dedicated backend endpoint `POST /auth/session-unlock` that accepts `{ password }` and validates against the caller's active session, returning a renewed access token without demanding MFA, or (B) local credential verification via `db:verifyOfflineCredentials` using the encrypted SQLite Argon2id hash stored under the active offline lease? (Option A with Option B fallback when offline is recommended).
 
 ### D-AUTH.12: Offline Login Lease Expiry Warning UX
-- **Context**: When working offline, if the 7-day lease expires, offline login fails closed with `Offline lease has expired`.
-- **Options**:
-  - *Option A*: Show warning banner in desktop UI when offline lease has < 24 hours remaining, prompting user to connect to campus Wi-Fi.
-  - *Option B*: Hard block on expiry without advance notice.
-- **Recommendation**: **Option A** (Invisibly guides user self-recovery before an operational lockout occurs in the field).
-- **Effort**: Small (S). **Risk**: Low.
+- **Status**: **APPROVED POLICY** (Product Owner Decision, 2026-11-10)
+- **Approved Policy**:
+  - The offline login lease duration remains seven days (Decision O2).
+  - When fewer than 24 hours remain on the active lease, the desktop client must display a warning banner prompting the user to reconnect to campus Wi-Fi.
+  - The warning banner does not extend, renew, or alter the lease.
+  - Expiry remains a hard boundary: once expired, offline login fails closed with existing expiry behaviour.
+  - The user must reconnect to the campus network and revalidate before continuing.
+- **Existing Technical Implementation Details**:
+  - Backend issues 7-day offline leases on device registration and sync check-in ([`SyncService.issueCheckInLeaseAndSnapshot`](file:///Users/mac/Documents/projects/bcams-be/src/modules/sync/sync.service.ts#L1584), `OFFLINE_LEASE_DAYS = 7`).
+  - Desktop main process enforces a hard block during offline credential verification in [`db:verifyOfflineCredentials`](file:///Users/mac/Documents/projects/bcams-desktop/electron/main.js#L671-L685): queries `offline_leases`, checks `remainingMs = expiresAt - now`, and returns `{ success: false, leaseExpired: true, error: 'Offline lease has expired...' }` when `remainingMs <= 0`.
+  - Gate Terminal UI ([`src/pages/gate/index.tsx#L240`](file:///Users/mac/Documents/projects/bcams-desktop/src/pages/gate/index.tsx#L240)) displays a banner when the lease has already expired.
+- **Implementation Gaps**:
+  - **Pre-Expiry Warning (< 24h) Missing**: There is no check or warning banner in the desktop authentication flow or workstation dashboard when the lease has $< 24\text{ hours}$ remaining. The login screen ([`src/pages/auth/login.tsx`](file:///Users/mac/Documents/projects/bcams-desktop/src/pages/auth/login.tsx)) and workstation shell contain zero lease-remaining checks.
+- **Open Questions**: None. Policy is unambiguous.
 
 ---
 
