@@ -145,36 +145,27 @@ describe('Startup Routing & Device Gate Decoupling (R2a)', () => {
     expect(screen.queryByText(/Awaiting Approval/i)).toBeNull();
   });
 
-  it('activation, activation-code and forgot-password routes render with no device', async () => {
+  it('activation and reset-code routes render with no device', async () => {
     useDeviceStore.setState({
       isEnrolled: false,
       status: 'UNENROLLED',
       deviceRole: null,
     });
 
-    // 1. Invitation Activation route
+    // 1. Activation route
     window.location.hash = '#/activate';
     const { unmount: unmountActivate } = render(<App />);
-    expect(screen.getByRole('heading', { name: /Activate BCAMS Account/i })).toBeTruthy();
-    expect(screen.getByPlaceholderText(/Paste 64-character token/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Activate Account/i })).toBeTruthy();
+    expect(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i)).toBeTruthy();
     unmountActivate();
 
-    // 2. Activation Code route
+    // 2. Reset mode route
     cleanup();
     document.body.innerHTML = '';
-    window.location.hash = '#/activate?tab=code';
-    const { unmount: unmountCode } = render(<App />);
-    expect(screen.getByRole('heading', { name: /Activate BCAMS Account/i })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Activation Code/i })).toBeTruthy();
-    unmountCode();
-
-    // 3. Forgot Password route
-    cleanup();
-    document.body.innerHTML = '';
-    window.location.hash = '#/forgot-password';
+    window.location.hash = '#/activate?mode=reset';
     render(<App />);
     expect(screen.getByRole('heading', { name: /Reset Password/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Send Reset Link/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reset Password/i })).toBeTruthy();
   });
 
   it('an unenrolled device calling a gate, capture or sync IPC still gets the enrollment-required error', async () => {

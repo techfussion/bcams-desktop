@@ -28,21 +28,6 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [showMfaEnrollment, setShowMfaEnrollment] = useState(false);
 
-  // Deep-link check on startup
-  useEffect(() => {
-    async function checkDeepLink() {
-      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.getDeepLinkPayload) {
-        const payload = await (window as any).bcamsDesktop.auth.getDeepLinkPayload();
-        if (payload?.action === 'activate' && payload.token) {
-          navigate(`/activate?token=${encodeURIComponent(payload.token)}`);
-        } else if (payload?.action === 'reset-password' && payload.token) {
-          navigate(`/reset-password?token=${encodeURIComponent(payload.token)}`);
-        }
-      }
-    }
-    checkDeepLink();
-  }, [navigate]);
-
   // Navigate once authenticated
   useEffect(() => {
     if (isAuthenticated && user) {
@@ -169,7 +154,7 @@ export function LoginPage() {
                       Password
                     </label>
                     <Link
-                      to="/forgot-password"
+                      to="/activate?mode=reset"
                       className="text-xs text-primary hover:underline font-medium"
                     >
                       Forgot password?
@@ -278,9 +263,9 @@ export function LoginPage() {
           {/* Account Activation & Gate Access Links */}
           <div className="pt-4 border-t space-y-3">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Have an invitation or activation code?</span>
+              <span>Have an access code?</span>
               <Link to="/activate" className="font-semibold text-primary hover:underline">
-                Activate Account
+                Activate my account
               </Link>
             </div>
 

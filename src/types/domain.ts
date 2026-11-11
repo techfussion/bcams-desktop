@@ -30,6 +30,8 @@ export interface User {
   matricNumber?: string;
   isLecturer?: boolean; // Holds teaching responsibility
   isHOD?: boolean;      // Appointed Head of Department
+  roles?: string[];
+  isSuperAdmin?: boolean;
   avatarUrl?: string;
   lastLogin?: string;
   username?: string;
@@ -43,6 +45,7 @@ export type BiometricEnrollmentStatus = 'not_enrolled' | 'partial' | 'activated'
 
 export interface Person {
   id: string;
+  personId?: string; // Foreign key / personId on API wire model
   fullName: string;
   specializations: PersonSpecialization[];
   departmentId: string;
@@ -114,6 +117,7 @@ export type StaffType = 'academic' | 'non_academic';
 
 export interface Staff extends Person {
   staffId: string; // Institutional Staff Code e.g. "STF/CS/010"
+  staffNumber?: string; // Institutional Staff Number on API wire model
   designation: string; // e.g. "Laboratory Technician", "Senior Lecturer", "Admin Officer"
   staffType?: StaffType;
   isLecturer?: boolean; // Indicates if this staff member also teaches courses
@@ -126,6 +130,7 @@ export interface Staff extends Person {
 
 export interface Lecturer extends Person {
   staffId: string; // Institutional Staff Code
+  staffNumber?: string; // Institutional Staff Number on API wire model
   staffPersonId?: string; // Foreign key linking to underlying Staff record
   designation?: string; // Academic rank
   contactEmail?: string;

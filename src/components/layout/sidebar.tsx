@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, CalendarCheck, Fingerprint, Users, GraduationCap,
   Building2, BookOpen, ShieldCheck, BarChart3, ShieldAlert, Activity,
-  Laptop, UserCheck, History,
+  Laptop, UserCheck, History, KeyRound,
   DoorOpen, Settings, LogOut, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import type { User } from '@/types';
@@ -146,6 +146,14 @@ const sidebarItems: SidebarItem[] = [
     path: '/admin/accounts',
     icon: <UserCheck className="h-[18px] w-[18px]" />,
     visible: user => isSuperAdmin(user) && !isSessionCapturer(user),
+  },
+
+  // 19b. Access Codes (Super Admin & HOD)
+  {
+    label: 'Access Codes',
+    path: '/access-codes',
+    icon: <KeyRound className="h-[18px] w-[18px]" />,
+    visible: user => (isSuperAdmin(user) || isHOD(user)) && !isSessionCapturer(user),
   },
 
   // 20. Cryptographic Audit Log Viewer (Super Admin ONLY)

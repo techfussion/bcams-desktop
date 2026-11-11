@@ -23,6 +23,7 @@ import { ReviewQueuePage } from '@/pages/admin/review-queue';
 import { SyncHealthPage } from '@/pages/admin/sync-health';
 import { useAuthStore } from '@/stores/auth-store';
 import { useSyncStore } from '@/stores/sync-store';
+import { api } from '@/api';
 
 describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
   beforeEach(() => {
@@ -75,7 +76,9 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
       });
     });
 
-    it('opens invite modal and submits new administrative user', async () => {
+    it('opens code issuing dialog and issues access code for administrative user', async () => {
+      const issueSpy = vi.spyOn(api, 'issueCode');
+
       render(
         <MemoryRouter>
           <AccountManagementPage />
@@ -83,24 +86,26 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('Invite Admin User')).toBeTruthy();
+        expect(screen.getByText('Account Management')).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /reset code/i }).length).toBeGreaterThan(0);
       });
 
-      fireEvent.click(screen.getByText('Invite Admin User'));
+      // Click Reset Code on the first administrative user row (Prof. Ibrahim Bello)
+      const resetButtons = screen.getAllByRole('button', { name: /reset code/i });
+      fireEvent.click(resetButtons[0]);
 
       await waitFor(() => {
-        expect(screen.getByText('Invite Administrative User')).toBeTruthy();
+        expect(screen.getByText('Issue One-Time Access Code')).toBeTruthy();
       });
 
-      const emailInput = screen.getByPlaceholderText('staff@institution.edu');
-      fireEvent.change(emailInput, { target: { value: 'newlecturer@institution.edu' } });
-
-      const sendBtn = screen.getByRole('button', { name: /send invitation/i });
-      fireEvent.click(sendBtn);
+      const issueBtn = screen.getByRole('button', { name: /issue code/i });
+      fireEvent.click(issueBtn);
 
       await waitFor(() => {
-        // Modal closes on success
-        expect(screen.queryByText('Invite Administrative User')).toBeNull();
+        expect(screen.getByText('Access Code Generated')).toBeTruthy();
+        expect(issueSpy).toHaveBeenCalledWith(expect.objectContaining({
+          accountId: 'usr-admin-1',
+        }));
       });
     });
 

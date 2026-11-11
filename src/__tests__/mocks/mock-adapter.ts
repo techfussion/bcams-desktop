@@ -1918,19 +1918,52 @@ export const mockApi: BcamsApi = {
     ];
   },
 
-  async inviteAdminUser(payload: any) {
+  async redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }) {
     await delay(50);
-    return { success: true, invitationId: 'inv-123', email: payload.email };
+    return {
+      message: 'Account successfully verified and updated',
+      accountId: 'acc-redeemed-123',
+      username: payload.identifier,
+    };
   },
 
-  async resendInvitation(accountId: string) {
+  async issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }) {
     await delay(50);
-    return { success: true, accountId };
+    return {
+      accountId: payload.accountId || 'acc-123',
+      username: payload.username || 'user_issued',
+      role: payload.role || 'STUDENT',
+      status: 'INVITED',
+      isReset: false,
+      code: 'ABCD-EFGH-JKLM',
+      expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+    };
   },
 
-  async sendAdminResetLink(accountId: string) {
+  async bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }) {
     await delay(50);
-    return { success: true, accountId };
+    const count = payload.accountIds?.length || 2;
+    return {
+      count,
+      results: [
+        {
+          accountId: 'acc-bulk-1',
+          username: 'student_1',
+          identifier: 'CSC/2023/001',
+          code: '2345-6789-ABCD',
+          expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+          status: 'INVITED',
+        },
+        {
+          accountId: 'acc-bulk-2',
+          username: 'student_2',
+          identifier: 'CSC/2023/002',
+          code: 'EFGH-JKMN-PQRT',
+          expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+          status: 'INVITED',
+        },
+      ],
+    };
   },
 
   async updateAdminUserStatus(accountId: string, status: string) {

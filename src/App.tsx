@@ -25,14 +25,13 @@ import { AcademiaPage } from '@/pages/academic/academia';
 import { CoursesPage } from '@/pages/academic/courses';
 import { ReportsPage } from '@/pages/reports';
 import { AccountManagementPage } from '@/pages/admin/accounts';
+import { AccessCodesPage } from '@/pages/admin/access-codes';
 import { AuditViewerPage } from '@/pages/admin/audit';
 import { DeviceConsolePage } from '@/pages/admin/devices';
 import { ReviewQueuePage } from '@/pages/admin/review-queue';
 import { SyncHealthPage } from '@/pages/admin/sync-health';
 import { LoginPage } from '@/pages/auth/login';
 import { ActivatePage } from '@/pages/auth/activate';
-import { ForgotPasswordPage } from '@/pages/auth/forgot-password';
-import { ResetPasswordPage } from '@/pages/auth/reset-password';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
 import { DatabaseLockedPage } from '@/pages/device/database-locked';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
@@ -139,8 +138,7 @@ export function App() {
         {/* Public Authentication Routes */}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/activate" element={<ActivatePage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/redeem" element={<ActivatePage />} />
 
         {/* Standalone Gate Terminal Route: Enrolled and approved Gate Terminal only */}
         <Route
@@ -253,6 +251,15 @@ export function App() {
             element={
               <RoleGuard roles={['super_admin']}>
                 <AccountManagementPage />
+              </RoleGuard>
+            }
+          />
+          {/* Access Codes (Super Admin & HOD) */}
+          <Route
+            path="/access-codes"
+            element={
+              <RoleGuard roles={['super_admin', 'hod']}>
+                <AccessCodesPage />
               </RoleGuard>
             }
           />

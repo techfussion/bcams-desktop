@@ -2,25 +2,18 @@
  * BCAMS Desktop — Deep-Link Protocol Handler
  * 
  * Strict parsing and origin validation for bcams:// deep links.
- * Used for account activation and password resets.
  * 
- * SECURITY NOTICE:
- * The email parameter is strictly dropped from activation deep links to prevent
- * PII exposure in browser histories, logs, and query strings. Backend activation
- * only requires the cryptographically secure invitation token.
+ * NOTE (Chunk I1b / Decision B1a):
+ * All email-based activation and reset-password deep-link actions have been removed.
+ * Protocol registration remains in place for internal / desktop deep-links.
  */
 
-const TOKEN_REGEX = /^[a-zA-Z0-9_-]{16,128}$/;
-
 /**
- * Strictly parses a bcams:// deep-link URL.
- * 
- * Supported patterns:
- * - bcams://activate?token=<token>
- * - bcams://reset-password?token=<token>
+ * Parses a bcams:// deep-link URL.
+ * Email activation and reset-password deep-link actions are strictly deactivated.
  * 
  * @param {string} rawUrl - Incoming deep-link URL
- * @returns {{ route: string, token: string } | null} Parsed payload or null if invalid
+ * @returns {{ route: string, [key: string]: any } | null} Parsed payload or null
  */
 function parseDeepLink(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -29,30 +22,11 @@ function parseDeepLink(rawUrl) {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'bcams:') return null;
 
-    // Electron and Chromium may parse bcams://activate as hostname='activate' or pathname='//activate'
+    // Email link activation and password resets are strictly disabled (B1a / I1b)
+    // Any incoming activate or reset-password action is rejected
     const route = parsed.hostname || parsed.pathname.replace(/^\/+/, '');
-    const searchParams = parsed.searchParams;
-
-    if (route === 'activate') {
-      const token = searchParams.get('token');
-
-      if (!token || !TOKEN_REGEX.test(token)) return null;
-
-      return {
-        route: 'activate',
-        token,
-      };
-    }
-
-    if (route === 'reset-password') {
-      const token = searchParams.get('token');
-
-      if (!token || !TOKEN_REGEX.test(token)) return null;
-
-      return {
-        route: 'reset-password',
-        token,
-      };
+    if (route === 'activate' || route === 'reset-password') {
+      return null;
     }
 
     return null;
