@@ -2,6 +2,8 @@
 
 This document is the authoritative master tracker for the BCAMS engineering programme.
 
+Commit hashes recorded before 2026-11-11 may be stale: history was rewritten and hashes changed. Current: desktop/integration 1e68cbb.
+
 ## 2. Tracker
 
 ### 2.1 Completed to date
@@ -61,6 +63,7 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 | G3 | Desktop baseline hygiene and honest verification | Hygiene (desktop) | C2.R3 | 'npm run build' builds packages/core first; .nvmrc pins Node 22.12.0; packaging tests moved to 'test:packaging'; SQLite suites serialized; crash-durability (50 iters, 47.6s) verified; full default 'npm test' verified: 58/58 test files passed, 476/476 tests passed, 0 skipped, 0 failed (2026-11-03) | Awaiting human acceptance |
 | R1 | Authentication domain review and authoritative decision sheet | Review (cross-repo) | G3, G2 | Authoritative cross-repository review and 12-decision sheet (D-AUTH.1–D-AUTH.12) authored in docs/programme/domains/auth/DECISION_SHEET.md; identified StepUpModal res?.success defect, missing stepUpToken main-process persistence, MFA setup/confirm contract drift, and TokenManager refresh grace-window panic; verified uncommitted backend diff contradicts L3, WP4, N1, and N3; 0 source code modifications | Awaiting human acceptance |
 | I1a | Desktop auth contract defect remediation (F-055 to F-058) | Fix (desktop) | R1 | Fixed F-055 (stepUpToken in main TokenManager, exact backend error on mismatch), F-056 (local QR rendering from otpauthUrl, 10 recovery codes, mandatory saved acknowledgement, 2xx message confirm), F-057 (TokenManager grace window accepts single accessToken, retains disk refresh token, zero family branching, fails closed on reuse), F-058 (OpenAPI schema-typed MSW handlers); 59/59 suites (486/486 tests) green, test:packaging 2/2 suites (4/4 tests) green; real Docker run passes all 6 flows; A1-lite & A2 verified | Awaiting human acceptance |
+| I1b | Access code flow, screen remediation & UI restyle | Build (desktop) | I1a | Unified /activate and /redeem screen, retired forgot-password and reset-password, IssueCodeDialog, /access-codes single & bulk issuance, restyled to light design system; 62/63 suites green, build green | Merged to desktop/integration (1e68cbb). Manual acceptance PENDING, deferred to the full end-of-programme manual test. |
 | C2.9 | Packaging, signing and update | Build (desktop) | C2.1 | Installer and update smoke test | Not started |
 | C3.1 | Offline failure-injection suite | Verify | Phase 2 | All scenarios pass | Not started |
 | C3.2 | Security verification | Verify | Phase 2 | Every SR has a control and a test | Not started |
@@ -74,3 +77,17 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 • Phase 1: backend suite green, OpenAPI v1 frozen, security tests passing, seed scripts working.
 • Phase 2: no mock code in production bundles, offline workflows work locally, desktop hardened, packaged build installs and updates.
 • Phase 3: the Definition of Stable (Section 8) is met.
+
+### 2.5 Authentication policy decisions (D-AUTH)
+
+| Decision | Policy Name | Status | Note |
+| :--- | :--- | :--- | :--- |
+| D-AUTH.5 | Global Single-Active-Session Policy | Decided, not implemented | Approved policy 2026-11-10; single active session enforced server-side upon login |
+| D-AUTH.6 | Super Admin Lockout DoS Protection & Emergency Unlock CLI | Decided, not implemented | Approved policy 2026-11-10; progressive IP delays for super admin; emergency unlock CLI |
+| D-AUTH.7 | Dedicated Super Admin MFA Reset CLI | Decided, not implemented | Approved policy 2026-11-10; emergency CLI reset without account recreation |
+| D-AUTH.8 | Sliding Step-Up Expiry with Absolute Cap | Decided, not implemented | Approved policy 2026-11-10; 5m sliding window with 30m hard cap |
+| D-AUTH.9 | Symmetrize MSW Test Handlers to Match Real Backend Contracts | Decided, not implemented | Aligned MSW mock contracts with backend schemas |
+| D-AUTH.10 | Public Device Status Method Standardization (GET) | Decided, not implemented | Standardized GET /devices/status/:deviceId across clients |
+| D-AUTH.11 | Password-Only Idle Desktop Unlock | Decided, not implemented | Approved policy 2026-11-10; re-authenticate existing desktop session with password only |
+| D-AUTH.12 | Offline Login Lease Expiry Warning UX | Decided, not implemented | Approved policy 2026-11-10; warning banner when < 24h remains on offline lease |
+
