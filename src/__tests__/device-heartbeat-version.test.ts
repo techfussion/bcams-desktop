@@ -154,22 +154,22 @@ describe('Device Heartbeat, Version Enforcement & Kiosk Exit (C2.5 / L3, L4)', (
     expect(state.status).toBe('SUSPENDED');
   });
 
-  it('verifies admin PIN for kiosk exit, rejecting invalid PINs', async () => {
+  it('verifies admin PIN for kiosk exit, strictly refusing exit when unconfigured (D1 / DEC-10)', async () => {
     const deviceManager = new DeviceManager({
       keyManager,
       getRawDb: () => null,
       appVersion: '1.0.0',
     });
 
-    // Default emergency fallback PIN is 998877
+    // D1 / DEC-10: Fallback PIN 998877 is eliminated. Without an active verifier in offline_credentials, exit is refused.
     const invalidResult = await deviceManager.verifyAdminPin('000000');
     expect(invalidResult).toBe(false);
 
     const emptyResult = await deviceManager.verifyAdminPin('');
     expect(emptyResult).toBe(false);
 
-    const validResult = await deviceManager.verifyAdminPin('998877');
-    expect(validResult).toBe(true);
+    const formerFallbackResult = await deviceManager.verifyAdminPin('998877');
+    expect(formerFallbackResult).toBe(false);
   });
 });
 

@@ -138,6 +138,8 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'auth:refreshToken',
   'auth:clearTokens',
   'auth:hasSession',
+  'auth:sessionUnlock',
+  'auth:getLeaseStatus',
   'db:getOutboxStatus',
   'db:getReferenceData',
   'db:verifyOfflineCredentials',
@@ -180,11 +182,13 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'auth:storeTokens': CHANNEL_CLASSES.PUBLIC,
   'auth:getAccessToken': CHANNEL_CLASSES.PUBLIC,
   'auth:hasSession': CHANNEL_CLASSES.PUBLIC,
+  'auth:getLeaseStatus': CHANNEL_CLASSES.PUBLIC,
 
   // User channels (valid user session, no device required)
   'auth:setAccessToken': CHANNEL_CLASSES.USER,
   'auth:refreshToken': CHANNEL_CLASSES.USER,
   'auth:clearTokens': CHANNEL_CLASSES.USER,
+  'auth:sessionUnlock': CHANNEL_CLASSES.USER,
   'db:getReferenceData': CHANNEL_CLASSES.USER,
   'db:verifyOfflineCredentials': CHANNEL_CLASSES.USER,
   'db:getDiagnostics': CHANNEL_CLASSES.USER,
@@ -365,6 +369,20 @@ const IPC_SCHEMAS = {
   'auth:refreshToken': NO_PAYLOAD_SCHEMA,
   'auth:clearTokens': NO_PAYLOAD_SCHEMA,
   'auth:hasSession': NO_PAYLOAD_SCHEMA,
+  'auth:getLeaseStatus': NO_PAYLOAD_SCHEMA,
+
+  'auth:sessionUnlock': {
+    validate: (args) => {
+      const password = args && args[0];
+      if (typeof password !== 'string' || password.length === 0) {
+        return { valid: false, error: 'Password must be a non-empty string.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for auth:sessionUnlock.' };
+      }
+      return { valid: true, data: { password } };
+    },
+  },
 
   'auth:storeTokens': {
     validate: (args) => {

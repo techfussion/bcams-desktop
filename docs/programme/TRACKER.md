@@ -66,6 +66,7 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 | I1b | Access code flow, screen remediation & UI restyle | Build (desktop) | I1a | Unified /activate and /redeem screen, retired forgot-password and reset-password, IssueCodeDialog, /access-codes single & bulk issuance, restyled to light design system; 62/63 suites green, build green | Merged to desktop/integration (1e68cbb). Manual acceptance PENDING, deferred to the full end-of-programme manual test. |
 | A1 | Backend authentication completion | Build (backend) | A3 | Device signing helper fixes 10 e2e suites, single session superseded (SESSION_SUPERSEDED), POST /auth/session-unlock, sliding step-up (5m window, 30m cap), 15m delay sweep, OpenAPI reconciled (216 routes); 71 unit, 36 integration, 23 e2e suites green | Merged to main (bcams-be) |
 | B2 | Backend owner-decision implementation | Build (backend) | A1 | Capturer accounts, mobile_capture, institution geofence, offline revocation, gate exit PIN | Merged to main (bcams-be) |
+| D1 | Desktop authentication integration | Build (desktop) | I1b, B2 | First-submit MFA enrollment, idle lock token preservation & session unlock re-auth, session supersession immediate logout ("This account was signed in on another device"), sliding step-up window (5m extension, 30m hard cap), offline lease warning banner (< 48h), gate exit PIN fail-closed without fallback; 64/64 test suites (526 tests) green, build green | Merged to desktop/integration |
 | C2.9 | Packaging, signing and update | Build (desktop) | C2.1 | Installer and update smoke test | Not started |
 | C3.1 | Offline failure-injection suite | Verify | Phase 2 | All scenarios pass | Not started |
 | C3.2 | Security verification | Verify | Phase 2 | Every SR has a control and a test | Not started |
@@ -87,9 +88,9 @@ Not started · In progress · Blocked (reason recorded) · Done (acceptance pass
 | D-AUTH.5 | Global Single-Active-Session Policy | Implemented (backend) | Enforced in A1; single active session, superseded session returns 401 SESSION_SUPERSEDED |
 | D-AUTH.6 | Super Admin Lockout DoS Protection & Emergency Unlock CLI | Implemented (backend) | Enforced in chunk/A1; progressive IP delays for super admin; emergency unlock CLI |
 | D-AUTH.7 | Dedicated Super Admin MFA Reset CLI | Implemented (backend) | Enforced in chunk/A2; emergency CLI reset without account recreation, revokes all sessions |
-| D-AUTH.8 | Sliding Step-Up Expiry with Absolute Cap | Implemented (backend) | Enforced in A1; 5m sliding window with 30m hard cap stored on UserSession |
-| D-AUTH.9 | Symmetrize MSW Test Handlers to Match Real Backend Contracts | Decided, not implemented | Aligned MSW mock contracts with backend schemas |
-| D-AUTH.10 | Public Device Status Method Standardization (GET) | Decided, not implemented | Standardized GET /devices/status/:deviceId across clients |
-| D-AUTH.11 | Password-Only Idle Desktop Unlock | Backend Ready | POST /auth/session-unlock implemented in A1; desktop UI scheduled for D1 |
-| D-AUTH.12 | Offline Login Lease Expiry Warning UX | Decided, not implemented | Approved policy 2026-11-10; warning banner when < 24h remains on offline lease; scheduled for D1 |
+| D-AUTH.8 | Sliding Step-Up Expiry with Absolute Cap | Implemented (backend & desktop) | Enforced in A1 and D1; 5m sliding window with 30m hard cap |
+| D-AUTH.9 | Symmetrize MSW Test Handlers to Match Real Backend Contracts | Implemented (desktop) | Aligned MSW mock contracts and first-submit MFA enrollment with backend schemas |
+| D-AUTH.10 | Public Device Status Method Standardization (GET) & Supersession UX | Implemented (backend & desktop) | Immediate logout on SESSION_SUPERSEDED with exact reason string |
+| D-AUTH.11 | Password-Only Idle Desktop Unlock | Implemented (backend & desktop) | POST /auth/session-unlock + local Argon2id fallback, tokens preserved in safeStorage |
+| D-AUTH.12 | Offline Login Lease Expiry Warning UX | Implemented (desktop) | Warning banner rendered when < 48h remains on offline lease |
 

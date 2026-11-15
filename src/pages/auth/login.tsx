@@ -16,7 +16,15 @@ import { DevTestAccess } from '@/dev-test-access';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login, isAuthenticated, user, mfaPending, clearMfaPending } = useAuthStore();
+  const {
+    login,
+    isAuthenticated,
+    user,
+    mfaPending,
+    clearMfaPending,
+    sessionExpiredReason,
+    clearSessionExpiredReason,
+  } = useAuthStore();
 
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -41,6 +49,7 @@ export function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sessionExpiredReason) clearSessionExpiredReason();
     if (!usernameOrEmail || !password) {
       setError('Please enter your username/email and password.');
       return;
@@ -58,7 +67,7 @@ export function LoginPage() {
       });
 
       if (res.mfaRequired) {
-        if (mfaPending?.requiresEnrollment) {
+        if (res.requiresEnrollment || useAuthStore.getState().mfaPending?.requiresEnrollment) {
           setShowMfaEnrollment(true);
         }
       }
@@ -237,9 +246,9 @@ export function LoginPage() {
               </div>
             )}
 
-            {error && (
+            {(error || sessionExpiredReason) && (
               <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-3 rounded-lg">
-                <span>{error}</span>
+                <span>{error || sessionExpiredReason}</span>
               </div>
             )}
 

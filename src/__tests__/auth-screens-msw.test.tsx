@@ -300,8 +300,8 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       // 2. Trigger idle lock timeout
       useAuthStore.getState().setIdleLocked(true);
 
-      // In-memory token was purged via clearTokens IPC
-      expect(mockClearTokens).toHaveBeenCalled();
+      // In D1 / DEC-11: In-memory/disk tokens are preserved across idle lock (no clearTokens)
+      expect(mockClearTokens).not.toHaveBeenCalled();
 
       // Modal is now visible
       await waitFor(() => {

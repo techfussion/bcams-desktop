@@ -66,8 +66,10 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     refreshToken: () => ipcRenderer.invoke('auth:refreshToken'),
     clearTokens: () => ipcRenderer.invoke('auth:clearTokens'),
     hasSession: () => ipcRenderer.invoke('auth:hasSession'),
+    sessionUnlock: (password) => ipcRenderer.invoke('auth:sessionUnlock', password),
+    getLeaseStatus: () => ipcRenderer.invoke('auth:getLeaseStatus'),
     onSessionExpired: (callback) => {
-      const listener = () => callback();
+      const listener = (_, data) => callback(data);
       ipcRenderer.on('auth:sessionExpired', listener);
       return () => ipcRenderer.removeListener('auth:sessionExpired', listener);
     },

@@ -21,6 +21,9 @@ interface AuthState {
   isAuthenticated: boolean;
   isLocked: boolean;
   mfaPending: MfaChallenge | null;
+  sessionExpiredReason: string | null;
+  stepUpUntil: number | null;
+  stepUpHardCapAt: number | null;
 
   // Actions
   login: (credentials: {
@@ -28,12 +31,15 @@ interface AuthState {
     password: string;
     totpCode?: string;
     recoveryCode?: string;
-  }) => Promise<{ success: boolean; mfaRequired?: boolean }>;
-  logout: () => Promise<void>;
+  }) => Promise<{ success: boolean; mfaRequired?: boolean; requiresEnrollment?: boolean }>;
+  logout: (reason?: string) => Promise<void>;
   checkSession: () => Promise<boolean>;
   unlock: (password: string) => Promise<boolean>;
   setIdleLocked: (locked: boolean) => void;
   clearMfaPending: () => void;
+  clearSessionExpiredReason: () => void;
+  setStepUpWindow: (expiresAtSeconds: number) => void;
+  isStepUpActive: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -42,6 +48,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isLocked: false,
   mfaPending: null,
+  sessionExpiredReason: null,
+  stepUpUntil: null,
+  stepUpHardCapAt: null,
 
   login: async (credentials) => {
     set({ isLoading: true, mfaPending: null });
@@ -49,15 +58,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const res = await (api as any).login(credentials);
 
       if (res.mfaRequired) {
+        const requiresEnrollment = res.user?.requiresEnrollment !== undefined ? Boolean(res.user.requiresEnrollment) : undefined;
         set({
           mfaPending: {
             usernameOrEmail: credentials.usernameOrEmail,
-            requiresEnrollment: res.user?.requiresEnrollment,
+            requiresEnrollment,
           },
           isLoading: false,
           isAuthenticated: false,
         });
-        return { success: false, mfaRequired: true };
+        return { success: false, mfaRequired: true, requiresEnrollment };
       }
 
       // Fetch official user profile
@@ -80,7 +90,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  logout: async () => {
+  logout: async (reason?: string) => {
     set({ isLoading: true });
     try {
       if (typeof (api as any).logout === 'function') {
@@ -89,12 +99,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // Best-effort logout cleanup even if network fails
     }
+    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.clearTokens) {
+      try {
+        (window as any).bcamsDesktop.auth.clearTokens();
+      } catch { }
+    }
     set({
       user: null,
       isAuthenticated: false,
       isLoading: false,
       isLocked: false,
       mfaPending: null,
+      stepUpUntil: null,
+      stepUpHardCapAt: null,
+      sessionExpiredReason: reason || null,
     });
   },
 
@@ -134,11 +152,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const { user } = get();
     if (!user) return false;
     try {
-      // Re-verify password via login endpoint or offline verifier
-      await (api as any).login({
-        usernameOrEmail: user.username || user.email,
-        password,
-      });
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.sessionUnlock) {
+        await (window as any).bcamsDesktop.auth.sessionUnlock(password);
+      } else if (typeof (api as any).sessionUnlock === 'function') {
+        await (api as any).sessionUnlock(password);
+      } else {
+        await (api as any).login({
+          usernameOrEmail: user.username || user.email,
+          password,
+        });
+      }
       set({ isLocked: false });
       return true;
     } catch {
@@ -147,15 +170,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setIdleLocked: (locked: boolean) => {
-    if (locked) {
-      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.clearTokens) {
-        (window as any).bcamsDesktop.auth.clearTokens();
-      }
-    }
+    // D1 / DEC-11: Idle lock preserves tokens in safeStorage (do not clearTokens)
     set({ isLocked: locked });
   },
 
   clearMfaPending: () => {
     set({ mfaPending: null });
+  },
+
+  clearSessionExpiredReason: () => {
+    set({ sessionExpiredReason: null });
+  },
+
+  setStepUpWindow: (expiresAtSeconds: number) => {
+    const now = Math.floor(Date.now() / 1000);
+    const existingCap = get().stepUpHardCapAt;
+    const hardCapAt = existingCap && existingCap > now ? existingCap : now + 30 * 60;
+    const stepUpUntil = Math.min(expiresAtSeconds, hardCapAt);
+    set({ stepUpUntil, stepUpHardCapAt: hardCapAt });
+  },
+
+  isStepUpActive: () => {
+    const { stepUpUntil, stepUpHardCapAt } = get();
+    const now = Math.floor(Date.now() / 1000);
+    if (!stepUpUntil || now >= stepUpUntil) return false;
+    if (stepUpHardCapAt && now >= stepUpHardCapAt) return false;
+    return true;
   },
 }));
