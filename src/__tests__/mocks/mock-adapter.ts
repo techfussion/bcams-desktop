@@ -2068,9 +2068,9 @@ export const mockApi: BcamsApi = {
     };
   },
 
-  async approveDevice(deviceId: string) {
+  async approveDevice(deviceId: string, body?: { exitPin?: string }) {
     await delay(50);
-    return { success: true, deviceId, status: 'ENROLLED' };
+    return { success: true, deviceId, status: 'ENROLLED', exitPinConfigured: Boolean(body?.exitPin) };
   },
 
   async suspendDevice(deviceId: string, reason?: string) {

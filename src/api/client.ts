@@ -925,9 +925,10 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  async approveDevice(deviceId: string): Promise<any> {
+  async approveDevice(deviceId: string, body?: { exitPin?: string }): Promise<any> {
     return this.request(`/admin/devices/${deviceId}/approve`, {
       method: 'POST',
+      body: body ? JSON.stringify(body) : undefined,
     });
   }
 

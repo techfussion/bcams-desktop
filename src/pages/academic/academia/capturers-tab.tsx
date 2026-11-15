@@ -27,11 +27,14 @@ import {
 } from '@/components/ui/select';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
+import { useAuthStore } from '@/stores/auth-store';
+import { isSuperAdmin as checkIsSuperAdmin, isHOD as checkIsHod } from '@/lib/permissions';
+import { IssueCodeDialog, type TargetAccountInfo } from '@/components/auth/issue-code-dialog';
 import type { Student, Department } from '@/types';
 import {
   Fingerprint, UserCheck, UserX, Search,
   Plus, CheckCircle2, AlertCircle, GraduationCap,
-  Building2, ShieldCheck,
+  Building2, ShieldCheck, KeyRound,
 } from 'lucide-react';
 
 interface CapturersTabProps {
@@ -42,6 +45,22 @@ interface CapturersTabProps {
 
 export function CapturersTab({ students, departments, onRefresh }: CapturersTabProps) {
   const { toast } = useToast();
+  const { user } = useAuthStore();
+  const isSuperAdmin = Boolean(
+    checkIsSuperAdmin(user) ||
+    user?.isSuperAdmin ||
+    user?.role?.toUpperCase() === 'SUPER_ADMINISTRATOR' ||
+    user?.role?.toUpperCase() === 'SUPER_ADMIN' ||
+    (user as any)?.roles?.includes('SUPER_ADMINISTRATOR') ||
+    (user as any)?.roles?.includes('SUPER_ADMIN')
+  );
+  const isHod = Boolean(
+    checkIsHod(user) ||
+    user?.isHOD ||
+    user?.role?.toUpperCase() === 'HOD' ||
+    (user as any)?.roles?.includes('HOD')
+  );
+
   const [searchQuery, setSearchQuery] = useState('');
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
 
@@ -55,9 +74,15 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
   const [studentToRevoke, setStudentToRevoke] = useState<Student | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
 
-  // Current session capturers
+  // Issue code modal state
+  const [issueCodeTarget, setIssueCodeTarget] = useState<TargetAccountInfo | null>(null);
+  const [isIssueCodeOpen, setIsIssueCodeOpen] = useState(false);
+
+  // Current session capturers (scoped to department for HOD)
   const designatedCapturers = students.filter(
-    (s) => s.captureCapability === 'session_capture'
+    (s) =>
+      s.captureCapability === 'session_capture' &&
+      (!isHod || !user?.departmentId || s.departmentId === user.departmentId)
   );
 
   const filteredCapturers = designatedCapturers.filter((s) => {
@@ -76,7 +101,9 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
     const alreadyCapturer = s.captureCapability === 'session_capture';
     if (isInactive || alreadyCapturer) return false;
 
-    if (assignDeptFilter !== 'all' && s.departmentId !== assignDeptFilter) return false;
+    // HOD is strictly restricted to students in their own department
+    if (isHod && user?.departmentId && s.departmentId !== user.departmentId) return false;
+    if (!isHod && assignDeptFilter !== 'all' && s.departmentId !== assignDeptFilter) return false;
 
     if (assignSearch) {
       const q = assignSearch.toLowerCase();
@@ -233,14 +260,37 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setStudentToRevoke(student)}
-                        className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1"
-                      >
-                        <UserX className="h-3.5 w-3.5" /> Revoke
-                      </Button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setIssueCodeTarget({
+                              accountId: student.id,
+                              personId: student.personId,
+                              username: student.matricNumber,
+                              role: 'CAPTURER',
+                              fullName: student.fullName,
+                              status: student.status || 'ACTIVE',
+                              departmentId: student.departmentId,
+                            });
+                            setIsIssueCodeOpen(true);
+                          }}
+                          className="h-7 text-xs gap-1"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" /> Issue Code
+                        </Button>
+                        {isSuperAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setStudentToRevoke(student)}
+                            className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1"
+                          >
+                            <UserX className="h-3.5 w-3.5" /> Revoke
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -410,6 +460,17 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Single Code Issuance Modal for Capturer */}
+      <IssueCodeDialog
+        isOpen={isIssueCodeOpen}
+        onClose={() => {
+          setIsIssueCodeOpen(false);
+          setIssueCodeTarget(null);
+        }}
+        targetAccount={issueCodeTarget}
+        currentUser={user}
+      />
     </div>
   );
 }

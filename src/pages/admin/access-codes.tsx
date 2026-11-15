@@ -343,11 +343,11 @@ export function AccessCodesPage() {
                       onChange={(e) => setBulkRole(e.target.value)}
                       className="w-full bg-background border border-input text-foreground text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                     >
-                      <option value="ALL">All Authorized Personnel</option>
-                      <option value="STUDENT">Students Only</option>
+                      <option value="ALL">All Authorized Personnel (Lecturers, Staff & Capturers)</option>
                       <option value="LECTURER">Lecturers Only</option>
                       <option value="STAFF">Staff Only</option>
-                      {isSuperAdmin && <option value="HOD">Heads of Department Only</option>}
+                      <option value="CAPTURER">Session Capturers Only</option>
+                      <option value="STUDENT">Student Capturers Only</option>
                     </select>
                   </div>
                 </div>
