@@ -9,7 +9,7 @@
  * - Standardized ApiError and loading model
  */
 
-import type { BcamsApi } from './types';
+import type { BcamsApi, SyncBatchRequest, SyncBatchResponse } from './types';
 import constants from '../../electron/config/api-origin.constants.json';
 
 const DEFAULT_DEV_API_ORIGIN = constants.DEFAULT_DEV_API_ORIGIN;
@@ -849,6 +849,13 @@ export class RealApiClient implements BcamsApi {
 
   async getSyncState(): Promise<SyncState> {
     return this.request('/sync/health');
+  }
+
+  async syncEvents(batch: SyncBatchRequest): Promise<SyncBatchResponse> {
+    return this.request('/sync/events', {
+      method: 'POST',
+      body: JSON.stringify(batch),
+    });
   }
 
   // ─── ACCOUNT MANAGEMENT ──────────────────────────────────────────

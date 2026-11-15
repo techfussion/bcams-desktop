@@ -795,4 +795,26 @@ export const handlers = [
     const data = await mockApi.getAlertsSummary();
     return HttpResponse.json(data);
   }),
+
+  // ─── SYNC INGESTION ────────────────────────────────────────────────────────
+  http.post(`${BASE_URL}/sync/events`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const events = Array.isArray(body?.events) ? body.events : [];
+    const results = events.map((e: any) => ({
+      id: e.eventId || e.id,
+      status: 'ACCEPTED',
+      reasons: [],
+    }));
+    return HttpResponse.json({
+      batchId: body?.batchId || `batch-${Date.now()}`,
+      deviceId: body?.deviceId || 'dev-001',
+      total: events.length,
+      accepted: events.length,
+      duplicate: 0,
+      quarantined: 0,
+      rejected: 0,
+      ignored: 0,
+      results,
+    });
+  }),
 ];

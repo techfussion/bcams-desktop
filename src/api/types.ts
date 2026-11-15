@@ -121,6 +121,7 @@ export interface BcamsApi {
 
   // Sync
   getSyncState(): Promise<SyncState>;
+  syncEvents(batch: SyncBatchRequest): Promise<SyncBatchResponse>;
 
   // Account Management (Admin Users)
   getAdminUsers(): Promise<any[]>;
@@ -152,6 +153,43 @@ export interface BcamsApi {
   getDeviceSyncHealth(deviceId: string): Promise<any>;
   getAlerts(): Promise<any[]>;
   getAlertsSummary(): Promise<any>;
+}
+
+export interface SyncEventItem {
+  eventId: string;
+  eventType: string;
+  deviceSequenceNumber: number;
+  payload: any;
+  clientTimestamp: string;
+  monotonicMs?: number;
+  bootId?: string;
+  signature?: string;
+}
+
+export interface SyncBatchRequest {
+  deviceId: string;
+  batchId?: string;
+  events: SyncEventItem[];
+  syncDeviceMonotonicMs?: number;
+  syncBootId?: string;
+}
+
+export interface SyncEventResult {
+  id: string;
+  status: 'ACCEPTED' | 'DUPLICATE' | 'QUARANTINED' | 'REJECTED' | 'IGNORED';
+  reasons: string[];
+}
+
+export interface SyncBatchResponse {
+  batchId: string;
+  deviceId: string;
+  total: number;
+  accepted: number;
+  duplicate: number;
+  quarantined: number;
+  rejected: number;
+  ignored: number;
+  results: SyncEventResult[];
 }
 
 export type { AllowedApiHeader } from './client';

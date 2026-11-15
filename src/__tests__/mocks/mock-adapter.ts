@@ -5,7 +5,7 @@
  * Supports scoped queries, academic enrollments, student eligibility,
  * same-lecturer session closure, and trusted physical endpoint lifecycles.
  */
-import type { BcamsApi } from '@/api/types';
+import type { BcamsApi, SyncBatchRequest, SyncBatchResponse } from '@/api/types';
 import type {
   FingerEnrollment, Student, AcademicEnrollment, Lecturer, Staff,
   Session, Device, Policy, Department, Course, CourseOffering,
@@ -1885,6 +1885,27 @@ export const mockApi: BcamsApi = {
   async getSyncState() {
     await delay(50);
     return mockSyncState;
+  },
+
+  async syncEvents(batch: SyncBatchRequest): Promise<SyncBatchResponse> {
+    await delay(50);
+    const events = batch.events || [];
+    const results = events.map(e => ({
+      id: e.eventId,
+      status: 'ACCEPTED' as const,
+      reasons: [],
+    }));
+    return {
+      batchId: batch.batchId || `batch-${Date.now()}`,
+      deviceId: batch.deviceId,
+      total: events.length,
+      accepted: events.length,
+      duplicate: 0,
+      quarantined: 0,
+      rejected: 0,
+      ignored: 0,
+      results,
+    };
   },
 
   // ─── C2.8 ADMIN MOCKS ──────────────────────────────────────────────────

@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand';
 import type { SyncState, ConnectionStatus, ClockIntegrityStatus } from '@/types';
+import type { SyncBatchRequest, SyncBatchResponse, SyncEventResult } from '@/api/types';
 import { api } from '@/api';
 import { offlineQueue } from '@/services/offline-queue-service';
 
@@ -19,6 +20,14 @@ export interface PendingQueueItem {
   deviceId: string;
 }
 
+export interface FlaggedSyncItem {
+  id: string;
+  description: string;
+  status: string;
+  reasons: string[];
+  timestamp: string;
+}
+
 export interface CalibrationPair {
   serverWallClock: string;
   deviceMonotonicMs: number;
@@ -27,6 +36,8 @@ export interface CalibrationPair {
 
 interface SyncStoreState extends SyncState {
   pendingItems: PendingQueueItem[];
+  flaggedItems: FlaggedSyncItem[];
+  lastSyncResult?: SyncBatchResponse;
   calibrationPair: CalibrationPair;
   isSyncModalOpen: boolean;
   isInitialized: boolean;
@@ -50,43 +61,17 @@ const initialCalibration: CalibrationPair = {
   lastCalibratedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
 };
 
-const initialPendingItems: PendingQueueItem[] = [
-  {
-    id: 'evt-pend-01',
-    type: 'attendance',
-    description: 'Chinedu Obi — CSC 201 Session',
-    timestamp: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-    monotonicOffsetMs: 480000,
-    clockIntegrity: 'verified',
-    deviceId: 'dev-001',
-  },
-  {
-    id: 'evt-pend-02',
-    type: 'attendance',
-    description: 'Folake Ogunleye — CSC 201 Session',
-    timestamp: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
-    monotonicOffsetMs: 360000,
-    clockIntegrity: 'verified',
-    deviceId: 'dev-001',
-  },
-  {
-    id: 'evt-pend-03',
-    type: 'clock',
-    description: 'Mrs. Amara Okwu — Gate Clock-In',
-    timestamp: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
-    monotonicOffsetMs: 240000,
-    clockIntegrity: 'verified',
-    deviceId: 'dev-gate-01',
-  },
-];
+const initialPendingItems: PendingQueueItem[] = [];
 
 export const useSyncStore = create<SyncStoreState>((set, get) => ({
   connection: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online',
-  pendingEvents: initialPendingItems.length,
+  pendingEvents: 0,
   lastSyncAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
   syncingNow: false,
   failedEvents: 0,
   pendingItems: initialPendingItems,
+  flaggedItems: [],
+  lastSyncResult: undefined,
   calibrationPair: initialCalibration,
   isSyncModalOpen: false,
   isInitialized: false,
@@ -97,21 +82,12 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
       const storedCalibration = await offlineQueue.getCalibration();
       const persistedItems = await offlineQueue.getAll();
 
-      if (persistedItems.length > 0) {
-        set({
-          pendingItems: persistedItems,
-          pendingEvents: persistedItems.length,
-          calibrationPair: storedCalibration || get().calibrationPair,
-          isInitialized: true,
-        });
-      } else {
-        // Seed initial mock items to offline store so it matches UI
-        for (const item of initialPendingItems) {
-          await offlineQueue.enqueue(item);
-        }
-        await offlineQueue.saveCalibration(initialCalibration);
-        set({ isInitialized: true });
-      }
+      set({
+        pendingItems: persistedItems,
+        pendingEvents: persistedItems.length,
+        calibrationPair: storedCalibration || get().calibrationPair,
+        isInitialized: true,
+      });
     } catch {
       set({ isInitialized: true });
     }
@@ -146,38 +122,93 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
   closeSyncModal: () => set({ isSyncModalOpen: false }),
 
   syncNow: async () => {
-    const { connection } = get();
+    const { connection, pendingItems } = get();
     if (connection === 'offline') {
       return false;
+    }
+
+    if (pendingItems.length === 0) {
+      set({ syncingNow: false, failedEvents: 0 });
+      return true;
     }
 
     set({ syncingNow: true });
 
     try {
-      // Simulate network round-trip and idempotent ingestion (FR-3.3)
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      // 1. Prepare batch request
+      const batchRequest: SyncBatchRequest = {
+        deviceId: pendingItems[0]?.deviceId || 'dev-workstation-01',
+        events: pendingItems.map((item, index) => ({
+          eventId: item.id,
+          eventType: item.type === 'clock' ? 'GATE_CLOCK' : 'ATTENDANCE_CAPTURE',
+          deviceSequenceNumber: index + 1,
+          payload: { description: item.description, originalTimestamp: item.timestamp },
+          clientTimestamp: item.timestamp,
+          monotonicMs: item.monotonicOffsetMs,
+          bootId: 'boot-session-1',
+        })),
+        syncDeviceMonotonicMs: performance.now(),
+        syncBootId: 'boot-session-1',
+      };
 
-      // Update Calibration Pair on successful sync (FR-4.1)
+      // 2. Transmit to server
+      const response = await api.syncEvents(batchRequest);
+
+      // 3. Process per-event results & flagged feedback
+      const resultMap = new Map<string, SyncEventResult>();
+      if (response && Array.isArray(response.results)) {
+        for (const r of response.results) {
+          resultMap.set(r.id, r);
+        }
+      }
+
+      const acceptedOrDupIds = new Set<string>();
+      const newlyFlagged: FlaggedSyncItem[] = [];
+
+      for (const item of pendingItems) {
+        const res = resultMap.get(item.id);
+        const status = (res?.status || (response ? 'ACCEPTED' : 'REJECTED')).toUpperCase();
+
+        if (status === 'ACCEPTED' || status === 'DUPLICATE' || status === 'IGNORED') {
+          acceptedOrDupIds.add(item.id);
+        } else {
+          // Flagged (QUARANTINED or REJECTED)
+          const reasons = res?.reasons && res.reasons.length > 0 ? res.reasons : ['Flagged by server validation'];
+          newlyFlagged.push({
+            id: item.id,
+            description: item.description,
+            status,
+            reasons,
+            timestamp: item.timestamp,
+          });
+        }
+      }
+
+      if (acceptedOrDupIds.size > 0) {
+        await offlineQueue.remove(Array.from(acceptedOrDupIds));
+      }
+
+      const remainingPending = pendingItems.filter(i => !acceptedOrDupIds.has(i.id));
+
       const newCalibration: CalibrationPair = {
         serverWallClock: new Date().toISOString(),
         deviceMonotonicMs: performance.now(),
         lastCalibratedAt: new Date().toISOString(),
       };
-
-      // Clear local IndexedDB queue and persist updated calibration
-      await offlineQueue.clear();
       await offlineQueue.saveCalibration(newCalibration);
 
       set({
         syncingNow: false,
-        pendingEvents: 0,
-        pendingItems: [],
+        pendingEvents: remainingPending.length,
+        pendingItems: remainingPending,
+        flaggedItems: [...newlyFlagged, ...get().flaggedItems],
+        lastSyncResult: response,
         lastSyncAt: new Date().toISOString(),
         calibrationPair: newCalibration,
-        failedEvents: 0,
+        failedEvents: newlyFlagged.length,
       });
 
-      return true;
+      return newlyFlagged.length === 0;
     } catch {
       set({
         syncingNow: false,
@@ -202,7 +233,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
 
     const newItem: PendingQueueItem = {
       ...item,
-      id: `evt-pend-${Date.now().toString().slice(-4)}`,
+      id: `evt-pend-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       monotonicOffsetMs: monotonicDeltaMs,
       clockIntegrity,
       deviceId: 'dev-001',

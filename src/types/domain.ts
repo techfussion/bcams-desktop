@@ -551,6 +551,7 @@ export type CaptureResult =
   }
   | {
     type: 'geofence_rejected';
+    message?: string;
     timestamp: string;
   }
   | {
