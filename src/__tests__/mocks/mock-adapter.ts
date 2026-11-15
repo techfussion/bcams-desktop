@@ -2184,4 +2184,87 @@ export const mockApi: BcamsApi = {
     await delay(50);
     return { total: 1, critical: 0, warning: 1 };
   },
+
+  async uploadHodSignature(payload: { imageBase64: string; mimeType: string }) {
+    await delay(50);
+    return {
+      id: `sig-${Date.now()}`,
+      hodPersonId: 'hod-01',
+      mimeType: payload.mimeType,
+      fileSize: 1024,
+      imageWidth: 200,
+      imageHeight: 80,
+      active: true,
+      uploadedAt: new Date().toISOString(),
+    };
+  },
+
+  async getHodSignatureStatus() {
+    await delay(50);
+    return { hasSignature: true };
+  },
+
+  async generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }) {
+    await delay(50);
+    return {
+      generatedCount: 2,
+      drafts: [
+        {
+          id: 'cl-draft-1',
+          serialNumber: 'CLR-2026-001',
+          verificationCode: 'a1b2c3d4e5f60123456789abcdef0123',
+          studentId: 'stu-1',
+          studentName: 'Adebayo Adeleke',
+          matricNumber: 'RUN/CMP/20/0001',
+          courseOfferingId: payload.courseOfferingId,
+          courseCode: 'CSC 201',
+          courseTitle: 'Computer Programming I',
+          departmentId: payload.departmentId || 'dept-csc-01',
+          attendanceRate: 85,
+          threshold: 75,
+          status: 'DRAFT' as const,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    };
+  },
+
+  async getClearancePasses(query?: any) {
+    await delay(50);
+    return {
+      entries: [
+        {
+          id: 'cl-pass-1',
+          serialNumber: 'CLR-2026-001',
+          verificationCode: 'a1b2c3d4e5f60123456789abcdef0123',
+          studentId: 'stu-1',
+          studentName: 'Adebayo Adeleke',
+          matricNumber: 'RUN/CMP/20/0001',
+          courseOfferingId: 'off-1',
+          courseCode: 'CSC 201',
+          courseTitle: 'Computer Programming I',
+          departmentId: 'dept-csc-01',
+          attendanceRate: 85,
+          threshold: 75,
+          status: 'APPROVED' as const,
+          approvedAt: new Date().toISOString(),
+          approvedBy: 'HOD Computer Science',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      total: 1,
+    };
+  },
+
+  async approveClearanceBatch(payload: { passIds: string[] }) {
+    await delay(50);
+    return { approvedCount: payload.passIds.length };
+  },
+
+  async printClearanceBatch(payload: { passIds: string[] }): Promise<Blob> {
+    await delay(50);
+    return new Blob(['%PDF-1.4 mock pdf content'], { type: 'application/pdf' });
+  },
 };

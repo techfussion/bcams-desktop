@@ -153,6 +153,58 @@ export interface BcamsApi {
   getDeviceSyncHealth(deviceId: string): Promise<any>;
   getAlerts(): Promise<any[]>;
   getAlertsSummary(): Promise<any>;
+
+  // Clearance Passes & HOD Signatures
+  uploadHodSignature(payload: { imageBase64: string; mimeType: string }): Promise<{
+    id: string;
+    hodPersonId: string;
+    mimeType: string;
+    fileSize: number;
+    imageWidth: number;
+    imageHeight: number;
+    active: boolean;
+    uploadedAt: string;
+  }>;
+  getHodSignatureStatus(): Promise<{ hasSignature: boolean }>;
+  generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }): Promise<{
+    generatedCount: number;
+    drafts: ClearancePass[];
+  }>;
+  getClearancePasses(query?: {
+    courseOfferingId?: string;
+    departmentId?: string;
+    studentId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{ entries: ClearancePass[]; total: number }>;
+  approveClearanceBatch(payload: { passIds: string[] }): Promise<{ approvedCount: number }>;
+  printClearanceBatch(payload: { passIds: string[] }): Promise<Blob>;
+}
+
+export interface ClearancePass {
+  id: string;
+  serialNumber: string;
+  verificationCode: string;
+  studentId: string;
+  studentName: string;
+  matricNumber: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  departmentId: string;
+  departmentName?: string;
+  attendanceRate: number;
+  threshold: number;
+  status: 'DRAFT' | 'APPROVED' | 'REVOKED';
+  approvedAt?: string;
+  approvedBy?: string;
+  revokedAt?: string;
+  revokedBy?: string;
+  revocationReason?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SyncEventItem {

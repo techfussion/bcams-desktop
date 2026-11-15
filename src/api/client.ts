@@ -995,4 +995,87 @@ export class RealApiClient implements BcamsApi {
   async getAlertsSummary(): Promise<any> {
     return this.request('/alerts/summary');
   }
+
+  // ─── CLEARANCE PASSES & HOD SIGNATURES ──────────────────────
+
+  async uploadHodSignature(payload: { imageBase64: string; mimeType: string }) {
+    return this.request<{
+      id: string;
+      hodPersonId: string;
+      mimeType: string;
+      fileSize: number;
+      imageWidth: number;
+      imageHeight: number;
+      active: boolean;
+      uploadedAt: string;
+    }>('/clearance-passes/signature', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getHodSignatureStatus() {
+    return this.request<{ hasSignature: boolean }>('/clearance-passes/signature/status');
+  }
+
+  async generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }) {
+    return this.request<{
+      generatedCount: number;
+      drafts: any[];
+    }>('/clearance-passes/drafts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getClearancePasses(query?: {
+    courseOfferingId?: string;
+    departmentId?: string;
+    studentId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const params = new URLSearchParams();
+    if (query?.courseOfferingId) params.append('courseOfferingId', query.courseOfferingId);
+    if (query?.departmentId) params.append('departmentId', query.departmentId);
+    if (query?.studentId) params.append('studentId', query.studentId);
+    if (query?.status) params.append('status', query.status);
+    if (query?.search) params.append('search', query.search);
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    const qs = params.toString();
+    return this.request<{ entries: any[]; total: number }>(`/clearance-passes${qs ? `?${qs}` : ''}`);
+  }
+
+  async approveClearanceBatch(payload: { passIds: string[] }) {
+    return this.request<{ approvedCount: number }>('/clearance-passes/approve', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async printClearanceBatch(payload: { passIds: string[] }): Promise<Blob> {
+    const url = `${this.baseUrl}/clearance-passes/print-batch`;
+    const token = await this.getAccessToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const body = await res.json();
+        msg = body.message || msg;
+      } catch { }
+      throw new ApiError(res.status, 'PRINT_BATCH_FAILED', msg);
+    }
+    return res.blob();
+  }
 }
