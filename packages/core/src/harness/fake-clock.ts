@@ -14,11 +14,12 @@ export class FakeClock implements ClockPort {
 
   constructor(
     initialWallIso = '2026-10-30T09:00:00.000Z',
-    initialMonotonicMs = 1000
+    initialMonotonicMs = 1000,
+    initialBootId?: string
   ) {
     this.wallTimeMs = new Date(initialWallIso).getTime();
     this.monotonicMs = initialMonotonicMs;
-    this.bootId = `boot-session-${this.rebootCounter}`;
+    this.bootId = initialBootId ?? `boot-session-${this.rebootCounter}`;
   }
 
   nowWallClock(): string {

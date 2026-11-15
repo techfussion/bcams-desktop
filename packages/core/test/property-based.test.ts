@@ -230,7 +230,7 @@ describe('Property-Based Tests (fast-check)', () => {
               {
                 eventId: `evt-seq-${i}`,
                 eventType: 'ATTENDANCE_CAPTURE',
-                sessionCode: `SESS-${i}`,
+                sessionId: `SESS-${i}`,
               },
               prev,
               clock,
