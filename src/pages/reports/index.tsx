@@ -17,9 +17,12 @@ import { useToast } from '@/hooks';
 import { generateCSV, downloadCSV, printTable, evaluateAttendanceQualification } from '@/domain';
 import { isSuperAdmin, isHOD, isLecturer } from '@/lib/permissions';
 import type { CourseOffering, Department, Student, Session } from '@/types';
+import { HodSignatureModal } from './hod-signature-modal';
+import { ClearancePassesDialog } from './clearance-passes-dialog';
 import {
   Download, Printer, CheckCircle2,
   XCircle, Building2, BookOpen, Search, Layers,
+  PenTool, FileCheck,
 } from 'lucide-react';
 
 export interface StudentEligibilityReport {
@@ -66,6 +69,10 @@ export function ReportsPage() {
   const [modalOffering, setModalOffering] = useState<string>('all');
   const [modalLevel, setModalLevel] = useState<string>('all');
   const [modalStatus, setModalStatus] = useState<string>('all');
+
+  // Clearance Passes & HOD Signature Modals (D4)
+  const [isHodSigModalOpen, setIsHodSigModalOpen] = useState(false);
+  const [isClearanceModalOpen, setIsClearanceModalOpen] = useState(false);
 
   const isAdmin = isSuperAdmin(user);
   const isHodUser = isHOD(user);
@@ -422,6 +429,30 @@ export function ReportsPage() {
               subValue={`threshold: ${requiredThreshold}%`}
             />
 
+            {isHodUser && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsHodSigModalOpen(true)}
+                className="gap-2 text-xs"
+              >
+                <PenTool className="h-3.5 w-3.5 text-primary" />
+                HOD Signature
+              </Button>
+            )}
+
+            {(isAdmin || isHodUser) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsClearanceModalOpen(true)}
+                className="gap-2 text-xs"
+              >
+                <FileCheck className="h-3.5 w-3.5 text-primary" />
+                Clearance Passes
+              </Button>
+            )}
+
             <Button
               variant="outline"
               size="sm"
@@ -712,6 +743,19 @@ export function ReportsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <HodSignatureModal
+        isOpen={isHodSigModalOpen}
+        onClose={() => setIsHodSigModalOpen(false)}
+      />
+
+      <ClearancePassesDialog
+        isOpen={isClearanceModalOpen}
+        onClose={() => setIsClearanceModalOpen(false)}
+        offering={currentOffering}
+        departmentId={selectedDept}
+        isSuperAdmin={isAdmin}
+      />
     </div>
   );
 }

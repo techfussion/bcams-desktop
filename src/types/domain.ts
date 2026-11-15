@@ -570,3 +570,29 @@ export interface NavItem {
   capabilities?: CaptureCapability[];
   children?: NavItem[];
 }
+
+// ─── Clearance Passes ───────────────────────────────────────────────────────
+
+export interface ClearancePass {
+  id: string;
+  serialNumber: string;
+  verificationCode: string;
+  studentId: string;
+  studentName: string;
+  matricNumber: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  departmentId: string;
+  departmentName?: string;
+  attendanceRate: number;
+  threshold: number;
+  status: 'DRAFT' | 'APPROVED' | 'REVOKED';
+  approvedAt?: string;
+  approvedBy?: string;
+  revokedAt?: string;
+  revokedBy?: string;
+  revocationReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}

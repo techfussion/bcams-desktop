@@ -817,4 +817,43 @@ export const handlers = [
       results,
     });
   }),
+
+  // ─── CLEARANCE PASSES & HOD SIGNATURES ────────────────────────────────────
+  http.post(`${BASE_URL}/clearance-passes/signature`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.uploadHodSignature(body);
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/clearance-passes/signature/status`, async () => {
+    const result = await mockApi.getHodSignatureStatus();
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/clearance-passes/drafts`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.generateClearanceDrafts(body);
+    return HttpResponse.json(result);
+  }),
+
+  http.get(`${BASE_URL}/clearance-passes`, async () => {
+    const result = await mockApi.getClearancePasses();
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/clearance-passes/approve`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.approveClearanceBatch(body);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/clearance-passes/print-batch`, async () => {
+    const blob = await mockApi.printClearanceBatch({ passIds: [] });
+    return new HttpResponse(blob, {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'inline; filename="clearance-passes-batch.pdf"',
+      },
+    });
+  }),
 ];
