@@ -170,6 +170,11 @@ export function AttendanceCapturePage() {
 
   // Handle Session Initiation (Section 31)
   const handleInitiateSession = async () => {
+    if (connection === 'offline') {
+      toast.error('Desktop class attendance capture is online only. Please connect to campus network.');
+      return;
+    }
+
     const crs = courses.find(c => c.code === initCourseCode);
     const lec = lecturers.find(l => l.id === initLecturerId);
     if (!crs || !lec) {
@@ -214,8 +219,25 @@ export function AttendanceCapturePage() {
 
   const handleCapture = useCallback(async (isSelfAttendance: boolean = false) => {
     if (scannerState === 'disconnected') return;
+
+    if (connection === 'offline') {
+      toast.error('Desktop class attendance capture is online only. Please connect to campus network.');
+      setLastResult({
+        type: 'error',
+        message: 'Desktop class attendance capture is online only. Please connect to campus network.',
+        timestamp: new Date().toISOString(),
+      } as any);
+      setCapturePhase('result');
+      setTimeout(() => setCapturePhase('ready'), 3500);
+      return;
+    }
+
     if (geofenceStatus === 'outside') {
-      setLastResult({ type: 'geofence_rejected', timestamp: new Date().toISOString() });
+      setLastResult({
+        type: 'geofence_rejected',
+        message: 'Capture rejected: Device is outside institutional geofence',
+        timestamp: new Date().toISOString(),
+      });
       setCapturePhase('result');
       setTimeout(() => setCapturePhase('ready'), 3500);
       return;
@@ -335,6 +357,11 @@ export function AttendanceCapturePage() {
 
   // Execute Same-Lecturer Session Closure (Section 21 & 32)
   const handleVerifyLecturerForClosure = async (simulateMatching: boolean) => {
+    if (connection === 'offline') {
+      setCloseErrorMessage('Desktop class attendance operations are online only. Please connect to campus network.');
+      return;
+    }
+
     setIsClosingScanning(true);
     setCloseErrorMessage(null);
 
@@ -503,6 +530,13 @@ export function AttendanceCapturePage() {
         />
 
         <div className="flex-1 p-6 space-y-6 max-w-4xl mx-auto w-full">
+          {connection === 'offline' && (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-amber-900 text-xs font-medium">
+              <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>Desktop class attendance capture is online only. Please connect to campus network.</span>
+            </div>
+          )}
+
           {sessionClosedSummary && (
             <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex items-start justify-between">
               <div>
@@ -654,6 +688,13 @@ export function AttendanceCapturePage() {
       />
 
       <div className="flex-1 p-6 space-y-4 max-w-6xl mx-auto w-full">
+        {connection === 'offline' && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-amber-900 text-xs font-medium">
+            <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>Desktop class attendance capture is online only. Please connect to campus network.</span>
+          </div>
+        )}
+
         {/* Workstation Hardware & Telemetry Bar (Section 22 & 23) */}
         <div className="bg-white border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-6">

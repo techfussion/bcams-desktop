@@ -22,6 +22,8 @@ export function SyncCenterModal() {
   const {
     connection,
     pendingItems,
+    flaggedItems,
+    lastSyncResult,
     lastSyncAt,
     syncingNow,
     calibrationPair,
@@ -179,6 +181,76 @@ export function SyncCenterModal() {
               </Button>
             </div>
           </div>
+
+          {/* Last Batch Ingestion Summary */}
+          {lastSyncResult && (
+            <div className="p-3.5 rounded-xl border border-border bg-slate-50 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">
+                  Latest Ingestion Batch Results
+                </span>
+                <span className="text-[11px] font-mono text-muted-foreground truncate max-w-[200px]">
+                  Batch: {lastSyncResult.batchId}
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                  <span className="text-xs font-bold text-emerald-800 block">{lastSyncResult.accepted}</span>
+                  <span className="text-[10px] text-emerald-600">Accepted</span>
+                </div>
+                <div className="p-2 rounded-lg bg-blue-50 border border-blue-200">
+                  <span className="text-xs font-bold text-blue-800 block">{lastSyncResult.duplicate}</span>
+                  <span className="text-[10px] text-blue-600">Duplicate</span>
+                </div>
+                <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
+                  <span className="text-xs font-bold text-amber-800 block">{lastSyncResult.quarantined}</span>
+                  <span className="text-[10px] text-amber-600">Quarantined</span>
+                </div>
+                <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
+                  <span className="text-xs font-bold text-rose-800 block">{lastSyncResult.rejected}</span>
+                  <span className="text-[10px] text-rose-600">Rejected</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Flagged / Rejected Feedback Section */}
+          {flaggedItems && flaggedItems.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                  Flagged & Rejected Events ({flaggedItems.length})
+                </h3>
+                <span className="text-[11px] text-muted-foreground">
+                  Server-Authoritative Validation Feedback
+                </span>
+              </div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {flaggedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-lg border border-rose-200 bg-rose-50/40 space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-rose-950">
+                        {item.description}
+                      </span>
+                      <Badge variant="destructive" className="text-[10px]">
+                        {item.status}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] text-rose-800 font-mono">
+                      Reasons: {item.reasons.join(', ')}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">
+                      Event ID: {item.id} • {formatTime(item.timestamp)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Queue Items */}
           <div className="space-y-2">
