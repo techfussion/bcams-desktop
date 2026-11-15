@@ -41,7 +41,7 @@ import {
 interface DeviceRecord {
   id: string;
   humanDeviceId: string;
-  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL';
+  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE';
   assignedLocation?: string;
   scannerSerial?: string;
   appVersion?: string;
@@ -65,7 +65,7 @@ export function DeviceConsolePage() {
 
   // Enrollment Code Generation Modal
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
-  const [enrollRole, setEnrollRole] = useState<'WORKSTATION' | 'GATE_TERMINAL'>('WORKSTATION');
+  const [enrollRole, setEnrollRole] = useState<'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE'>('WORKSTATION');
   const [enrollLocation, setEnrollLocation] = useState('');
   const [enrollScannerSerial, setEnrollScannerSerial] = useState('');
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
@@ -74,6 +74,12 @@ export function DeviceConsolePage() {
 
   // In flight action tracker
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
+
+  // Gate Exit PIN Configuration Modal on Approval
+  const [gatePinModalOpen, setGatePinModalOpen] = useState(false);
+  const [deviceForPinApproval, setDeviceForPinApproval] = useState<DeviceRecord | null>(null);
+  const [gateExitPin, setGateExitPin] = useState('');
+  const [gatePinError, setGatePinError] = useState<string | null>(null);
 
   // Step-Up Modal for Critical Revocation
   const [stepUpOpen, setStepUpOpen] = useState(false);
@@ -137,14 +143,27 @@ export function DeviceConsolePage() {
   // Device Lifecycle Actions
   const handleApprove = async (device: DeviceRecord) => {
     if (isOffline) return;
+    if (device.deviceRole === 'GATE_TERMINAL') {
+      setDeviceForPinApproval(device);
+      setGateExitPin('');
+      setGatePinError(null);
+      setGatePinModalOpen(true);
+      return;
+    }
+    await executeApprove(device);
+  };
+
+  const executeApprove = async (device: DeviceRecord, exitPin?: string) => {
     setActiveActionId(device.id);
     try {
-      await api.approveDevice(device.id);
+      await api.approveDevice(device.id, exitPin ? { exitPin } : undefined);
       toast({
         title: 'Device Approved',
         description: `${device.humanDeviceId} is now authorized for attendance operations.`,
         variant: 'success',
       });
+      setGatePinModalOpen(false);
+      setDeviceForPinApproval(null);
       await loadData();
     } catch (err: any) {
       toast({
@@ -492,6 +511,7 @@ export function DeviceConsolePage() {
                   <SelectContent>
                     <SelectItem value="WORKSTATION">Workstation (Class Sessions & Admin)</SelectItem>
                     <SelectItem value="GATE_TERMINAL">Gate Terminal (Kiosk Clock-In)</SelectItem>
+                    <SelectItem value="MOBILE_CAPTURE">Mobile Capture (Android Terminal)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -548,6 +568,55 @@ export function DeviceConsolePage() {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Gate Terminal Mandatory Exit PIN Configuration Dialog */}
+      <Dialog open={gatePinModalOpen} onOpenChange={setGatePinModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Configure Gate Terminal Exit PIN</DialogTitle>
+            <DialogDescription className="text-xs">
+              Gate Terminals operate in locked kiosk mode. A mandatory minimum 6-digit numeric exit PIN is required to approve this terminal.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!/^\d{6,}$/.test(gateExitPin)) {
+                setGatePinError('Exit PIN must be at least 6 numeric digits.');
+                return;
+              }
+              if (deviceForPinApproval) executeApprove(deviceForPinApproval, gateExitPin);
+            }}
+            className="space-y-4 py-2"
+          >
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground">6-Digit Exit PIN *</label>
+              <Input
+                type="password"
+                maxLength={10}
+                placeholder="e.g. 123456"
+                value={gateExitPin}
+                onChange={(e) => {
+                  setGateExitPin(e.target.value.replace(/\D/g, ''));
+                  if (gatePinError) setGatePinError(null);
+                }}
+                autoFocus
+                className="font-mono text-center tracking-widest text-lg h-10"
+              />
+              {gatePinError && <p className="text-xs text-destructive">{gatePinError}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setGatePinModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={gateExitPin.length < 6 || activeActionId !== null}>
+                {activeActionId ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                Approve & Set PIN
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

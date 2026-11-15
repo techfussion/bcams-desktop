@@ -138,7 +138,7 @@ export interface BcamsApi {
   // Device Console
   getAdminDevices(): Promise<any[]>;
   createDeviceEnrollmentCode(payload: { role: string; assignedLocation?: string; scannerSerial?: string }): Promise<{ enrollmentCode: string; expiresAt: string }>;
-  approveDevice(deviceId: string): Promise<any>;
+  approveDevice(deviceId: string, body?: { exitPin?: string }): Promise<any>;
   suspendDevice(deviceId: string, reason?: string): Promise<any>;
   revokeDevice(deviceId: string, reason?: string): Promise<any>;
 

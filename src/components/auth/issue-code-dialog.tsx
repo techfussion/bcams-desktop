@@ -119,10 +119,12 @@ export function IssueCodeDialog({
           payload.accountId = query;
         } else {
           const queryLower = query.toLowerCase();
-          if (targetRole === 'STUDENT') {
+          if (targetRole === 'CAPTURER' || targetRole === 'STUDENT') {
             const students = await api.getStudents();
             const matches = students.filter(
-              (s) => s.matricNumber?.trim().toLowerCase() === queryLower
+              (s) =>
+                s.matricNumber?.trim().toLowerCase() === queryLower ||
+                s.fullName?.trim().toLowerCase() === queryLower
             );
             if (matches.length === 0) {
               setError(`No person found matching identifier "${query}"`);
@@ -135,12 +137,21 @@ export function IssueCodeDialog({
               return;
             }
             const match = matches[0];
-            if (!match.personId) {
-              setError(`No person ID found for student "${query}"`);
+            if (targetRole === 'CAPTURER' && match.captureCapability !== 'session_capture') {
+              setError(`Student "${match.fullName}" is not a designated Session Capturer.`);
               setIsSubmitting(false);
               return;
             }
-            payload.personId = match.personId;
+            if (!match.personId && !match.id) {
+              setError(`No person ID found for capturer "${query}"`);
+              setIsSubmitting(false);
+              return;
+            }
+            if (match.personId) {
+              payload.personId = match.personId;
+            } else {
+              payload.accountId = match.id;
+            }
           } else if (targetRole === 'LECTURER') {
             const lecturers = await api.getLecturers();
             const matches = lecturers.filter(
@@ -438,17 +449,15 @@ export function IssueCodeDialog({
                       onChange={(e) => setTargetRole(e.target.value)}
                       className="w-full bg-background border border-input text-foreground text-xs h-9 rounded-md px-3 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                     >
-                      <option value="STUDENT">Student</option>
+                      <option value="STUDENT">Session Capturer</option>
                       <option value="LECTURER">Lecturer</option>
                       <option value="STAFF">Staff</option>
-                      {!isHod && <option value="HOD">Head of Department (HOD)</option>}
-                      {!isHod && <option value="SUPER_ADMINISTRATOR">Super Administrator</option>}
                     </select>
-                    {isHod && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Department Heads can issue codes for students, lecturers, and staff in their own department.
-                      </p>
-                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      {isHod
+                        ? 'Department Heads can issue codes for lecturers, staff, and session capturers in their own department.'
+                        : 'Access codes can be issued for lecturers, staff members, and designated student session capturers.'}
+                    </p>
                   </div>
                 </>
               )}

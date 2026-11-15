@@ -742,8 +742,9 @@ export const handlers = [
     return HttpResponse.json(result);
   }),
 
-  http.post(`${BASE_URL}/admin/devices/:id/approve`, async ({ params }) => {
-    const result = await mockApi.approveDevice(params.id as string);
+  http.post(`${BASE_URL}/admin/devices/:id/approve`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as any;
+    const result = await mockApi.approveDevice(params.id as string, body);
     return HttpResponse.json(result);
   }),
 
