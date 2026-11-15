@@ -220,24 +220,63 @@ export class RealApiClient implements BcamsApi {
       );
     }
 
-    // Handle 401 Unauthorized with single token rotation retry
-    if (response.status === 401 && !isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh')) {
-      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.refreshToken) {
+    // Handle 401 Unauthorized
+    if (response.status === 401) {
+      let errorBody: any = null;
+      try {
+        const cloned = response.clone();
+        errorBody = await cloned.json();
+      } catch { }
+
+      const isSuperseded =
+        errorBody?.code === 'SESSION_SUPERSEDED' ||
+        errorBody?.message === 'This account was signed in on another device' ||
+        (typeof errorBody?.message === 'string' && errorBody.message.includes('signed in on another device'));
+
+      if (isSuperseded) {
+        // D1: On SESSION_SUPERSEDED, from any call including refresh, sign out at once without refreshing
+        if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.clearTokens) {
+          try {
+            (window as any).bcamsDesktop.auth.clearTokens();
+          } catch { }
+        }
         try {
-          if (!this.refreshPromise) {
-            this.refreshPromise = (async () => {
+          const authStore = (await import('@/stores/auth-store')).useAuthStore.getState();
+          authStore.logout('This account was signed in on another device');
+        } catch { }
+        throw new ApiError(401, 'SESSION_SUPERSEDED', 'This account was signed in on another device', errorBody);
+      }
+
+      // Handle 401 Unauthorized with single token rotation retry (only if NOT superseded and not login/refresh/unlock)
+      if (!isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh') && !endpoint.startsWith('/auth/session-unlock')) {
+        if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.refreshToken) {
+          try {
+            if (!this.refreshPromise) {
+              this.refreshPromise = (async () => {
+                try {
+                  return await (window as any).bcamsDesktop.auth.refreshToken();
+                } finally {
+                  this.refreshPromise = null;
+                }
+              })();
+            }
+            await this.refreshPromise;
+            return this.request<T>(endpoint, options, true);
+          } catch (rotateErr: any) {
+            const isRotateSuperseded = rotateErr?.message && (
+              rotateErr.message.includes('SESSION_SUPERSEDED') ||
+              rotateErr.message.includes('signed in on another device')
+            );
+            if (isRotateSuperseded) {
               try {
-                return await (window as any).bcamsDesktop.auth.refreshToken();
-              } finally {
-                this.refreshPromise = null;
-              }
-            })();
+                const authStore = (await import('@/stores/auth-store')).useAuthStore.getState();
+                authStore.logout('This account was signed in on another device');
+              } catch { }
+              throw new ApiError(401, 'SESSION_SUPERSEDED', 'This account was signed in on another device');
+            }
+            // Rotation failed or refresh token expired
+            throw new ApiError(401, 'UNAUTHORIZED', 'Session expired. Please log in again.');
           }
-          await this.refreshPromise;
-          return this.request<T>(endpoint, options, true);
-        } catch {
-          // Rotation failed or refresh token expired
-          throw new ApiError(401, 'UNAUTHORIZED', 'Session expired. Please log in again.');
         }
       }
     }
@@ -353,6 +392,33 @@ export class RealApiClient implements BcamsApi {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  async sessionUnlock(password: string): Promise<{ accessToken: string }> {
+    if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.sessionUnlock) {
+      const res = await (window as any).bcamsDesktop.auth.sessionUnlock(password);
+      if (res?.accessToken) {
+        return { accessToken: res.accessToken };
+      }
+      return { accessToken: '' };
+    }
+
+    const res = await this.request<{ accessToken: string }>('/auth/session-unlock', {
+      method: 'POST',
+      body: JSON.stringify({ password, refreshToken: 'active-session-token' }),
+    });
+    if (res?.accessToken && typeof window !== 'undefined') {
+      if ((window as any).bcamsDesktop?.auth?.storeTokens) {
+        try {
+          await (window as any).bcamsDesktop.auth.storeTokens(res.accessToken, '');
+        } catch { }
+      } else if ((window as any).bcamsDesktop?.auth?.setAccessToken) {
+        try {
+          await (window as any).bcamsDesktop.auth.setAccessToken(res.accessToken);
+        } catch { }
+      }
+    }
+    return res;
   }
 
   async stepUp(password: string, totpCode?: string): Promise<{ stepUpToken: string; expiresAt: number }> {

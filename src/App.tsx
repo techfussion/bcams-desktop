@@ -35,6 +35,7 @@ import { ActivatePage } from '@/pages/auth/activate';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
 import { DatabaseLockedPage } from '@/pages/device/database-locked';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
+import { LeaseWarningBanner } from '@/components/auth/lease-warning-banner';
 import { UpdateRequiredModal } from '@/components/device/update-required-modal';
 import { RoleGuard } from '@/components/common/role-guard';
 import { useDeviceStore } from '@/stores/device-store';
@@ -91,9 +92,9 @@ export function App() {
     checkSession().catch(() => {});
 
     // Listen for session expiry broadcasts from Electron main process
-    const unbindExpiry = (window as unknown as { bcamsDesktop?: { auth?: { onSessionExpired?: (cb: () => void) => () => void } } })
-      ?.bcamsDesktop?.auth?.onSessionExpired?.(() => {
-        useAuthStore.getState().logout();
+    const unbindExpiry = (window as unknown as { bcamsDesktop?: { auth?: { onSessionExpired?: (cb: (data?: { code?: string; reason?: string }) => void) => () => void } } })
+      ?.bcamsDesktop?.auth?.onSessionExpired?.((data) => {
+        useAuthStore.getState().logout(data?.reason || 'Session expired. Please log in again.');
       });
 
     return () => {
@@ -119,6 +120,7 @@ export function App() {
     return (
       <HashRouter>
         <DeviceSuspendedBanner />
+        <LeaseWarningBanner />
         <UpdateRequiredModal />
         <Routes>
           <Route path="*" element={<GateAttendancePage />} />
@@ -132,6 +134,7 @@ export function App() {
   return (
     <HashRouter>
       <DeviceSuspendedBanner />
+      <LeaseWarningBanner />
       <UpdateRequiredModal />
       <IdleLockModal />
       <Routes>

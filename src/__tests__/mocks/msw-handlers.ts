@@ -30,7 +30,14 @@ const BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_AP
 
 export const handlers = [
   // ─── AUTHENTICATION ───────────────────────────────────────────────────────
-  http.get(`${BASE_URL}/auth/me`, async () => {
+  http.get(`${BASE_URL}/auth/me`, async ({ request }) => {
+    const supersededHeader = request.headers.get('x-test-superseded');
+    if (supersededHeader) {
+      return HttpResponse.json(
+        { statusCode: 401, error: 'Unauthorized', message: 'This account was signed in on another device', code: 'SESSION_SUPERSEDED' },
+        { status: 401 }
+      );
+    }
     try {
       const user = await mockApi.getCurrentUser();
       return HttpResponse.json(user);
@@ -66,10 +73,34 @@ export const handlers = [
     return HttpResponse.json<LogoutResponseContract>({ success: true, message: 'Logged out successfully' });
   }),
 
-  http.post(`${BASE_URL}/auth/refresh`, async () => {
+  http.post(`${BASE_URL}/auth/refresh`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { refreshToken?: string };
+    const supersededHeader = request.headers.get('x-test-superseded');
+    if (supersededHeader || body.refreshToken === 'superseded-token') {
+      return HttpResponse.json(
+        { statusCode: 401, error: 'Unauthorized', message: 'This account was signed in on another device', code: 'SESSION_SUPERSEDED' },
+        { status: 401 }
+      );
+    }
     return HttpResponse.json<RefreshTokenResponseContract>({
       accessToken: 'refreshed-jwt-access-token',
       refreshToken: 'refreshed-jwt-refresh-token',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/session-unlock`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      refreshToken?: string;
+      password?: string;
+    };
+    if (body.password === 'invalid' || body.password === 'wrong-password') {
+      return HttpResponse.json(
+        { statusCode: 401, message: 'Invalid credentials. Please verify and try again.', error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+    return HttpResponse.json({
+      accessToken: 'unlocked-jwt-access-token',
     });
   }),
 

@@ -179,8 +179,16 @@ class TokenManager {
       } catch (err) {
         // Any 401, 403 or failure during refresh implies invalidation or reuse family revocation
         this.clearTokens();
-        this._notifySessionExpired();
-        throw new Error(`Token rotation failed: ${err.message}`);
+        const isSuperseded = err.message && (
+          err.message.includes('SESSION_SUPERSEDED') ||
+          err.message.includes('signed in on another device')
+        );
+        const code = isSuperseded ? 'SESSION_SUPERSEDED' : 'EXPIRED';
+        const reason = isSuperseded
+          ? 'This account was signed in on another device'
+          : 'Session expired. Please log in again.';
+        this._notifySessionExpired(code, reason);
+        throw new Error(isSuperseded ? 'This account was signed in on another device' : `Token rotation failed: ${err.message}`);
       }
     })();
 
@@ -192,13 +200,40 @@ class TokenManager {
   }
 
   /**
+   * Unlocks an existing workstation session using the stored safeStorage refresh token and password.
+   * On success, updates the access token in memory without issuing a new session or rotating refresh token.
+   *
+   * @param {string} apiBaseUrl
+   * @param {string} password
+   * @returns {Promise<{ accessToken: string }>}
+   */
+  async unlockSession(apiBaseUrl, password) {
+    const refreshToken = this.getRefreshToken();
+    if (!refreshToken) {
+      throw new Error('No active session available to unlock');
+    }
+
+    const unlockUrl = `${apiBaseUrl.replace(/\/$/, '')}/auth/session-unlock`;
+    const response = await this._postJson(unlockUrl, { refreshToken, password });
+
+    if (!response || !response.accessToken) {
+      throw new Error('Unlock response did not contain accessToken');
+    }
+
+    this.setAccessToken(response.accessToken);
+    return { accessToken: response.accessToken };
+  }
+
+  /**
    * Emits an IPC notification to the renderer window indicating session expiration.
    * @private
+   * @param {string} [code]
+   * @param {string} [reason]
    */
-  _notifySessionExpired() {
+  _notifySessionExpired(code = 'EXPIRED', reason = 'Session expired. Please log in again.') {
     const win = this.getMainWindow();
     if (win && !win.isDestroyed() && win.webContents) {
-      win.webContents.send('auth:sessionExpired');
+      win.webContents.send('auth:sessionExpired', { code, reason });
     }
   }
 

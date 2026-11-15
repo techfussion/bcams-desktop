@@ -252,7 +252,7 @@ export function Sidebar() {
                 </p>
               </div>
               <button
-                onClick={logout}
+                onClick={() => logout()}
                 className="text-muted-foreground hover:text-destructive transition-colors"
                 title="Sign out"
               >

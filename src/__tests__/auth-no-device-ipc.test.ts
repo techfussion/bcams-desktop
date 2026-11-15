@@ -132,6 +132,7 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       'scanner:configure': [{ timeout: 5000 }],
       'auth:storeTokens': ['access-tok', 'refresh-tok'],
       'auth:setAccessToken': ['access-tok-elevated'],
+      'auth:sessionUnlock': ['DummyPass123!'],
       'db:getReferenceData': ['departments'],
       'db:verifyOfflineCredentials': ['user', 'pass'],
       'db:getDiagnostics': [50],

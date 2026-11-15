@@ -81,7 +81,7 @@ export interface BcamsDesktopBridge {
   // Authentication & Deep-Link Payload (C2.4)
   getDeepLinkPayload: () => Promise<DeepLinkPayload | null>;
 
-  // Authentication & Token Lifecycle Management (C2.4 / L7 / L8 / I1a)
+  // Authentication & Token Lifecycle Management (C2.4 / L7 / L8 / I1a / D1)
   auth?: {
     getDeepLinkPayload: () => Promise<DeepLinkPayload | null>;
     storeTokens: (accessToken: string, refreshToken: string) => Promise<{ success: boolean }>;
@@ -90,7 +90,9 @@ export interface BcamsDesktopBridge {
     refreshToken: () => Promise<{ accessToken: string; refreshToken?: string }>;
     clearTokens: () => Promise<{ success: boolean }>;
     hasSession: () => Promise<boolean>;
-    onSessionExpired: (callback: () => void) => () => void;
+    sessionUnlock: (password: string) => Promise<{ success: boolean; accessToken?: string; offline?: boolean }>;
+    getLeaseStatus: () => Promise<{ hasLease: boolean; remainingMs: number; hoursRemaining: number; warning: boolean; expired: boolean; expiresAt?: string | null }>;
+    onSessionExpired: (callback: (data?: { code?: string; reason?: string }) => void) => () => void;
   };
 }
 

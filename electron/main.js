@@ -595,6 +595,104 @@ registerSecureIpcHandler(ipcMain, 'auth:hasSession', () => {
   return tokenManager.hasSession();
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'auth:sessionUnlock', async (_, data) => {
+  const { password } = data;
+  if (!password || typeof password !== 'string') {
+    throw new Error('Password is required to unlock session');
+  }
+
+  // 1. If online and API base URL is available, attempt server session unlock
+  if (isNetworkOnline && API_BASE_URL && tokenManager) {
+    try {
+      const res = await tokenManager.unlockSession(API_BASE_URL, password);
+      return { success: true, accessToken: res.accessToken };
+    } catch (err) {
+      const msg = err.message || '';
+      if (
+        msg.includes('HTTP 401') ||
+        msg.includes('HTTP 403') ||
+        msg.includes('SESSION_SUPERSEDED') ||
+        msg.includes('incorrect password') ||
+        msg.includes('Invalid or expired')
+      ) {
+        throw err;
+      }
+      // If network failure, fall through to offline local credential check
+    }
+  }
+
+  // 2. Offline fallback: local credential verification via offline_credentials Argon2id hash
+  if (encDb) {
+    try {
+      const rawDb = encDb.getRawDb();
+      if (rawDb) {
+        const credRow = rawDb.prepare(
+          "SELECT id, username, password_hash, role, failed_attempts, locked_until FROM offline_credentials WHERE status = 'ACTIVE' LIMIT 1"
+        ).get();
+
+        if (credRow && credRow.password_hash) {
+          const { verifyOfflinePassword, checkAccountLock, computeFailedAttemptState } = require('./storage/credential-verifier');
+          const lockStatus = checkAccountLock(credRow);
+          if (lockStatus.isLocked) {
+            throw new Error('Account locked due to consecutive failed attempts. Please wait 15 minutes.');
+          }
+
+          const isValid = await verifyOfflinePassword(password, credRow.password_hash);
+          if (!isValid) {
+            const nextState = computeFailedAttemptState(credRow.failed_attempts);
+            rawDb.prepare('UPDATE offline_credentials SET failed_attempts = ?, locked_until = ? WHERE id = ?')
+              .run(nextState.failedAttempts, nextState.lockedUntil, credRow.id);
+            throw new Error('Incorrect password');
+          }
+
+          // Reset failed attempts on success
+          rawDb.prepare('UPDATE offline_credentials SET failed_attempts = 0, locked_until = NULL WHERE id = ?')
+            .run(credRow.id);
+          return { success: true, offline: true };
+        }
+      }
+    } catch (dbErr) {
+      if (dbErr.message === 'Incorrect password' || dbErr.message.includes('Account locked')) {
+        throw dbErr;
+      }
+    }
+  }
+
+  throw new Error('Incorrect password. Please try again.');
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'auth:getLeaseStatus', () => {
+  if (!encDb) {
+    return { hasLease: false, remainingMs: 0, hoursRemaining: 0, warning: false, expired: false };
+  }
+  try {
+    const rawDb = encDb.getRawDb();
+    if (!rawDb) {
+      return { hasLease: false, remainingMs: 0, hoursRemaining: 0, warning: false, expired: false };
+    }
+    const leaseRow = rawDb
+      .prepare('SELECT expires_at FROM offline_leases ORDER BY expires_at DESC LIMIT 1')
+      .get();
+    if (!leaseRow || !leaseRow.expires_at) {
+      return { hasLease: false, remainingMs: 0, hoursRemaining: 0, warning: false, expired: false };
+    }
+    const remainingMs = Math.max(0, new Date(leaseRow.expires_at).getTime() - Date.now());
+    const hoursRemaining = Math.floor(remainingMs / (3600 * 1000));
+    const expired = remainingMs <= 0;
+    const warning = remainingMs > 0 && remainingMs < 48 * 3600 * 1000;
+    return {
+      hasLease: true,
+      expiresAt: leaseRow.expires_at,
+      remainingMs,
+      hoursRemaining,
+      warning,
+      expired,
+    };
+  } catch {
+    return { hasLease: false, remainingMs: 0, hoursRemaining: 0, warning: false, expired: false };
+  }
+}, logger);
+
 // 6b. Encrypted Database & Local Persistence Handlers
 registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
   if (!encDb) throw new Error('Database not initialized');

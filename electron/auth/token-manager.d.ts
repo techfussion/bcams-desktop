@@ -20,5 +20,6 @@ export declare class TokenManager {
   hasSession(): boolean;
   clearTokens(): void;
   rotateTokens(apiBaseUrl: string): Promise<{ accessToken: string }>;
+  unlockSession(apiBaseUrl: string, password: string): Promise<{ accessToken: string }>;
 }
 

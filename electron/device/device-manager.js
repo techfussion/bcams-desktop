@@ -578,16 +578,14 @@ class DeviceManager {
       if (db) {
         const adminCred = db.prepare("SELECT password_hash FROM offline_credentials WHERE username = 'admin' LIMIT 1").get();
         if (adminCred && adminCred.password_hash) {
-          // If hash-wasm verifier available
-          const { verifyArgon2id } = require('../storage/credential-verifier');
-          return await verifyArgon2id(pin, adminCred.password_hash);
+          const { verifyOfflinePassword } = require('../storage/credential-verifier');
+          return await verifyOfflinePassword(pin, adminCred.password_hash);
         }
       }
     } catch { }
 
-    // Fallback kiosk pin: '998877' or environment override
-    const fallbackPin = process.env.BCAMS_ADMIN_PIN || '998877';
-    return pin === fallbackPin;
+    // D1 / DEC-10: Hardcoded fallback PIN removed. A gate terminal without a configured verifier strictly refuses exit.
+    return false;
   }
 
   /**
