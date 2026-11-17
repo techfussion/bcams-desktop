@@ -133,36 +133,49 @@ describe('Auth Contract Fixes (Chunk I1a)', () => {
         />
       );
 
-      // 1. Secret key displayed as fallback
+      // Step 1: Secret key and QR code displayed
       await waitFor(() => {
         expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
       });
 
-      // 2. QR code rendered locally as an image with data URL
       const qrImg = await screen.findByAltText(/MFA QR Code/i);
       expect(qrImg).toBeTruthy();
       expect((qrImg as HTMLImageElement).src).toContain('data:image/');
 
-      // 3. Exactly 10 recovery codes displayed
-      expect(screen.getByText('REC-001')).toBeTruthy();
-      expect(screen.getByText('REC-010')).toBeTruthy();
+      // Proceed to Step 2
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
-      // 4. Must enforce explicit saved acknowledgement before enabling completion
-      const confirmInput = screen.getByPlaceholderText(/000000|123456/);
-      fireEvent.change(confirmInput, { target: { value: '123456' } });
+      // Step 2: Exactly 10 recovery codes displayed
+      await waitFor(() => {
+        expect(screen.getByText('REC-001')).toBeTruthy();
+        expect(screen.getByText('REC-010')).toBeTruthy();
+      });
+
+      // Test Back navigation without losing state
+      fireEvent.click(screen.getByRole('button', { name: /Back/i }));
+      expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
+
+      // Return to Step 2
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+      expect(screen.getByText('REC-001')).toBeTruthy();
+
+      // Enforce acknowledgement checkbox before continuing to Step 3
+      const continueToStep3Btn = screen.getByRole('button', { name: /Continue to Verification/i });
+      expect((continueToStep3Btn as HTMLButtonElement).disabled).toBe(true);
 
       const ackCheckbox = screen.getByLabelText(/I have saved/i);
       expect(ackCheckbox).toBeTruthy();
-
-      // Attempt to submit without acknowledging saved codes
-      const submitBtn = screen.getByRole('button', { name: /Verify & Enable|Complete/i });
-      fireEvent.click(submitBtn);
-
-      // Verify confirm was not called until acknowledged
-      expect(onCompleted).not.toHaveBeenCalled();
-
-      // Now check acknowledgement and submit
       fireEvent.click(ackCheckbox);
+      expect((continueToStep3Btn as HTMLButtonElement).disabled).toBe(false);
+
+      // Proceed to Step 3
+      fireEvent.click(continueToStep3Btn);
+
+      // Step 3: Enter TOTP code and submit
+      const confirmInput = await screen.findByPlaceholderText(/000000|123456/);
+      fireEvent.change(confirmInput, { target: { value: '123456' } });
+
+      const submitBtn = screen.getByRole('button', { name: /Verify & Enable|Complete/i });
       fireEvent.click(submitBtn);
 
       await waitFor(() => {

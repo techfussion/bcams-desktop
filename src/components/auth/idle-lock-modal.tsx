@@ -1,16 +1,17 @@
 /**
- * BCAMS Desktop — Idle Lock Modal (C2.4 / L8)
+ * BCAMS Desktop — Idle Lock Modal
  *
  * Enforces an idle session lock after 15 minutes of user inactivity.
- * Preserves the active screen underneath while requiring password re-entry
- * to unlock or allowing the user to sign out.
+ * The active screen stays mounted underneath (state is preserved) while a
+ * full-screen lock requires password re-entry or lets the user sign out.
  */
 
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { LogOut, ShieldAlert, Loader2 } from 'lucide-react';
+import { BrandRings } from '@/components/common/brand-rings';
+import { LogOut, Loader2 } from 'lucide-react';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -47,6 +48,9 @@ export function IdleLockModal() {
     return null;
   }
 
+  const displayName = user.username || user.email || '';
+  const initials = displayName.slice(0, 2).toUpperCase();
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password) {
@@ -73,39 +77,64 @@ export function IdleLockModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-card w-full max-w-md rounded-xl border shadow-2xl p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-200">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <h2 className="text-xl font-bold tracking-tight text-foreground">Session Locked</h2>
-          <p className="text-xs text-muted-foreground">
-            Locked due to inactivity. Re-authenticate as{' '}
-            <span className="font-semibold text-foreground">{user.username || user.email}</span>
+    <div className="fixed inset-0 z-50 flex bg-[#FAFBFC] animate-in fade-in duration-200">
+      {/* Brand panel */}
+      <div className="hidden md:flex w-[42%] max-w-xl relative overflow-hidden bg-slate-700 text-white p-14 flex-col justify-between">
+        <BrandRings tone="dark" className="right-0 bottom-0 -scale-y-100" />
+        <span className="relative text-lg font-semibold tracking-[0.08em]">BCAMS</span>
+        <div className="relative space-y-4">
+          <h2 className="text-[44px] leading-[1.05] font-semibold tracking-tight">
+            Session
+            <br />
+            locked.
+          </h2>
+          <p className="text-[15px] leading-relaxed text-slate-300 max-w-xs">
+            Your work is still open behind this screen. It locks after 15 minutes of inactivity.
           </p>
         </div>
+        <span className="relative text-xs text-slate-300">University Portal</span>
+      </div>
 
-        <form onSubmit={handleUnlock} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Account Password</label>
-            <Input
-              type="password"
-              placeholder="••••••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={isSubmitting}
-              autoFocus
-              className="h-10"
-            />
+      {/* Unlock form */}
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-6">
+          <div className="flex items-center gap-3 rounded-md border bg-card px-3.5 py-3">
+            <div className="w-10 h-10 rounded-full bg-primary/10 text-primary text-sm font-semibold flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{displayName}</p>
+              <p className="text-xs text-muted-foreground">Signed in, locked for inactivity</p>
+            </div>
           </div>
 
-          {error && (
-            <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-2.5 rounded-lg">
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+          <form onSubmit={handleUnlock} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="idle-unlock-password" className="text-sm font-medium text-foreground">
+                Account Password
+              </label>
+              <Input
+                id="idle-unlock-password"
+                type="password"
+                placeholder="••••••••••••"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError(null);
+                }}
+                disabled={isSubmitting}
+                autoFocus
+                className="h-12 text-base"
+              />
             </div>
-          )}
 
-          <div className="pt-2 flex flex-col gap-2">
-            <Button type="submit" disabled={isSubmitting} className="w-full h-10">
+            {error && (
+              <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-2.5 rounded-md">
+                <span>{error}</span>
+              </div>
+            )}
+
+            <Button type="submit" disabled={isSubmitting} className="w-full h-12 text-base font-semibold">
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -115,21 +144,20 @@ export function IdleLockModal() {
                 'Unlock Session'
               )}
             </Button>
+          </form>
 
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => logout()}
-              disabled={isSubmitting}
-              className="w-full text-xs text-muted-foreground hover:text-foreground"
-            >
-              <LogOut className="w-3.5 h-3.5 mr-1.5" />
-              Switch Account or Sign Out
-            </Button>
-          </div>
-        </form>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => logout()}
+            disabled={isSubmitting}
+            className="w-full h-11 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <LogOut className="w-4 h-4 mr-1.5" />
+            Switch Account or Sign Out
+          </Button>
+        </div>
       </div>
     </div>
   );
 }
-

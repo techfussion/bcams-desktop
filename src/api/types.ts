@@ -17,7 +17,7 @@ export interface BcamsApi {
   getCurrentUser(): Promise<User>;
   stepUp(password: string, totpCode?: string): Promise<{ stepUpToken: string; expiresAt: number }>;
   setupMfa(): Promise<{ secret: string; otpauthUrl: string; recoveryCodes: string[] }>;
-  confirmMfa(totpCode: string): Promise<{ message: string }>;
+  confirmMfa(totpCode: string): Promise<{ message: string; accessToken?: string; refreshToken?: string; user?: any }>;
   redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }>;
   issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }>;
   bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }>;

@@ -108,10 +108,52 @@ export const handlers = [
     const body = (await request.json().catch(() => ({}))) as {
       identifier?: string;
       code?: string;
+      activationCode?: string;
       password?: string;
       newPassword?: string;
     };
-    const code = (body.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const rawCode = body.code || body.activationCode || '';
+    const code = rawCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const password = body.password || body.newPassword;
+
+    if (body.identifier === 'rate-limited-user') {
+      return HttpResponse.json(
+        { statusCode: 429, message: 'Too many redemption attempts. Please wait 5 minutes before trying again.' },
+        { status: 429 }
+      );
+    }
+
+    if (!code || code === 'INVALID12345' || body.identifier === 'invalid-id' || code.length !== 12) {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Invalid or expired code or identifier' },
+        { status: 400 }
+      );
+    }
+
+    if (password && password.length < 10) {
+      return HttpResponse.json(
+        { statusCode: 400, message: 'Password must be at least 10 characters long' },
+        { status: 400 }
+      );
+    }
+
+    return HttpResponse.json({
+      message: 'Account successfully activated and password set',
+      accountId: 'acc-redeemed-123',
+      username: body.identifier || 'test-user',
+    });
+  }),
+
+  http.post(`${BASE_URL}/auth/activate-code`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      identifier?: string;
+      code?: string;
+      activationCode?: string;
+      password?: string;
+      newPassword?: string;
+    };
+    const rawCode = body.activationCode || body.code || '';
+    const code = rawCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const password = body.password || body.newPassword;
 
     if (body.identifier === 'rate-limited-user') {

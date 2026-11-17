@@ -204,9 +204,16 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
         />
       );
 
-      // Displays secret key and recovery codes from /auth/mfa/setup
+      // Step 1: Displays secret key and QR code from /auth/mfa/setup
       await waitFor(() => {
         expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
+      });
+
+      // Proceed to Step 2
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+      // Step 2: Displays recovery codes
+      await waitFor(() => {
         expect(screen.getByText('REC-001')).toBeTruthy();
         expect(screen.getByText('REC-010')).toBeTruthy();
       });
@@ -220,8 +227,11 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       const ackCheckbox = screen.getByLabelText(/I have saved/i);
       fireEvent.click(ackCheckbox);
 
-      // Test invalid TOTP code
-      const totpInput = screen.getByPlaceholderText('000000');
+      // Proceed to Step 3
+      fireEvent.click(screen.getByRole('button', { name: /Continue to Verification/i }));
+
+      // Step 3: Test invalid TOTP code
+      const totpInput = await screen.findByPlaceholderText('000000');
       const verifyBtn = screen.getByRole('button', { name: /Verify & Enable MFA/i });
 
       fireEvent.change(totpInput, { target: { value: '999999' } });

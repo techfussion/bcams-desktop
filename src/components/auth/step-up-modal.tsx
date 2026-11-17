@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ShieldAlert, Loader2, KeyRound } from 'lucide-react';
+import { Loader2, KeyRound } from 'lucide-react';
 
 interface StepUpModalProps {
   isOpen: boolean;
@@ -59,25 +59,29 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-card w-full max-w-md rounded-2xl border shadow-2xl p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+      <div className="bg-card w-full max-w-md rounded-lg border shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+        {/* Header */}
+        <div className="flex items-center gap-3 px-6 pt-6 pb-4 border-b">
+          <div className="w-10 h-10 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <KeyRound className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-foreground">Step-Up Re-Authentication</h3>
+            <h3 className="text-base font-semibold text-foreground">Verify to continue</h3>
             <p className="text-xs text-muted-foreground">{actionTitle}</p>
           </div>
         </div>
 
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          This is a sensitive administrative action. Re-enter your credentials to verify your authorization before continuing.
-        </p>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            This is a sensitive administrative action. Re-enter your credentials to verify your authorization before continuing.
+          </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Current Password</label>
+            <label htmlFor="step-up-password" className="text-xs font-medium text-foreground">
+              Current Password
+            </label>
             <Input
+              id="step-up-password"
               type="password"
               placeholder="••••••••••••"
               value={password}
@@ -89,11 +93,15 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground flex items-center justify-between">
+            <label
+              htmlFor="step-up-totp"
+              className="text-xs font-medium text-foreground flex items-center justify-between"
+            >
               <span>MFA Authenticator Code</span>
               <span className="text-[10px] text-muted-foreground font-normal">If MFA is enabled</span>
             </label>
             <Input
+              id="step-up-totp"
               type="text"
               placeholder="123456"
               maxLength={6}
@@ -105,17 +113,16 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-2.5 rounded-lg">
-              <ShieldAlert className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-2.5 rounded-md">
               <span>{error}</span>
             </div>
           )}
 
           <div className="pt-2 flex items-center justify-end gap-3">
-            <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
+            <Button type="button" variant="outline" className="h-10 px-5" onClick={onCancel} disabled={isSubmitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" className="h-10 px-5" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -131,4 +138,3 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
     </div>
   );
 }
-

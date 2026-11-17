@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -143,7 +144,7 @@ export function LoginPage() {
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="text-xs font-medium text-foreground">
-                    Email Address or Staff ID
+                    Email Address or Username
                   </label>
                   <Input
                     id="email"
@@ -291,7 +292,7 @@ export function LoginPage() {
 
             {/* Development / Test Access (Available in dev/test mode, stripped via build-time alias in production) */}
             <div className="pt-2 border-t">
-              <DevTestAccess />
+              {/* <DevTestAccess /> */}
             </div>
           </div>
         </div>
@@ -301,10 +302,21 @@ export function LoginPage() {
       {showMfaEnrollment && (
         <MfaEnrollmentModal
           isOpen={showMfaEnrollment}
-          onCompleted={() => {
+          onCompleted={async () => {
             setShowMfaEnrollment(false);
             clearMfaPending();
-            // User now has active session
+            try {
+              const currentUser = await api.getCurrentUser();
+              useAuthStore.setState({
+                user: currentUser,
+                isAuthenticated: true,
+                isLoading: false,
+                isLocked: false,
+                mfaPending: null,
+              });
+            } catch {
+              // Best-effort user profile sync
+            }
             navigate('/', { replace: true });
           }}
           onCancel={() => {

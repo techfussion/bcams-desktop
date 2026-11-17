@@ -43,6 +43,9 @@ export interface MfaSetupResponseContract {
 
 export interface MfaConfirmResponseContract {
   message: string;
+  accessToken?: string;
+  refreshToken?: string;
+  user?: any;
 }
 
 export interface LogoutResponseContract {

@@ -264,16 +264,34 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
     const { AppModule } = require('../../../bcams-be/dist/src/app.module');
     const { MfaService } = require('../../../bcams-be/dist/src/modules/auth/mfa.service');
     const { PrismaService } = require('../../../bcams-be/dist/src/prisma/prisma.service');
+    const { PasswordPolicyService } = require('../../../bcams-be/dist/src/modules/auth/password-policy.service');
 
     const app = await NestFactory.create(AppModule, { logger: false });
     const mfaService = app.get(MfaService);
     const prisma = app.get(PrismaService);
+    const passwordPolicy = app.get(PasswordPolicyService);
 
-    // Setup MFA secret on superadmin for testing
-    const { secret, encryptedSecret } = mfaService.generateTotpSecret('superadmin@institution.edu');
-    await prisma.userAccount.update({
-      where: { username: 'superadmin' },
-      data: { mfaSecret: encryptedSecret, mfaEnabled: true, isActive: true, status: 'ACTIVE' },
+    // Create isolated test superadmin account
+    const testUsername = `test_sa_ipc_${Date.now()}`;
+    const testPassword = 'SuperAdmin2026!';
+    const passwordHash = await passwordPolicy.hashPassword(testPassword);
+    const { secret, encryptedSecret } = mfaService.generateTotpSecret(`${testUsername}@institution.edu`);
+
+    const testPerson = await prisma.person.create({
+      data: { firstName: 'TestSA', lastName: 'IPC', email: `${testUsername}@institution.edu` },
+    });
+    const testAccount = await prisma.userAccount.create({
+      data: {
+        personId: testPerson.id,
+        username: testUsername,
+        email: testPerson.email,
+        passwordHash,
+        role: 'SUPER_ADMINISTRATOR',
+        mfaSecret: encryptedSecret,
+        mfaEnabled: true,
+        isActive: true,
+        status: 'ACTIVE',
+      },
     });
 
     await app.listen(0);
@@ -330,8 +348,8 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       // 1. Generate valid TOTP code and perform login
       const totpCode = mfaService.generateTotpCode(secret);
       const loginRes = await testApiClient.login({
-        usernameOrEmail: 'superadmin',
-        password: 'SuperAdmin2026!',
+        usernameOrEmail: testUsername,
+        password: testPassword,
         totpCode,
       });
 
@@ -358,6 +376,11 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
         /DEVICE_NOT_ACTIVE/
       );
     } finally {
+      try {
+        await prisma.userSession.deleteMany({ where: { accountId: testAccount.id } });
+        await prisma.userAccount.deleteMany({ where: { id: testAccount.id } });
+        await prisma.person.deleteMany({ where: { id: testPerson.id } });
+      } catch { }
       await app.close();
     }
   }, 30000);

@@ -247,8 +247,8 @@ export class RealApiClient implements BcamsApi {
         throw new ApiError(401, 'SESSION_SUPERSEDED', 'This account was signed in on another device', errorBody);
       }
 
-      // Handle 401 Unauthorized with single token rotation retry (only if NOT superseded and not login/refresh/unlock)
-      if (!isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh') && !endpoint.startsWith('/auth/session-unlock')) {
+      // Handle 401 Unauthorized with single token rotation retry (only if NOT superseded and not login/refresh/unlock/mfa)
+      if (!isRetry && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/refresh') && !endpoint.startsWith('/auth/session-unlock') && !endpoint.startsWith('/auth/mfa/')) {
         if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.refreshToken) {
           try {
             if (!this.refreshPromise) {
@@ -331,6 +331,11 @@ export class RealApiClient implements BcamsApi {
       if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.storeTokens) {
         await (window as any).bcamsDesktop.auth.storeTokens(res.accessToken, res.refreshToken);
       }
+    } else if (res.accessToken) {
+      // MFA enrollment session (restricted token)
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
+        await (window as any).bcamsDesktop.auth.setAccessToken(res.accessToken);
+      }
     }
 
     return res;
@@ -367,15 +372,15 @@ export class RealApiClient implements BcamsApi {
     };
   }
 
-  async redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }> {
-    const pwd = payload.password || payload.newPassword;
-    return this.request('/auth/redeem-code', {
+  async redeemCode(payload: { identifier: string; code?: string; activationCode?: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }> {
+    const pwd = payload.password || payload.newPassword || '';
+    const code = payload.activationCode || payload.code || '';
+    return this.request('/auth/activate-code', {
       method: 'POST',
       body: JSON.stringify({
-        identifier: payload.identifier,
-        code: payload.code,
+        identifier: payload.identifier.trim(),
+        activationCode: code,
         password: pwd,
-        newPassword: pwd,
       }),
     });
   }
@@ -443,11 +448,19 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  async confirmMfa(totpCode: string): Promise<{ message: string }> {
-    return this.request('/auth/mfa/confirm', {
+  async confirmMfa(totpCode: string): Promise<{ message: string; accessToken?: string; refreshToken?: string; user?: any }> {
+    const res = await this.request<any>('/auth/mfa/confirm', {
       method: 'POST',
       body: JSON.stringify({ totpCode }),
     });
+
+    if (res.accessToken && res.refreshToken) {
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.storeTokens) {
+        await (window as any).bcamsDesktop.auth.storeTokens(res.accessToken, res.refreshToken);
+      }
+    }
+
+    return res;
   }
 
   // ─── DASHBOARD ENDPOINTS ────────────────────────────────────────────────

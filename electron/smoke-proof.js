@@ -216,6 +216,7 @@ async function runSmokeRuntimeProof(context) {
     const originalGetAccess = tokenManager?.getAccessToken;
     const originalGetRefresh = tokenManager?.getRefreshToken;
     const originalRotateTokens = tokenManager?.rotateTokens;
+    const originalUnlockSession = tokenManager?.unlockSession;
 
     const originalKeyManagerSign = deviceKeyManager?.signRequest;
     const originalWinClose = mainWindow?.close;
@@ -235,6 +236,7 @@ async function runSmokeRuntimeProof(context) {
       tokenManager.rotateTokens = async () => ({ accessToken: 'smoke-access', refreshToken: 'smoke-refresh' });
       tokenManager.storeTokens = () => ({ success: true });
       tokenManager.clearTokens = () => ({ success: true, dryRun: true });
+      tokenManager.unlockSession = async () => ({ success: true, accessToken: 'smoke-access-token' });
     }
 
     if (deviceKeyManager) {
@@ -279,6 +281,7 @@ async function runSmokeRuntimeProof(context) {
       'auth:refreshToken': [],
       'auth:clearTokens': [],
       'auth:hasSession': [],
+      'auth:sessionUnlock': ['smoke-password'],
       'db:getOutboxStatus': [],
       'db:getReferenceData': ['departments'],
       'db:verifyOfflineCredentials': ['smoke-user', 'smoke-pass'],
@@ -412,6 +415,7 @@ async function runSmokeRuntimeProof(context) {
       if (originalGetAccess) tokenManager.getAccessToken = originalGetAccess;
       if (originalGetRefresh) tokenManager.getRefreshToken = originalGetRefresh;
       if (originalRotateTokens) tokenManager.rotateTokens = originalRotateTokens;
+      if (originalUnlockSession) tokenManager.unlockSession = originalUnlockSession;
     }
 
     checks.handlersExecuted = {
