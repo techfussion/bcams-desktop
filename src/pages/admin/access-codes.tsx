@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Access Codes Administration Page (Chunk I1b / Decision B1a)
+ * BCAMS Desktop — Access Codes Administration Page
  *
  * Provides single and bulk access-code issuance workflows for SUPER_ADMINISTRATOR and HOD:
  * - Single Issue: Issue individual activation or reset code with Copy and Print slip.
@@ -21,13 +21,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
 import {
-  KeyRound,
-  ShieldAlert,
   Loader2,
   Printer,
   Copy,
   Check,
-  AlertTriangle,
   UserCheck,
   Users,
   Building2,
@@ -102,7 +99,7 @@ export function AccessCodesPage() {
   // Load departments for Super Admin
   useEffect(() => {
     if (isSuperAdmin) {
-      api.getDepartments().then(setDepartments).catch(() => {});
+      api.getDepartments().then(setDepartments).catch(() => { });
     } else if (isHod && user?.departmentId) {
       setBulkDepartmentId(user.departmentId);
     }
@@ -181,9 +178,6 @@ export function AccessCodesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-              <KeyRound className="w-6 h-6" />
-            </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-foreground">Access Codes & Credentials</h1>
               <p className="text-sm text-muted-foreground">
@@ -231,9 +225,6 @@ export function AccessCodesPage() {
             <CardContent className="space-y-4">
               <div className="p-4 bg-muted/40 border border-border rounded-xl space-y-3">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600">
-                    <KeyRound className="w-5 h-5" />
-                  </div>
                   <div>
                     <h4 className="text-sm font-semibold text-foreground">Direct Individual Issuance</h4>
                     <p className="text-xs text-muted-foreground">
@@ -281,7 +272,6 @@ export function AccessCodesPage() {
               <CardContent className="space-y-4">
                 {bulkError && (
                   <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-xs flex items-start space-x-2">
-                    <ShieldAlert className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
                     <div>
                       <p className="font-semibold">Server Refusal:</p>
                       <p>{bulkError}</p>
@@ -291,7 +281,6 @@ export function AccessCodesPage() {
 
                 {/* 500 Limit Warning Banner */}
                 <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2">
-                  <AlertTriangle className="w-4 h-4 text-warning-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold">Bulk Batch Limit: Maximum 500 accounts per operation</p>
                     <p className="text-[11px] text-warning-700 mt-0.5">
@@ -422,7 +411,6 @@ export function AccessCodesPage() {
 
               {/* Security Banner */}
               <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2 print:hidden">
-                <AlertTriangle className="w-4 h-4 text-warning-600 flex-shrink-0 mt-0.5" />
                 <p>
                   <strong>Single-Use Policy:</strong> Each access code is valid for 48 hours (activation) or 24 hours
                   (password reset) and burns after 5 incorrect redemption attempts. Codes are never stored in browser
