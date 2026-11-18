@@ -83,9 +83,24 @@ export function StaffPage() {
     loadData();
   }, [user]);
 
-  const handleStaffCreated = (newStaff: Staff) => {
-    setStaff(prev => [newStaff, ...prev]);
-    toast.success(`${newStaff.fullName} (${newStaff.staffId}) was registered successfully.`);
+  const handleStaffCreated = async (newStaff: Staff) => {
+    try {
+      const created = await api.createStaff({
+        fullName: newStaff.fullName,
+        staffNumber: newStaff.staffId,
+        contactEmail: newStaff.contactEmail,
+        contactPhone: newStaff.contactPhone,
+        departmentId: newStaff.departmentId,
+        designation: newStaff.designation,
+        staffType: newStaff.staffType || 'non_academic',
+      });
+      setStaff((prev) => [created, ...prev]);
+      toast.success(`${newStaff.fullName} (${newStaff.staffId}) was registered successfully.`);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to register staff member');
+      throw err;
+    }
   };
 
   // Open Edit Modal
@@ -393,6 +408,9 @@ export function StaffPage() {
         personType="staff"
         departments={departments}
         onSubmitStaff={handleStaffCreated}
+        onDepartmentCreated={(newDept) => setDepartments((prev) => [...prev, newDept])}
+        currentUserRole={user?.role}
+        currentUserDepartmentId={user?.departmentId}
       />
 
       {/* Bulk Import Staff Dialog */}

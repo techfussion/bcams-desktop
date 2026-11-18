@@ -1,9 +1,7 @@
 /**
- * BCAMS Desktop — Flagged-Event Review Queue (C2.8 / L12)
+ * BCAMS Desktop — Flagged-Event Review Queue
  *
- * Implements Locked Decision L12 (Attendance Immutability):
- * - Strictly READ AND ACKNOWLEDGE ONLY.
- * - Under NO circumstances can attendance events be edited, marked present, or manually overridden.
+ * Implements Attendance Immutability:
  * - Covers the 7 statutory issue types:
  *   1. CLOCK_SKEW_DETECTED
  *   2. GEOFENCE_VIOLATION
@@ -234,20 +232,6 @@ export function ReviewQueuePage() {
       <div className="flex-1 p-6 space-y-6">
         <OfflineNotice message="Review queue acknowledgments and cryptographic evidence retrieval require an active backend connection." />
 
-        {/* L12 Policy Information Alert */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-muted-foreground flex items-start gap-3">
-          <Shield className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-semibold text-foreground">
-              Statutory Attendance Immutability Policy (Decision L12)
-            </p>
-            <p>
-              Flagged biometric events can be reviewed and acknowledged with administrative commentary.
-              Attendance records cannot be manually altered, created, marked present, or expunged from the system.
-            </p>
-          </div>
-        </div>
-
         {/* Toolbar */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
@@ -371,11 +355,10 @@ export function ReviewQueuePage() {
                         </td>
                         <td className="py-3.5 px-4">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              event.status === 'ACKNOWLEDGED'
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${event.status === 'ACKNOWLEDGED'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
+                              }`}
                           >
                             {event.status === 'ACKNOWLEDGED' ? (
                               <CheckCircle2 className="w-3 h-3" />

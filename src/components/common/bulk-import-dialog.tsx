@@ -285,8 +285,9 @@ export function BulkImportDialog({
         }
 
         // 2. Department scoping check (HOD scope enforcement)
-        let resolvedDeptId = 'dept-cs';
-        let resolvedDeptName = 'Computer Science';
+        let resolvedDeptId = departments[0]?.id || 'dept-cs';
+        let resolvedDeptName = departments[0]?.name || 'Computer Science';
+        let resolvedDeptCode = departments[0]?.code || 'CSC';
         if (deptVal) {
           const matchDept = departments.find(d =>
             d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -296,6 +297,19 @@ export function BulkImportDialog({
           if (matchDept) {
             resolvedDeptId = matchDept.id;
             resolvedDeptName = matchDept.name;
+            resolvedDeptCode = matchDept.code;
+          } else {
+            rows.push({
+              rowNumber,
+              identifier: cleanMatric,
+              name: cleanName,
+              detail: `Level ${lvl} • ${deptVal}`,
+              status: 'error',
+              statusLabel: 'Invalid Department',
+              reason: `Department "${deptVal}" does not exist in institutional registry`,
+              payload: null,
+            });
+            continue;
           }
         }
         if (isHOD && hodDeptId) {
@@ -378,6 +392,7 @@ export function BulkImportDialog({
               fullName: cleanName,
               level: lvl,
               departmentId: resolvedDeptId,
+              departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
               programme: prog,
               academicSession: session,
@@ -430,8 +445,9 @@ export function BulkImportDialog({
         }
 
         // 3. Department scoping check
-        let resolvedDeptId = 'dept-cs';
-        let resolvedDeptName = 'Computer Science';
+        let resolvedDeptId = departments[0]?.id || 'dept-cs';
+        let resolvedDeptName = departments[0]?.name || 'Computer Science';
+        let resolvedDeptCode = departments[0]?.code || 'CSC';
         if (deptVal) {
           const matchDept = departments.find(d =>
             d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -441,6 +457,19 @@ export function BulkImportDialog({
           if (matchDept) {
             resolvedDeptId = matchDept.id;
             resolvedDeptName = matchDept.name;
+            resolvedDeptCode = matchDept.code;
+          } else {
+            rows.push({
+              rowNumber,
+              identifier: cleanStaffId,
+              name: cleanName,
+              detail: `${designation} • ${deptVal}`,
+              status: 'error',
+              statusLabel: 'Invalid Department',
+              reason: `Department "${deptVal}" does not exist in institutional registry`,
+              payload: null,
+            });
+            continue;
           }
         }
         if (isHOD && hodDeptId) {
@@ -511,11 +540,13 @@ export function BulkImportDialog({
             reason: 'Valid new staff member (biometric enrollment pending)',
             payload: {
               staffId: cleanStaffId,
+              staffNumber: cleanStaffId,
               fullName: cleanName,
               designation,
               staffType: isAcademic ? 'academic' : 'non_academic',
               isLecturer: isAcademic,
               departmentId: resolvedDeptId,
+              departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
               contactEmail: email || undefined,
               contactPhone: phone || undefined,
@@ -565,8 +596,9 @@ export function BulkImportDialog({
         }
 
         // 3. Department scoping check
-        let resolvedDeptId = 'dept-cs';
-        let resolvedDeptName = 'Computer Science';
+        let resolvedDeptId = departments[0]?.id || 'dept-cs';
+        let resolvedDeptName = departments[0]?.name || 'Computer Science';
+        let resolvedDeptCode = departments[0]?.code || 'CSC';
         if (deptVal) {
           const matchDept = departments.find(d =>
             d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -576,6 +608,19 @@ export function BulkImportDialog({
           if (matchDept) {
             resolvedDeptId = matchDept.id;
             resolvedDeptName = matchDept.name;
+            resolvedDeptCode = matchDept.code;
+          } else {
+            rows.push({
+              rowNumber,
+              identifier: cleanStaffId,
+              name: cleanName,
+              detail: `${designation} • ${deptVal}`,
+              status: 'error',
+              statusLabel: 'Invalid Department',
+              reason: `Department "${deptVal}" does not exist in institutional registry`,
+              payload: null,
+            });
+            continue;
           }
         }
         if (isHOD && hodDeptId) {
@@ -654,9 +699,11 @@ export function BulkImportDialog({
             reason: `Reuses existing Staff identity (${existingStaffMember.fullName}) without creating duplicate Person`,
             payload: {
               staffId: cleanStaffId,
+              staffNumber: cleanStaffId,
               fullName: cleanName || existingStaffMember.fullName,
               designation: designation || existingStaffMember.designation,
               departmentId: existingStaffMember.departmentId,
+              departmentCode: (existingStaffMember as any).departmentCode || resolvedDeptCode,
               departmentName: existingStaffMember.departmentName,
               contactEmail: email || existingStaffMember.contactEmail,
               contactPhone: phone || existingStaffMember.contactPhone,
@@ -673,9 +720,11 @@ export function BulkImportDialog({
             reason: 'Creates underlying Staff identity and links Lecturer role (biometric enrollment pending)',
             payload: {
               staffId: cleanStaffId,
+              staffNumber: cleanStaffId,
               fullName: cleanName,
               designation,
               departmentId: resolvedDeptId,
+              departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
               contactEmail: email || undefined,
               contactPhone: phone || undefined,
@@ -761,8 +810,9 @@ export function BulkImportDialog({
         }
 
         // 5. Department scoping check (HOD scope enforcement)
-        let resolvedDeptId = 'dept-cs';
-        let resolvedDeptName = 'Computer Science';
+        let resolvedDeptId = departments[0]?.id || 'dept-cs';
+        let resolvedDeptName = departments[0]?.name || 'Computer Science';
+        let resolvedDeptCode = departments[0]?.code || 'CSC';
         if (deptVal) {
           const matchDept = departments.find(d =>
             d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -772,6 +822,7 @@ export function BulkImportDialog({
           if (matchDept) {
             resolvedDeptId = matchDept.id;
             resolvedDeptName = matchDept.name;
+            resolvedDeptCode = matchDept.code;
           } else if (!isGeneral) {
             rows.push({
               rowNumber,
@@ -779,8 +830,8 @@ export function BulkImportDialog({
               name: cleanTitle,
               detail: `${creditUnits} CU • Unknown Dept: ${deptVal}`,
               status: 'error',
-              statusLabel: 'Invalid Dept',
-              reason: `Unrecognized Department "${deptVal}"`,
+              statusLabel: 'Invalid Department',
+              reason: `Department "${deptVal}" does not exist in institutional registry`,
               payload: null,
             });
             continue;
@@ -864,6 +915,7 @@ export function BulkImportDialog({
             level: levelNum,
             semester: semesterNum === 2 ? 2 : 1,
             departmentId: resolvedDeptId,
+            departmentCode: resolvedDeptCode,
             departmentName: resolvedDeptName,
             isGeneral,
           },
@@ -954,12 +1006,18 @@ export function BulkImportDialog({
       onSuccess();
     } catch (err: any) {
       console.error('Import execution error:', err);
+      const backendErrors = Array.isArray(err?.details?.errors)
+        ? err.details.errors.map((e: any) => ({ row: e.row, identifier: e.matricNumber || e.staffNumber || e.code, reason: e.reason }))
+        : Array.isArray(err?.errors)
+        ? err.errors.map((e: any) => ({ row: e.row, identifier: e.matricNumber || e.staffNumber || e.code, reason: e.reason }))
+        : [{ reason: err?.message || 'Failed to complete bulk import' }];
+
       toast.error(err?.message || 'Failed to complete bulk import');
       setImportSummary({
         importedCount: 0,
         skippedCount: 0,
-        failedCount: validRows.length,
-        errors: [{ reason: err?.message || 'Failed to complete bulk import' }],
+        failedCount: backendErrors.length || validRows.length,
+        errors: backendErrors,
         skippedRows: [],
       });
     } finally {

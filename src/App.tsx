@@ -33,6 +33,7 @@ import { SyncHealthPage } from '@/pages/admin/sync-health';
 import { LoginPage } from '@/pages/auth/login';
 import { ActivatePage } from '@/pages/auth/activate';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
+import { CentralizedStepUpModal } from '@/components/auth/step-up-modal';
 import { DatabaseLockedPage } from '@/pages/device/database-locked';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
 import { LeaseWarningBanner } from '@/components/auth/lease-warning-banner';
@@ -137,6 +138,7 @@ export function App() {
       <LeaseWarningBanner />
       <UpdateRequiredModal />
       <IdleLockModal />
+      <CentralizedStepUpModal />
       <Routes>
         {/* Public Authentication Routes */}
         <Route path="/login" element={<LoginPage />} />

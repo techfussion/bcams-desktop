@@ -1,7 +1,7 @@
 /**
  * Person Registration Form Dialog
 */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { z } from 'zod';
 import {
   Dialog,
@@ -14,6 +14,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { api } from '@/api';
+import { useAuthStore } from '@/stores/auth-store';
+import { Loader2, Plus } from 'lucide-react';
 import type { Department, Student, Lecturer, Staff } from '@/types';
 
 const studentSchema = z.object({
@@ -48,9 +51,12 @@ interface PersonFormDialogProps {
   onOpenChange: (open: boolean) => void;
   personType: PersonType;
   departments: Department[];
-  onSubmitStudent?: (student: Student) => void;
-  onSubmitLecturer?: (lecturer: Lecturer) => void;
-  onSubmitStaff?: (staff: Staff) => void;
+  onSubmitStudent?: (student: Student) => void | Promise<void>;
+  onSubmitLecturer?: (lecturer: Lecturer) => void | Promise<void>;
+  onSubmitStaff?: (staff: Staff) => void | Promise<void>;
+  onDepartmentCreated?: (dept: Department) => void;
+  currentUserRole?: string;
+  currentUserDepartmentId?: string;
 }
 
 export function PersonFormDialog({
@@ -61,17 +67,46 @@ export function PersonFormDialog({
   onSubmitStudent,
   onSubmitLecturer,
   onSubmitStaff,
+  onDepartmentCreated,
+  currentUserRole,
+  currentUserDepartmentId,
 }: PersonFormDialogProps) {
+  const authUser = useAuthStore((s) => s.user);
+  const effectiveRole = (currentUserRole || authUser?.role || '').toLowerCase();
+  const isSuperAdmin = effectiveRole === 'super_admin' || effectiveRole === 'super_administrator' || !effectiveRole;
+  const isHod = effectiveRole === 'hod';
+  const hodDeptId = currentUserDepartmentId || authUser?.departmentId;
+
+  const [deptList, setDeptList] = useState<Department[]>(departments);
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState(''); // matricNumber or staffNumber
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
+  const [departmentId, setDepartmentId] = useState(
+    isHod && hodDeptId ? hodDeptId : departments[0]?.id || ''
+  );
   const [programme, setProgramme] = useState('');
   const [level, setLevel] = useState<number>(300);
   const [designation, setDesignation] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Inline department creation state (Super Admin only, Section 3.2)
+  const [isAddDeptOpen, setIsAddDeptOpen] = useState(false);
+  const [newDeptName, setNewDeptName] = useState('');
+  const [newDeptCode, setNewDeptCode] = useState('');
+  const [newDeptFaculty, setNewDeptFaculty] = useState('');
+  const [isCreatingDept, setIsCreatingDept] = useState(false);
+  const [deptCreationError, setDeptCreationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDeptList(departments);
+    if (isHod && hodDeptId) {
+      setDepartmentId(hodDeptId);
+    } else if (!departmentId && departments.length > 0) {
+      setDepartmentId(departments[0].id);
+    }
+  }, [departments, isHod, hodDeptId]);
 
   const resetForm = () => {
     setFullName('');
@@ -83,13 +118,47 @@ export function PersonFormDialog({
     setErrors({});
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleCreateInlineDept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDeptName.trim()) {
+      setDeptCreationError('Department name is required');
+      return;
+    }
+    if (!newDeptCode.trim()) {
+      setDeptCreationError('Department code is required');
+      return;
+    }
+
+    setIsCreatingDept(true);
+    setDeptCreationError(null);
+    try {
+      const created = await api.createDepartment({
+        name: newDeptName.trim(),
+        code: newDeptCode.trim().toUpperCase(),
+        faculty: newDeptFaculty.trim() || undefined,
+      });
+
+      setDeptList((prev) => [...prev, created]);
+      setDepartmentId(created.id);
+      onDepartmentCreated?.(created);
+      setIsAddDeptOpen(false);
+      setNewDeptName('');
+      setNewDeptCode('');
+      setNewDeptFaculty('');
+    } catch (err: any) {
+      setDeptCreationError(err?.message || 'Failed to create department');
+    } finally {
+      setIsCreatingDept(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
     setIsSubmitting(true);
 
     try {
-      const dept = departments.find((d) => d.id === departmentId);
+      const dept = deptList.find((d) => d.id === departmentId);
       const departmentName = dept ? dept.name : 'Computer Science';
 
       if (personType === 'student') {
@@ -126,7 +195,9 @@ export function PersonFormDialog({
           updatedAt: now,
         };
 
-        onSubmitStudent?.(newStudent);
+        if (onSubmitStudent) {
+          await onSubmitStudent(newStudent);
+        }
       } else if (personType === 'lecturer') {
         const validated = staffSchema.parse({
           fullName,
@@ -156,7 +227,9 @@ export function PersonFormDialog({
           updatedAt: now,
         };
 
-        onSubmitLecturer?.(newLecturer);
+        if (onSubmitLecturer) {
+          await onSubmitLecturer(newLecturer);
+        }
       } else {
         const validated = staffSchema.parse({
           fullName,
@@ -186,12 +259,14 @@ export function PersonFormDialog({
           updatedAt: now,
         };
 
-        onSubmitStaff?.(newStaff);
+        if (onSubmitStaff) {
+          await onSubmitStaff(newStaff);
+        }
       }
 
       resetForm();
       onOpenChange(false);
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof z.ZodError) {
         const fieldErrors: Record<string, string> = {};
         err.errors.forEach((e) => {
@@ -200,6 +275,8 @@ export function PersonFormDialog({
           }
         });
         setErrors(fieldErrors);
+      } else {
+        setErrors({ general: err?.message || 'Failed to complete registration' });
       }
     } finally {
       setIsSubmitting(false);
@@ -219,8 +296,9 @@ export function PersonFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-[520px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <div className="flex items-center gap-2">
@@ -300,15 +378,34 @@ export function PersonFormDialog({
 
             {/* Department */}
             <div>
-              <label className="font-medium text-foreground block mb-1">
-                Department *
-              </label>
-              <Select value={departmentId} onValueChange={setDepartmentId}>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-medium text-foreground block">
+                  Department *
+                </label>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeptCreationError(null);
+                      setIsAddDeptOpen(true);
+                    }}
+                    className="text-[11px] text-primary hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Create Department</span>
+                  </button>
+                )}
+              </div>
+              <Select
+                value={departmentId}
+                onValueChange={setDepartmentId}
+                disabled={isHod && Boolean(hodDeptId)}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Select Department" />
                 </SelectTrigger>
                 <SelectContent>
-                  {departments.map((d) => (
+                  {deptList.map((d) => (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name} ({d.code})
                     </SelectItem>
@@ -378,6 +475,12 @@ export function PersonFormDialog({
             )}
           </div>
 
+          {errors.general && (
+            <div className="p-2.5 mb-3 bg-destructive/10 border border-destructive/20 rounded text-destructive text-xs">
+              {errors.general}
+            </div>
+          )}
+
           <DialogFooter className="mt-4">
             <Button
               type="button"
@@ -388,11 +491,98 @@ export function PersonFormDialog({
               Cancel
             </Button>
             <Button type="submit" size="sm" disabled={isSubmitting}>
-              {isSubmitting ? 'Registering...' : 'Register Person'}
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  <span>Registering...</span>
+                </>
+              ) : (
+                'Register Person'
+              )}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+
+    {/* Inline Department Creation Sub-Dialog (Super Admin Only) */}
+    <Dialog open={isAddDeptOpen} onOpenChange={setIsAddDeptOpen}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={handleCreateInlineDept}>
+          <DialogHeader>
+            <DialogTitle className="text-base text-foreground">Create Department</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Establish a new department. It will automatically be selected for this staff member without losing form details.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-3 text-xs">
+            {deptCreationError && (
+              <div className="p-2.5 bg-destructive/10 border border-destructive/20 rounded text-destructive text-xs">
+                {deptCreationError}
+              </div>
+            )}
+
+            <div>
+              <label className="font-medium text-foreground block mb-1">
+                Department Name *
+              </label>
+              <Input
+                placeholder="e.g. Mechanical Engineering"
+                value={newDeptName}
+                onChange={(e) => setNewDeptName(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="font-medium text-foreground block mb-1">
+                  Department Code *
+                </label>
+                <Input
+                  placeholder="e.g. MEE"
+                  value={newDeptCode}
+                  onChange={(e) => setNewDeptCode(e.target.value.toUpperCase())}
+                />
+              </div>
+              <div>
+                <label className="font-medium text-foreground block mb-1">
+                  Faculty / College
+                </label>
+                <Input
+                  placeholder="e.g. Engineering"
+                  value={newDeptFaculty}
+                  onChange={(e) => setNewDeptFaculty(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="mt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddDeptOpen(false)}
+              disabled={isCreatingDept}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={isCreatingDept}>
+              {isCreatingDept ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  <span>Creating...</span>
+                </>
+              ) : (
+                'Create Department'
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </>
   );
 }

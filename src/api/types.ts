@@ -20,7 +20,24 @@ export interface BcamsApi {
   confirmMfa(totpCode: string): Promise<{ message: string; accessToken?: string; refreshToken?: string; user?: any }>;
   redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }>;
   issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }>;
-  bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }>;
+  bulkIssueCodes(payload: { accountIds: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; replacedCount?: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }>;
+  searchCandidates(params: { q?: string; role?: string; departmentId?: string; status?: string; onlyInvited?: boolean }): Promise<{
+    count: number;
+    results: Array<{
+      personId?: string;
+      accountId?: string;
+      username?: string;
+      fullName: string;
+      identifier: string;
+      departmentName?: string;
+      departmentId?: string;
+      role: string;
+      status: string;
+      hasActiveCode: boolean;
+      eligible: boolean;
+      ineligibilityReason?: string;
+    }>;
+  }>;
 
   // Dashboard
   getDashboardStats(scope?: { departmentId?: string; isInstitutionWide?: boolean; lecturerId?: string; academicSession?: string }): Promise<Record<string, any>>;
@@ -125,6 +142,7 @@ export interface BcamsApi {
 
   // Account Management (Admin Users)
   getAdminUsers(): Promise<any[]>;
+  inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }): Promise<{ id: string; username: string; email: string; activationCode: string; expiresAt: string }>;
   updateAdminUserStatus(accountId: string, status: string): Promise<any>;
   updateAdminUserRole(accountId: string, role: string): Promise<any>;
   deactivateAdminUser(accountId: string): Promise<any>;

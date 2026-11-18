@@ -94,16 +94,16 @@ export function StudentsPage() {
     try {
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
       const [studs, depts, crs, enrolls] = await Promise.all([
-        api.getStudents(scopeDeptId),
-        api.getDepartments(),
-        api.getCourses(),
-        api.getAcademicEnrollments(),
+        api.getStudents(scopeDeptId).catch(() => []),
+        api.getDepartments().catch(() => []),
+        api.getCourses().catch(() => []),
+        api.getAcademicEnrollments().catch(() => []),
       ]);
-      setStudents(studs);
-      setDepartments(depts);
-      setAvailableCourses(crs);
-      setAllAcademicEnrollments(enrolls);
-      if (crs.length > 0) setSelectedCourseToEnroll(crs[0].code);
+      setStudents(studs || []);
+      setDepartments(depts || []);
+      setAvailableCourses(crs || []);
+      setAllAcademicEnrollments(enrolls || []);
+      if (crs && crs.length > 0) setSelectedCourseToEnroll(crs[0].code);
     } catch (err) {
       console.error('Failed to load students:', err);
       toast.error('Failed to load student records');
@@ -116,9 +116,25 @@ export function StudentsPage() {
     loadData();
   }, [user]);
 
-  const handleStudentCreated = (newStudent: Student) => {
-    setStudents(prev => [newStudent, ...prev]);
-    toast.success(`${newStudent.fullName} (${newStudent.matricNumber}) was successfully registered.`);
+  const handleStudentCreated = async (newStudent: Student) => {
+    try {
+      const sAny = newStudent as any;
+      const created = await api.createStudent({
+        matricNumber: newStudent.matricNumber,
+        fullName: newStudent.fullName,
+        departmentId: newStudent.departmentId,
+        level: newStudent.level,
+        programme: newStudent.programme,
+        email: sAny.email,
+        phone: sAny.phone,
+      } as any);
+      setStudents(prev => [created, ...prev]);
+      toast.success(`${newStudent.fullName} (${newStudent.matricNumber}) was successfully registered.`);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to register student');
+      throw err;
+    }
   };
 
   // Open Edit Modal
@@ -591,6 +607,9 @@ export function StudentsPage() {
         personType="student"
         departments={departments}
         onSubmitStudent={handleStudentCreated}
+        onDepartmentCreated={(newDept) => setDepartments((prev) => [...prev, newDept])}
+        currentUserRole={user?.role}
+        currentUserDepartmentId={user?.departmentId}
       />
 
       {/* Enterprise Bulk Import Dialog with Validation & Preview */}

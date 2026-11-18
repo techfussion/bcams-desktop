@@ -30,6 +30,7 @@ import {
   Building2,
   Trash2,
   Lock,
+  AlertTriangle,
 } from 'lucide-react';
 import { isSuperAdmin as checkIsSuperAdmin, isHOD as checkIsHod } from '@/lib/permissions';
 import { Department } from '@/types';
@@ -70,10 +71,35 @@ export function AccessCodesPage() {
   const [bulkDepartmentId, setBulkDepartmentId] = useState<string>('');
   const [bulkRole, setBulkRole] = useState<string>('ALL');
   const [bulkOnlyInvited, setBulkOnlyInvited] = useState<boolean>(true);
+  const [bulkSearchQuery, setBulkSearchQuery] = useState<string>('');
+
+  // Bulk Candidate Accounts & Selection State
+  const [candidateAccounts, setCandidateAccounts] = useState<Array<{
+    accountId?: string;
+    personId?: string;
+    username?: string;
+    fullName: string;
+    identifier: string;
+    departmentName?: string;
+    departmentId?: string;
+    role: string;
+    status: string;
+    hasActiveCode: boolean;
+    eligible: boolean;
+    ineligibilityReason?: string;
+  }>>([]);
+  const [isCandidatesLoading, setIsCandidatesLoading] = useState(false);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [bulkIneligibleAccounts, setBulkIneligibleAccounts] = useState<Array<{
+    accountId: string;
+    username: string;
+    reason: string;
+  }>>([]);
 
   // In-Memory Bulk Results (Zero storage persistence - purged on unmount)
   const [bulkResults, setBulkResults] = useState<{
     count: number;
+    replacedCount?: number;
     results: Array<{
       accountId: string;
       username: string;
@@ -105,17 +131,97 @@ export function AccessCodesPage() {
     }
   }, [isSuperAdmin, isHod, user]);
 
+  // Fetch candidate accounts when filters change on Bulk Tab
+  useEffect(() => {
+    if (activeTab !== 'bulk') return;
+
+    let isCurrent = true;
+    setIsCandidatesLoading(true);
+
+    const effectiveDept = isHod ? user?.departmentId : bulkDepartmentId || undefined;
+    api.searchCandidates({
+      departmentId: effectiveDept,
+      role: bulkRole !== 'ALL' ? bulkRole : undefined,
+      onlyInvited: bulkOnlyInvited,
+      q: bulkSearchQuery.trim() || undefined,
+    })
+      .then((res) => {
+        if (!isCurrent) return;
+        const candidates = res?.results || [];
+        setCandidateAccounts(candidates);
+
+        // Pre-select all eligible candidates with an accountId by default up to 500
+        const eligibleIds = candidates
+          .filter((c) => c.eligible && c.accountId)
+          .map((c) => c.accountId!)
+          .slice(0, 500);
+        setSelectedAccountIds(eligibleIds);
+      })
+      .catch(() => {
+        if (!isCurrent) return;
+        setCandidateAccounts([]);
+      })
+      .finally(() => {
+        if (isCurrent) setIsCandidatesLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [activeTab, isHod, user?.departmentId, bulkDepartmentId, bulkRole, bulkOnlyInvited, bulkSearchQuery]);
+
+  // Compute number of selected accounts that currently have an active code
+  const replacedAccountsCount = candidateAccounts.filter(
+    (c) => c.accountId && selectedAccountIds.includes(c.accountId) && c.hasActiveCode
+  ).length;
+
+  const handleToggleSelectAllVisible = () => {
+    const eligibleVisibleIds = candidateAccounts
+      .filter((c) => c.eligible && c.accountId)
+      .map((c) => c.accountId!);
+
+    const allSelected = eligibleVisibleIds.length > 0 &&
+      eligibleVisibleIds.every((id) => selectedAccountIds.includes(id));
+
+    if (allSelected) {
+      // Deselect visible
+      setSelectedAccountIds((prev) => prev.filter((id) => !eligibleVisibleIds.includes(id)));
+    } else {
+      // Select visible up to 500 total
+      const combined = Array.from(new Set([...selectedAccountIds, ...eligibleVisibleIds])).slice(0, 500);
+      setSelectedAccountIds(combined);
+    }
+  };
+
+  const handleToggleAccount = (accountId: string) => {
+    setSelectedAccountIds((prev) => {
+      if (prev.includes(accountId)) {
+        return prev.filter((id) => id !== accountId);
+      } else {
+        if (prev.length >= 500) return prev;
+        return [...prev, accountId];
+      }
+    });
+  };
+
   // Execute Bulk Issuance
   const executeBulkIssue = async () => {
     setBulkError(null);
+    setBulkIneligibleAccounts([]);
     setIsBulkSubmitting(true);
 
     try {
+      const selectedIds = selectedAccountIds.length > 0
+        ? selectedAccountIds
+        : candidateAccounts.filter((a) => a.eligible && a.accountId).map((a) => a.accountId!);
+
       const payload: {
+        accountIds: string[];
         departmentId?: string;
         role?: string;
         onlyInvited?: boolean;
       } = {
+        accountIds: selectedIds,
         onlyInvited: bulkOnlyInvited,
       };
 
@@ -131,10 +237,16 @@ export function AccessCodesPage() {
 
       const res = await api.bulkIssueCodes(payload);
       setBulkResults(res);
+      setSelectedAccountIds([]);
     } catch (err: any) {
       if (err?.message?.includes('STEP_UP_REQUIRED') || (err?.status === 403 && err?.message?.toLowerCase().includes('step-up'))) {
         setShowBulkStepUp(true);
         return;
+      }
+
+      if (err?.data?.error === 'INELIGIBLE_SELECTION' || err?.invalidAccounts || err?.data?.invalidAccounts) {
+        const invalidList = err?.invalidAccounts || err?.data?.invalidAccounts || [];
+        setBulkIneligibleAccounts(invalidList);
       }
 
       setBulkError(err?.message || 'Failed to issue bulk codes. Server refused request.');
@@ -279,6 +391,20 @@ export function AccessCodesPage() {
                   </div>
                 )}
 
+                {bulkIneligibleAccounts.length > 0 && (
+                  <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-xs space-y-1">
+                    <p className="font-semibold">Ineligible Accounts Refusal:</p>
+                    <p className="text-[11px]">The following selected accounts cannot be issued access codes:</p>
+                    <ul className="list-disc list-inside space-y-0.5 text-[11px]">
+                      {bulkIneligibleAccounts.map((item, idx) => (
+                        <li key={idx}>
+                          <span className="font-mono">{item.username || item.accountId}</span>: {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {/* 500 Limit Warning Banner */}
                 <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2">
                   <div>
@@ -341,21 +467,59 @@ export function AccessCodesPage() {
                   </div>
                 </div>
 
-                {/* Status Filter */}
-                <div className="flex items-center space-x-2 pt-2">
-                  <input
-                    type="checkbox"
-                    id="bulk-only-invited"
-                    checked={bulkOnlyInvited}
-                    onChange={(e) => setBulkOnlyInvited(e.target.checked)}
-                    className="h-4 w-4 rounded border-input bg-background text-primary focus:ring-primary"
-                  />
-                  <label htmlFor="bulk-only-invited" className="text-xs text-foreground cursor-pointer">
-                    Only issue codes for <strong>INVITED</strong> accounts (pending initial activation)
-                  </label>
+                {/* Status & Search Filters */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center pt-1">
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="checkbox"
+                      id="bulk-only-invited"
+                      checked={bulkOnlyInvited}
+                      onChange={(e) => setBulkOnlyInvited(e.target.checked)}
+                      className="h-4 w-4 rounded border-input bg-background text-primary focus:ring-primary"
+                    />
+                    <label htmlFor="bulk-only-invited" className="text-xs text-foreground cursor-pointer">
+                      Only issue codes for <strong>INVITED</strong> accounts (pending initial activation)
+                    </label>
+                  </div>
+
+                  <div>
+                    <Input
+                      placeholder="Filter candidate accounts by name, identifier, or username..."
+                      value={bulkSearchQuery}
+                      onChange={(e) => setBulkSearchQuery(e.target.value)}
+                      className="text-xs h-9"
+                    />
+                  </div>
                 </div>
 
-                <div className="pt-4 flex justify-end">
+                {/* Replacement Awareness Notice */}
+                {replacedAccountsCount > 0 && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-800 text-xs rounded-lg flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      Issuing codes will replace active access codes for <strong>{replacedAccountsCount}</strong> selected account(s).
+                    </span>
+                  </div>
+                )}
+
+                {/* Selection Bar & Action Button */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-border">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-foreground">
+                      Selected: {selectedAccountIds.length} account(s) (Maximum 500)
+                    </span>
+                    {selectedAccountIds.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedAccountIds([])}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Clear Selection
+                      </Button>
+                    )}
+                  </div>
+
                   <Button
                     onClick={executeBulkIssue}
                     disabled={isBulkSubmitting}
@@ -369,10 +533,117 @@ export function AccessCodesPage() {
                     ) : (
                       <>
                         <Users className="w-3.5 h-3.5 mr-1.5" />
-                        <span>Generate Bulk Access Codes</span>
+                        <span>Generate Bulk Access Codes{selectedAccountIds.length > 0 ? ` (${selectedAccountIds.length})` : ''}</span>
                       </>
                     )}
                   </Button>
+                </div>
+
+                {/* Candidate Accounts Selection Table */}
+                <div className="border border-border rounded-lg overflow-hidden mt-3">
+                  <div className="max-h-72 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 text-muted-foreground border-b border-border font-semibold sticky top-0 z-10 backdrop-blur-xs">
+                        <tr>
+                          <th className="p-2.5 w-10 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all visible candidate accounts"
+                              checked={
+                                candidateAccounts.filter((c) => c.eligible && c.accountId).length > 0 &&
+                                candidateAccounts
+                                  .filter((c) => c.eligible && c.accountId)
+                                  .every((c) => selectedAccountIds.includes(c.accountId!))
+                              }
+                              onChange={handleToggleSelectAllVisible}
+                              className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-primary"
+                            />
+                          </th>
+                          <th className="p-2.5">Name / Username</th>
+                          <th className="p-2.5">Identifier</th>
+                          <th className="p-2.5">Role</th>
+                          <th className="p-2.5">Department</th>
+                          <th className="p-2.5">Status</th>
+                          <th className="p-2.5">Eligibility</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {isCandidatesLoading ? (
+                          <tr>
+                            <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                              <Loader2 className="w-4 h-4 animate-spin mx-auto mb-1 text-primary" />
+                              Loading candidate accounts...
+                            </td>
+                          </tr>
+                        ) : candidateAccounts.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                              No accounts match the specified criteria.
+                            </td>
+                          </tr>
+                        ) : (
+                          candidateAccounts.map((cand) => {
+                            const isSelected = cand.accountId ? selectedAccountIds.includes(cand.accountId) : false;
+                            const isDisabled = !cand.eligible || !cand.accountId;
+                            return (
+                              <tr
+                                key={cand.accountId || cand.personId || cand.identifier}
+                                className={`transition-colors ${
+                                  isDisabled
+                                    ? 'bg-muted/10 opacity-60'
+                                    : isSelected
+                                    ? 'bg-primary/5 hover:bg-primary/10'
+                                    : 'hover:bg-muted/40'
+                                }`}
+                              >
+                                <td className="p-2.5 text-center">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select ${cand.fullName}`}
+                                    checked={isSelected}
+                                    disabled={isDisabled}
+                                    onChange={() => cand.accountId && handleToggleAccount(cand.accountId)}
+                                    className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-primary cursor-pointer disabled:cursor-not-allowed"
+                                  />
+                                </td>
+                                <td className="p-2.5">
+                                  <div className="font-medium text-foreground">{cand.fullName}</div>
+                                  <div className="text-[11px] text-muted-foreground font-mono">{cand.username}</div>
+                                </td>
+                                <td className="p-2.5 font-mono text-foreground">{cand.identifier}</td>
+                                <td className="p-2.5">{cand.role}</td>
+                                <td className="p-2.5 text-muted-foreground">{cand.departmentName || '—'}</td>
+                                <td className="p-2.5">
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted text-muted-foreground border border-border">
+                                    {cand.status}
+                                  </span>
+                                </td>
+                                <td className="p-2.5">
+                                  {cand.hasActiveCode && (
+                                    <span className="mr-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-700 border border-amber-500/20">
+                                      Active Code
+                                    </span>
+                                  )}
+                                  {!cand.eligible ? (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-destructive/10 text-destructive border border-destructive/20"
+                                      title={cand.ineligibilityReason}
+                                    >
+                                      {cand.ineligibilityReason || 'Ineligible'}
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                      Eligible
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -417,6 +688,15 @@ export function AccessCodesPage() {
                   storage or backend audit trails.
                 </p>
               </div>
+
+              {Boolean(bulkResults.replacedCount && bulkResults.replacedCount > 0) && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-amber-800 text-xs flex items-center space-x-2 print:hidden">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Notice: <strong>{bulkResults.replacedCount}</strong> active access code(s) were replaced in this batch operation.
+                  </span>
+                </div>
+              )}
 
               {/* Roster Table (Print-Ready) */}
               <div className="bg-white border border-border rounded-xl shadow-xs overflow-hidden print:border-none print:shadow-none">

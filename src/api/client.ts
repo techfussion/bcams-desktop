@@ -60,6 +60,7 @@ export function getClientApiBaseUrl(): string {
 export class RealApiClient implements BcamsApi {
   private baseUrl: string;
   private refreshPromise: Promise<any> | null = null;
+  private fallbackToken: string | null = null;
 
   constructor(baseUrl?: string) {
     this.baseUrl = (baseUrl || getClientApiBaseUrl()).replace(/\/$/, '');
@@ -81,10 +82,10 @@ export class RealApiClient implements BcamsApi {
       try {
         return await (window as any).bcamsDesktop.auth.getAccessToken();
       } catch {
-        return null;
+        return this.fallbackToken;
       }
     }
-    return null;
+    return this.fallbackToken;
   }
 
   /**
@@ -173,6 +174,20 @@ export class RealApiClient implements BcamsApi {
       }
     }
     return {};
+  }
+
+  private deriveActionTitle(endpoint: string, method = 'GET'): string {
+    const cleanPath = endpoint.split('?')[0];
+    if (cleanPath.includes('/hod')) return 'Head of Department Assignment';
+    if (cleanPath.includes('/departments')) return `${method === 'POST' ? 'Create' : 'Update'} Department`;
+    if (cleanPath.includes('/codes/bulk-issue')) return 'Bulk Issue Access Codes';
+    if (cleanPath.includes('/codes/issue')) return 'Issue Single Access Code';
+    if (cleanPath.includes('/revoke')) return 'Revoke Security Entity';
+    if (cleanPath.includes('/capturer-capability') || cleanPath.includes('/session-capturer')) return 'Update Session Capturer Capability';
+    if (cleanPath.includes('/devices') && (cleanPath.includes('/approve') || cleanPath.includes('/suspend'))) return 'Device Authorization Mutation';
+    if (cleanPath.includes('/admin/users') || cleanPath.includes('/accounts')) return 'Administrative Account Modification';
+    if (cleanPath.includes('/policies')) return 'Update Institutional Policy';
+    return 'Sensitive Administrative Action';
   }
 
   /**
@@ -293,6 +308,33 @@ export class RealApiClient implements BcamsApi {
         ? errorBody.message.join('; ')
         : errorBody?.message || errorBody?.error || `HTTP ${response.status} Error`;
 
+      // Centralized Step-Up Re-Authentication Interception (Section 2.2)
+      if (response.status === 403 && !isRetry) {
+        const isStepUp =
+          errorBody?.error === 'STEP_UP_REQUIRED' ||
+          errorBody?.error === 'STEP_UP_EXPIRED' ||
+          (typeof message === 'string' && message.toLowerCase().includes('step-up'));
+
+        if (isStepUp) {
+          try {
+            const { useAuthStore } = await import('@/stores/auth-store');
+            const authStore = useAuthStore.getState();
+            const actionTitle = this.deriveActionTitle(endpoint, options.method);
+            const stepUpToken = await authStore.requestStepUp(actionTitle);
+            if (stepUpToken) {
+              return this.request<T>(endpoint, options, true);
+            }
+          } catch (stepUpErr: any) {
+            throw new ApiError(
+              403,
+              'STEP_UP_CANCELLED',
+              stepUpErr?.message || 'Step-up authentication cancelled',
+              errorBody,
+            );
+          }
+        }
+      }
+
       const code = errorBody?.code || (response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN' : 'API_ERROR');
       throw new ApiError(response.status, code, message, errorBody);
     }
@@ -328,11 +370,13 @@ export class RealApiClient implements BcamsApi {
     });
 
     if (res.accessToken && res.refreshToken) {
+      this.fallbackToken = res.accessToken;
       if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.storeTokens) {
         await (window as any).bcamsDesktop.auth.storeTokens(res.accessToken, res.refreshToken);
       }
     } else if (res.accessToken) {
       // MFA enrollment session (restricted token)
+      this.fallbackToken = res.accessToken;
       if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
         await (window as any).bcamsDesktop.auth.setAccessToken(res.accessToken);
       }
@@ -342,6 +386,7 @@ export class RealApiClient implements BcamsApi {
   }
 
   async logout(): Promise<void> {
+    this.fallbackToken = null;
     try {
       await this.request('/auth/logout', { method: 'POST', body: JSON.stringify({}) });
     } catch {
@@ -392,7 +437,40 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  async bulkIssueCodes(payload: { accountIds?: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }> {
+  async searchCandidates(params: {
+    q?: string;
+    role?: string;
+    departmentId?: string;
+    status?: string;
+    onlyInvited?: boolean;
+  }): Promise<{
+    count: number;
+    results: Array<{
+      personId?: string;
+      accountId?: string;
+      username?: string;
+      fullName: string;
+      identifier: string;
+      departmentName?: string;
+      departmentId?: string;
+      role: string;
+      status: string;
+      hasActiveCode: boolean;
+      eligible: boolean;
+      ineligibilityReason?: string;
+    }>;
+  }> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.append('q', params.q);
+    if (params.role && params.role !== 'ALL') qs.append('role', params.role);
+    if (params.departmentId) qs.append('departmentId', params.departmentId);
+    if (params.status && params.status !== 'ALL') qs.append('status', params.status);
+    if (params.onlyInvited) qs.append('onlyInvited', 'true');
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return this.request(`/auth/codes/candidates${query}`);
+  }
+
+  async bulkIssueCodes(payload: { accountIds: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; replacedCount?: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }> {
     return this.request('/auth/codes/bulk-issue', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -431,11 +509,14 @@ export class RealApiClient implements BcamsApi {
       method: 'POST',
       body: JSON.stringify({ password, totpCode }),
     });
-    if (res?.stepUpToken && typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
-      try {
-        await (window as any).bcamsDesktop.auth.setAccessToken(res.stepUpToken);
-      } catch {
-        // Safe fallback in mock or non-Electron test environments
+    if (res?.stepUpToken) {
+      this.fallbackToken = res.stepUpToken;
+      if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
+        try {
+          await (window as any).bcamsDesktop.auth.setAccessToken(res.stepUpToken);
+        } catch {
+          // Safe fallback in mock or non-Electron test environments
+        }
       }
     }
     return res;
@@ -491,7 +572,13 @@ export class RealApiClient implements BcamsApi {
   }
 
   async createDepartment(department: Partial<Department>): Promise<Department> {
-    return this.request('/departments', { method: 'POST', body: JSON.stringify(department) });
+    const payload = {
+      name: department.name?.trim(),
+      code: department.code?.trim().toUpperCase(),
+      faculty: department.faculty?.trim() || undefined,
+      finalLevel: (department as any).finalLevel,
+    };
+    return this.request('/departments', { method: 'POST', body: JSON.stringify(payload) });
   }
 
   async updateDepartment(id: string, updates: Partial<Department>): Promise<Department> {
@@ -548,15 +635,46 @@ export class RealApiClient implements BcamsApi {
 
   async getStudents(departmentId?: string): Promise<Student[]> {
     const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
-    return this.request(`/students${qs}`);
+    const res = await this.request<any[]>(`/students${qs}`);
+    return (res || []).map((s) => ({
+      ...s,
+      captureCapability:
+        s.captureCapability === true || s.captureCapability === 'session_capture'
+          ? 'session_capture'
+          : undefined,
+      biometricStatus: s.biometricStatus || 'not_enrolled',
+      enrolledFingers: s.enrolledFingers ?? 0,
+    }));
   }
 
   async getStudent(id: string): Promise<Student> {
-    return this.request(`/students/${id}`);
+    const res = await this.request<any>(`/students/${id}`);
+    return {
+      ...res,
+      captureCapability:
+        res.captureCapability === true || res.captureCapability === 'session_capture'
+          ? 'session_capture'
+          : undefined,
+      biometricStatus: res.biometricStatus || 'not_enrolled',
+      enrolledFingers: res.enrolledFingers ?? 0,
+    };
   }
 
   async createStudent(student: Partial<Student>): Promise<Student> {
-    return this.request('/students', { method: 'POST', body: JSON.stringify(student) });
+    const sAny = student as any;
+    const parts = (student.fullName || '').trim().split(/\s+/);
+    const payload = {
+      matricNumber: student.matricNumber?.trim().toUpperCase(),
+      fullName: student.fullName,
+      firstName: sAny.firstName || parts[0] || 'Student',
+      lastName: sAny.lastName || parts.slice(1).join(' ') || parts[0] || 'Enrollee',
+      departmentId: student.departmentId,
+      level: Number(student.level) || 100,
+      email: sAny.email,
+      phone: sAny.phone,
+      programme: student.programme,
+    };
+    return this.request('/students', { method: 'POST', body: JSON.stringify(payload) });
   }
 
   async updateStudent(id: string, updates: Partial<Student>): Promise<Student> {
@@ -568,10 +686,20 @@ export class RealApiClient implements BcamsApi {
   }
 
   async assignSessionCapturer(studentId: string, assign: boolean): Promise<{ student: Student; user?: User }> {
-    return this.request(`/students/${studentId}/session-capturer`, {
+    const res = await this.request<any>(`/students/${studentId}/capturer-capability`, {
       method: 'POST',
-      body: JSON.stringify({ assign }),
+      body: JSON.stringify({ enabled: assign }),
     });
+    return {
+      student: {
+        id: res.id || studentId,
+        fullName: res.fullName || 'Student',
+        matricNumber: res.matricNumber || '',
+        captureCapability: res.captureCapability ? 'session_capture' : undefined,
+      } as any,
+      user: res.userAccount,
+      ...res,
+    };
   }
 
   // ─── ACADEMIC ENROLLMENTS ───────────────────────────────────────────────
@@ -631,11 +759,23 @@ export class RealApiClient implements BcamsApi {
 
   async getLecturers(departmentId?: string): Promise<Lecturer[]> {
     const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
-    return this.request(`/lecturers${qs}`);
+    const res = await this.request<any[]>(`/lecturers${qs}`);
+    return (res || []).map((l) => ({
+      ...l,
+      assignedCourses: l.assignedCourses || [],
+      biometricStatus: l.biometricStatus || 'not_enrolled',
+      enrolledFingers: l.enrolledFingers ?? 0,
+    }));
   }
 
   async getLecturer(id: string): Promise<Lecturer> {
-    return this.request(`/lecturers/${id}`);
+    const res = await this.request<any>(`/lecturers/${id}`);
+    return {
+      ...res,
+      assignedCourses: res.assignedCourses || [],
+      biometricStatus: res.biometricStatus || 'not_enrolled',
+      enrolledFingers: res.enrolledFingers ?? 0,
+    };
   }
 
   async createLecturer(lecturer: Partial<Lecturer>): Promise<Lecturer> {
@@ -659,15 +799,40 @@ export class RealApiClient implements BcamsApi {
 
   async getStaff(departmentId?: string): Promise<Staff[]> {
     const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
-    return this.request(`/staff${qs}`);
+    const res = await this.request<any[]>(`/staff${qs}`);
+    return (res || []).map((st) => ({
+      ...st,
+      biometricStatus: st.biometricStatus || 'not_enrolled',
+      enrolledFingers: st.enrolledFingers ?? 0,
+    }));
   }
 
   async getStaffMember(id: string): Promise<Staff> {
-    return this.request(`/staff/${id}`);
+    const res = await this.request<any>(`/staff/${id}`);
+    return {
+      ...res,
+      biometricStatus: res.biometricStatus || 'not_enrolled',
+      enrolledFingers: res.enrolledFingers ?? 0,
+    };
   }
 
   async createStaff(staff: Partial<Staff>): Promise<Staff> {
-    return this.request('/staff', { method: 'POST', body: JSON.stringify(staff) });
+    const sAny = staff as any;
+    const payload = {
+      staffNumber: staff.staffNumber || sAny.staffId,
+      staffId: sAny.staffId || staff.staffNumber,
+      fullName: staff.fullName,
+      firstName: sAny.firstName,
+      lastName: sAny.lastName,
+      departmentId: staff.departmentId,
+      designation: staff.designation,
+      staffType: staff.staffType,
+      contactEmail: sAny.contactEmail || sAny.email,
+      email: sAny.email || sAny.contactEmail,
+      contactPhone: sAny.contactPhone || sAny.phone,
+      phone: sAny.phone || sAny.contactPhone,
+    };
+    return this.request('/staff', { method: 'POST', body: JSON.stringify(payload) });
   }
 
   async updateStaff(id: string, updates: Partial<Staff>): Promise<Staff> {
@@ -762,7 +927,7 @@ export class RealApiClient implements BcamsApi {
     if (departmentId) params.append('departmentId', departmentId);
     if (date) params.append('date', date);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request(`/clock-records/daily${qs}`);
+    return this.request(`/gate/records${qs}`);
   }
 
   async getGateRecords(filters?: {
@@ -814,7 +979,38 @@ export class RealApiClient implements BcamsApi {
   // ─── POLICIES ───────────────────────────────────────────────────────────
 
   async getPolicies(): Promise<Policy[]> {
-    return this.request('/policies');
+    const raw = await this.request<any[]>('/policies');
+    return (raw || []).map((p: any) => ({
+      ...p,
+      id: p.id,
+      type: (p.type || '').toLowerCase(),
+      title: p.title || p.type,
+      description: p.description || '',
+      scope: (p.scopeLevel || p.scope || 'institution').toLowerCase(),
+      scopeId: p.scopeId,
+      value: p.value !== undefined ? p.value : (
+        p.config?.minimumPercentage ?? (
+          p.config?.geofenceRadiusMeters ? {
+            latitude: p.config.latitude,
+            longitude: p.config.longitude,
+            radiusMeters: p.config.geofenceRadiusMeters,
+            accuracy: p.config.accuracy,
+            capturedAt: p.config.capturedAt,
+            capturedBy: p.config.capturedBy,
+          } : (
+            p.config?.expectedStartHour !== undefined ? {
+              expectedStart: p.config.expectedStart || String(p.config.expectedStartHour).padStart(2, '0') + ':00',
+              expectedEnd: p.config.expectedEnd || String(p.config.expectedEndHour).padStart(2, '0') + ':00',
+              graceMinutes: p.config.gracePeriodMinutes ?? 60,
+            } : p.config
+          )
+        )
+      ),
+      effectiveFrom: p.effectiveFrom,
+      version: typeof p.version === 'number' ? `v${p.version}.0` : (p.version || 'v1.0'),
+      createdBy: p.createdBy || 'Super Administrator',
+      isActive: p.isActive ?? true,
+    }));
   }
 
   async createPolicy(policy: Partial<Policy>): Promise<Policy> {
@@ -875,6 +1071,13 @@ export class RealApiClient implements BcamsApi {
 
   async getAdminUsers(): Promise<any[]> {
     return this.request('/admin-users');
+  }
+
+  async inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }): Promise<{ id: string; username: string; email: string; activationCode: string; expiresAt: string }> {
+    return this.request('/admin/users/invite-super-admin', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   async updateAdminUserStatus(accountId: string, status: string): Promise<any> {

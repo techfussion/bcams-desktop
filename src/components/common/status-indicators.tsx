@@ -99,7 +99,7 @@ const biometricStatusConfig: Record<BiometricEnrollmentStatus, { label: string; 
 };
 
 export function BiometricStatusBadge({ status }: { status: BiometricEnrollmentStatus }) {
-  const config = biometricStatusConfig[status];
+  const config = (status && biometricStatusConfig[status]) || biometricStatusConfig['not_enrolled'];
   return (
     <Badge variant={config.variant}>
       {config.icon}

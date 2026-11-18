@@ -10,7 +10,7 @@
  * - Never written to localStorage, sessionStorage, IndexedDB, IPC, or logger
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/dialog';
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import {
-  KeyRound,
   Copy,
   Check,
   Printer,
@@ -32,6 +31,8 @@ import {
   Loader2,
   AlertTriangle,
   UserCheck,
+  Search,
+  X,
 } from 'lucide-react';
 import { User } from '@/types';
 
@@ -43,6 +44,21 @@ export interface TargetAccountInfo {
   fullName?: string;
   status?: string;
   departmentId?: string;
+}
+
+export interface CandidateItem {
+  personId?: string;
+  accountId?: string;
+  username?: string;
+  fullName: string;
+  identifier: string;
+  departmentName?: string;
+  departmentId?: string;
+  role: string;
+  status: string;
+  hasActiveCode: boolean;
+  eligible: boolean;
+  ineligibilityReason?: string;
 }
 
 export interface IssueCodeDialogProps {
@@ -63,6 +79,13 @@ export function IssueCodeDialog({
   // Input fields when targetAccount is not pre-provided
   const [identifier, setIdentifier] = useState(targetAccount?.username || '');
   const [targetRole, setTargetRole] = useState(targetAccount?.role || 'STUDENT');
+  const [inputMode, setInputMode] = useState<'search' | 'manual'>('search');
+
+  // Hybrid search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<CandidateItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<CandidateItem | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +101,8 @@ export function IssueCodeDialog({
   const [copied, setCopied] = useState(false);
   const [showStepUp, setShowStepUp] = useState(false);
 
+  const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   const isHod = Boolean(
     currentUser?.isHOD ||
     currentUser?.role?.toUpperCase() === 'HOD' ||
@@ -89,8 +114,51 @@ export function IssueCodeDialog({
     setIssuedResult(null);
     setError(null);
     setCopied(false);
+    setSelectedCandidate(null);
+    setSearchQuery('');
+    setSearchResults([]);
     onClose();
   };
+
+  // Debounced candidate search
+  useEffect(() => {
+    if (!isOpen || targetAccount || inputMode !== 'search') {
+      return;
+    }
+
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+    }
+
+    setIsSearching(true);
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await api.searchCandidates({
+          q: trimmed,
+          role: targetRole === 'STUDENT' ? 'CAPTURER' : targetRole,
+          departmentId: isHod ? currentUser?.departmentId : undefined,
+        });
+        setSearchResults(res?.results || []);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 250);
+
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+    };
+  }, [searchQuery, targetRole, isOpen, targetAccount, inputMode, isHod, currentUser?.departmentId]);
 
   const executeIssueCode = async () => {
     setError(null);
@@ -106,8 +174,19 @@ export function IssueCodeDialog({
         payload.accountId = targetAccount.accountId;
       } else if (targetAccount?.personId) {
         payload.personId = targetAccount.personId;
+      } else if (selectedCandidate) {
+        if (!selectedCandidate.eligible) {
+          setError(selectedCandidate.ineligibilityReason || 'Candidate is not eligible for access code issuance.');
+          setIsSubmitting(false);
+          return;
+        }
+        if (selectedCandidate.accountId) {
+          payload.accountId = selectedCandidate.accountId;
+        } else if (selectedCandidate.personId) {
+          payload.personId = selectedCandidate.personId;
+        }
       } else {
-        const query = identifier.trim();
+        const query = (identifier || searchQuery).trim();
         if (!query) {
           setError('Identifier is required. Please provide a matric number or staff number.');
           setIsSubmitting(false);
@@ -118,119 +197,167 @@ export function IssueCodeDialog({
         if (isUuid) {
           payload.accountId = query;
         } else {
-          const queryLower = query.toLowerCase();
-          if (targetRole === 'CAPTURER' || targetRole === 'STUDENT') {
-            const students = await api.getStudents();
-            const matches = students.filter(
-              (s) =>
-                s.matricNumber?.trim().toLowerCase() === queryLower ||
-                s.fullName?.trim().toLowerCase() === queryLower
+          // Attempt server-side candidate resolution first
+          let candidateMatch: CandidateItem | null = null;
+          try {
+            const candidateRes = await api.searchCandidates({
+              q: query,
+              role: targetRole === 'STUDENT' ? 'CAPTURER' : targetRole,
+              departmentId: isHod ? currentUser?.departmentId : undefined,
+            });
+            const matches = candidateRes?.results || [];
+            const queryLower = query.toLowerCase();
+            const exactMatches = matches.filter(
+              (m) =>
+                m.identifier?.toLowerCase() === queryLower ||
+                m.username?.toLowerCase() === queryLower ||
+                m.fullName?.toLowerCase() === queryLower
             );
-            if (matches.length === 0) {
-              setError(`No person found matching identifier "${query}"`);
+
+            if (exactMatches.length === 1) {
+              candidateMatch = exactMatches[0];
+            } else if (exactMatches.length > 1) {
+              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
               setIsSubmitting(false);
               return;
-            }
-            if (matches.length > 1) {
+            } else if (matches.length === 1) {
+              candidateMatch = matches[0];
+            } else if (matches.length > 1) {
               setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
               setIsSubmitting(false);
               return;
             }
-            const match = matches[0];
-            if (targetRole === 'CAPTURER' && match.captureCapability !== 'session_capture') {
-              setError(`Student "${match.fullName}" is not a designated Session Capturer.`);
+          } catch {
+            candidateMatch = null;
+          }
+
+          if (candidateMatch) {
+            if (!candidateMatch.eligible) {
+              setError(candidateMatch.ineligibilityReason || `User is not eligible for access code issuance.`);
               setIsSubmitting(false);
               return;
             }
-            if (!match.personId && !match.id) {
-              setError(`No person ID found for capturer "${query}"`);
-              setIsSubmitting(false);
-              return;
+            if (candidateMatch.accountId) {
+              payload.accountId = candidateMatch.accountId;
+            } else if (candidateMatch.personId) {
+              payload.personId = candidateMatch.personId;
             }
-            if (match.personId) {
-              payload.personId = match.personId;
-            } else {
-              payload.accountId = match.id;
-            }
-          } else if (targetRole === 'LECTURER') {
-            const lecturers = await api.getLecturers();
-            const matches = lecturers.filter(
-              (l) => l.staffNumber?.trim().toLowerCase() === queryLower
-            );
-            if (matches.length === 0) {
-              setError(`No person found matching identifier "${query}"`);
-              setIsSubmitting(false);
-              return;
-            }
-            if (matches.length > 1) {
-              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
-              setIsSubmitting(false);
-              return;
-            }
-            const match = matches[0];
-            if (!match.personId) {
-              setError(`No person ID found for lecturer "${query}"`);
-              setIsSubmitting(false);
-              return;
-            }
-            payload.personId = match.personId;
-          } else if (targetRole === 'STAFF') {
-            const staffList = await api.getStaff();
-            const matches = staffList.filter(
-              (st) => st.staffNumber?.trim().toLowerCase() === queryLower
-            );
-            if (matches.length === 0) {
-              setError(`No person found matching identifier "${query}"`);
-              setIsSubmitting(false);
-              return;
-            }
-            if (matches.length > 1) {
-              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
-              setIsSubmitting(false);
-              return;
-            }
-            const match = matches[0];
-            if (!match.personId) {
-              setError(`No person ID found for staff member "${query}"`);
-              setIsSubmitting(false);
-              return;
-            }
-            payload.personId = match.personId;
           } else {
-            interface AdminUserRecord {
-              id?: string;
-              username?: string;
-              email?: string;
-              personId?: string;
-            }
-            let admins: AdminUserRecord[] = [];
-            try {
-              admins = await api.getAdminUsers();
-            } catch {
-              admins = [];
-            }
-            const matches = admins.filter(
-              (a) => a.username?.trim().toLowerCase() === queryLower
-            );
-            if (matches.length === 0) {
-              setError(`No person found matching identifier "${query}"`);
-              setIsSubmitting(false);
-              return;
-            }
-            if (matches.length > 1) {
-              setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
-              setIsSubmitting(false);
-              return;
-            }
-            const match = matches[0];
-            if (match.id) {
-              payload.accountId = match.id;
-            } else if (match.personId) {
+            // Backward-compatibility fallback for client-side mocks / test suites
+            const queryLower = query.toLowerCase();
+            if (targetRole === 'CAPTURER' || targetRole === 'STUDENT') {
+              const students = await api.getStudents().catch(() => []);
+              const matches = students.filter(
+                (s) =>
+                  s.matricNumber?.trim().toLowerCase() === queryLower ||
+                  s.fullName?.trim().toLowerCase() === queryLower
+              );
+              if (matches.length === 0) {
+                setError(`No person found matching identifier "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (matches.length > 1) {
+                setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+                setIsSubmitting(false);
+                return;
+              }
+              const match = matches[0];
+              if (targetRole === 'CAPTURER' && match.captureCapability !== 'session_capture') {
+                setError(`Student "${match.fullName}" is not a designated Session Capturer.`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (!match.personId && !match.id) {
+                setError(`No person ID found for capturer "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (match.personId) {
+                payload.personId = match.personId;
+              } else {
+                payload.accountId = match.id;
+              }
+            } else if (targetRole === 'LECTURER') {
+              const lecturers = await api.getLecturers().catch(() => []);
+              const matches = lecturers.filter(
+                (l) => l.staffNumber?.trim().toLowerCase() === queryLower
+              );
+              if (matches.length === 0) {
+                setError(`No person found matching identifier "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (matches.length > 1) {
+                setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+                setIsSubmitting(false);
+                return;
+              }
+              const match = matches[0];
+              if (!match.personId) {
+                setError(`No person ID found for lecturer "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              payload.personId = match.personId;
+            } else if (targetRole === 'STAFF') {
+              const staffList = await api.getStaff().catch(() => []);
+              const matches = staffList.filter(
+                (st) => st.staffNumber?.trim().toLowerCase() === queryLower
+              );
+              if (matches.length === 0) {
+                setError(`No person found matching identifier "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (matches.length > 1) {
+                setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+                setIsSubmitting(false);
+                return;
+              }
+              const match = matches[0];
+              if (!match.personId) {
+                setError(`No person ID found for staff member "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
               payload.personId = match.personId;
             } else {
-              setError(`No account or person ID found for "${query}"`);
-              setIsSubmitting(false);
-              return;
+              interface AdminUserRecord {
+                id?: string;
+                username?: string;
+                email?: string;
+                personId?: string;
+              }
+              let admins: AdminUserRecord[] = [];
+              try {
+                admins = await api.getAdminUsers();
+              } catch {
+                admins = [];
+              }
+              const matches = admins.filter(
+                (a) => a.username?.trim().toLowerCase() === queryLower
+              );
+              if (matches.length === 0) {
+                setError(`No person found matching identifier "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
+              if (matches.length > 1) {
+                setError(`Multiple records match identifier "${query}". Please contact an administrator.`);
+                setIsSubmitting(false);
+                return;
+              }
+              const match = matches[0];
+              if (match.id) {
+                payload.accountId = match.id;
+              } else if (match.personId) {
+                payload.personId = match.personId;
+              } else {
+                setError(`No account or person ID found for "${query}"`);
+                setIsSubmitting(false);
+                return;
+              }
             }
           }
         }
@@ -299,9 +426,6 @@ export function IssueCodeDialog({
         <DialogContent className="max-w-md rounded-lg bg-background border-border text-foreground p-6 print:border-none print:shadow-none print:p-0">
           <DialogHeader className="print:hidden">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                {issuedResult ? <Check className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
-              </div>
               <div className="text-left">
                 <DialogTitle className="text-base font-semibold text-foreground">
                   {issuedResult ? 'Access Code Generated' : 'Issue One-Time Access Code'}
@@ -441,11 +565,12 @@ export function IssueCodeDialog({
                             aria-pressed={active}
                             onClick={() => {
                               setTargetRole(opt.value);
+                              setSelectedCandidate(null);
                               if (error) setError(null);
                             }}
                             className={`flex-1 h-9 rounded text-xs transition-colors ${active
-                                ? 'bg-background text-primary font-semibold shadow-sm'
-                                : 'text-muted-foreground font-medium hover:text-foreground'
+                              ? 'bg-background text-primary font-semibold shadow-sm'
+                              : 'text-muted-foreground font-medium hover:text-foreground'
                               }`}
                           >
                             {opt.label}
@@ -455,26 +580,175 @@ export function IssueCodeDialog({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="issue-identifier" className="text-xs font-medium text-foreground">
-                      Person Identifier (Matric Number, Staff Number, or Username)
-                    </label>
-                    <Input
-                      id="issue-identifier"
-                      placeholder="e.g. CSC/2023/001, STF-102, or username"
-                      value={identifier}
-                      onChange={(e) => {
-                        setIdentifier(e.target.value);
-                        if (error) setError(null);
-                      }}
-                      className="text-sm h-10"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      {isHod
-                        ? 'Department Heads can issue codes for lecturers, staff, and session capturers in their own department.'
-                        : 'Access codes can be issued for lecturers, staff members, and designated student session capturers.'}
-                    </p>
-                  </div>
+                  {selectedCandidate ? (
+                    /* SELECTED CANDIDATE CARD */
+                    <div className="p-3 bg-muted/50 border border-border rounded-lg space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-foreground text-sm">
+                          {selectedCandidate.fullName}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSelectedCandidate(null)}
+                          className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="w-3.5 h-3.5 mr-1" />
+                          Change
+                        </Button>
+                      </div>
+
+                      <div className="text-muted-foreground space-y-0.5 text-[11px]">
+                        <div>Identifier: <strong className="text-foreground">{selectedCandidate.identifier}</strong></div>
+                        <div>Department: <strong className="text-foreground">{selectedCandidate.departmentName || 'None'}</strong></div>
+                        <div>Role: <strong className="text-foreground">{selectedCandidate.role}</strong></div>
+                      </div>
+
+                      {selectedCandidate.hasActiveCode && (
+                        <div className="p-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 text-[11px] rounded flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                          <span>This account already has an active access code. Issuing will replace it.</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : inputMode === 'search' ? (
+                    /* HYBRID SEARCH CANDIDATE COMBINED INPUT */
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="candidate-search" className="text-xs font-medium text-foreground">
+                          Find Candidate Account
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInputMode('manual');
+                            setError(null);
+                          }}
+                          className="text-[11px] text-primary hover:underline font-medium"
+                        >
+                          Enter identifier manually
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
+                        <Input
+                          id="candidate-search"
+                          placeholder="e.g. CSC/2023/001, STF-102, or username"
+                          value={identifier || searchQuery}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            setIdentifier(e.target.value);
+                            if (selectedCandidate) setSelectedCandidate(null);
+                            if (error) setError(null);
+                          }}
+                          className="text-sm h-10 pl-9 pr-8"
+                        />
+                        {isSearching && (
+                          <Loader2 className="w-4 h-4 absolute right-3 top-3 text-muted-foreground animate-spin" />
+                        )}
+                      </div>
+
+                      {/* CANDIDATE RESULTS DROPDOWN */}
+                      {searchQuery.trim().length > 0 && (
+                        <div className="border border-border rounded-md bg-card max-h-48 overflow-y-auto divide-y divide-border shadow-sm text-xs mt-1">
+                          {searchResults.length === 0 && !isSearching ? (
+                            <div className="p-3 text-center text-muted-foreground text-[11px]">
+                              No matching candidates found.
+                            </div>
+                          ) : (
+                            searchResults.map((cand) => {
+                              const key = cand.accountId || cand.personId || cand.identifier;
+                              return (
+                                <div
+                                  key={key}
+                                  onClick={() => {
+                                    if (cand.eligible) {
+                                      setSelectedCandidate(cand);
+                                      setSearchQuery('');
+                                      setSearchResults([]);
+                                      setError(null);
+                                    }
+                                  }}
+                                  className={`p-2.5 flex items-center justify-between transition-colors ${cand.eligible
+                                      ? 'hover:bg-muted cursor-pointer'
+                                      : 'opacity-50 bg-muted/20 cursor-not-allowed'
+                                    }`}
+                                  title={cand.ineligibilityReason}
+                                >
+                                  <div className="space-y-0.5 pr-2">
+                                    <div className="font-semibold text-foreground">
+                                      {cand.fullName} — <span className="font-mono text-primary">{cand.identifier}</span>
+                                    </div>
+                                    <div className="text-[11px] text-muted-foreground">
+                                      {cand.departmentName || 'No Department'} • {cand.role}
+                                    </div>
+                                  </div>
+
+                                  <div className="shrink-0 flex items-center gap-1.5">
+                                    {cand.hasActiveCode && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                        Active Code
+                                      </span>
+                                    )}
+                                    {!cand.eligible ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/20">
+                                        {cand.ineligibilityReason || 'Ineligible'}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                        Select
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-muted-foreground">
+                        {isHod
+                          ? 'Department Heads can issue codes for lecturers, staff, and session capturers in their own department.'
+                          : 'Access codes can be issued for lecturers, staff members, and designated student session capturers.'}
+                      </p>
+                    </div>
+                  ) : (
+                    /* MANUAL FALLBACK ENTRY MODE */
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="issue-identifier" className="text-xs font-medium text-foreground">
+                          Person Identifier (Matric Number, Staff Number, or Username)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInputMode('search');
+                            setError(null);
+                          }}
+                          className="text-[11px] text-primary hover:underline font-medium"
+                        >
+                          Switch to candidate search
+                        </button>
+                      </div>
+                      <Input
+                        id="issue-identifier"
+                        placeholder="e.g. CSC/2023/001, STF-102, or username"
+                        value={identifier}
+                        onChange={(e) => {
+                          setIdentifier(e.target.value);
+                          if (error) setError(null);
+                        }}
+                        className="text-sm h-10"
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        {isHod
+                          ? 'Department Heads can issue codes for lecturers, staff, and session capturers in their own department.'
+                          : 'Access codes can be issued for lecturers, staff members, and designated student session capturers.'}
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -497,7 +771,7 @@ export function IssueCodeDialog({
                 </Button>
                 <Button
                   onClick={executeIssueCode}
-                  disabled={isSubmitting || (!targetAccount && !identifier.trim())}
+                  disabled={isSubmitting || (!targetAccount && !selectedCandidate && !identifier.trim() && !searchQuery.trim())}
                   className="bg-primary hover:bg-primary/90 text-white text-sm h-10 px-5"
                 >
                   {isSubmitting ? (

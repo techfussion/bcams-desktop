@@ -20,7 +20,7 @@ export function OfflineNotice({ message, className = '' }: OfflineNoticeProps) {
     >
       <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
       <div>
-        <p className="font-semibold text-amber-900 dark:text-amber-200">Offline Mode Active</p>
+        <p className="font-semibold text-amber-900 dark:text-amber-200">Offline</p>
         <p className="text-[11px] opacity-90 mt-0.5">
           {message || 'This administrative screen requires an active connection to the central server. Live queries and changes are unavailable while offline.'}
         </p>

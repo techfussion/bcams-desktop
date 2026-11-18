@@ -36,7 +36,7 @@ import { useSyncStore } from '@/stores/sync-store';
 import {
   UserPlus, Mail, ShieldAlert, KeyRound, RefreshCw,
   Search, Lock, CheckCircle2, AlertTriangle, ShieldCheck,
-  RotateCcw, PowerOff, Loader2,
+  RotateCcw, PowerOff, Loader2, Copy, Check,
 } from 'lucide-react';
 
 interface AdminUser {
@@ -75,6 +75,84 @@ export function AccountManagementPage() {
   // Access Code Issuance Modal (B1a / I1b)
   const [isIssueCodeOpen, setIsIssueCodeOpen] = useState(false);
   const [issueCodeTarget, setIssueCodeTarget] = useState<AdminUser | null>(null);
+
+  // Super Admin Creation Modal & Step-Up
+  const [isInviteSuperAdminOpen, setIsInviteSuperAdminOpen] = useState(false);
+  const [inviteForm, setInviteForm] = useState({ firstName: '', lastName: '', email: '', phone: '' });
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [isSubmittingInvite, setIsSubmittingInvite] = useState(false);
+  const [stepUpForInviteOpen, setStepUpForInviteOpen] = useState(false);
+
+  // Newly Issued Code Display Dialog
+  const [newlyIssuedAdminCode, setNewlyIssuedAdminCode] = useState<{
+    code: string;
+    username: string;
+    email: string;
+    expiresAt: string;
+  } | null>(null);
+  const [isCodeResultOpen, setIsCodeResultOpen] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
+
+  const handleOpenInviteDialog = () => {
+    setInviteForm({ firstName: '', lastName: '', email: '', phone: '' });
+    setInviteError(null);
+    setIsInviteSuperAdminOpen(true);
+  };
+
+  const handleInviteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteForm.firstName.trim() || !inviteForm.lastName.trim() || !inviteForm.email.trim()) {
+      setInviteError('First Name, Last Name, and Email are required.');
+      return;
+    }
+    setInviteError(null);
+    setIsInviteSuperAdminOpen(false);
+    setStepUpForInviteOpen(true);
+  };
+
+  const handleStepUpInviteConfirmed = async () => {
+    setStepUpForInviteOpen(false);
+    setIsSubmittingInvite(true);
+    try {
+      const res = await api.inviteSuperAdmin(inviteForm);
+      setNewlyIssuedAdminCode({
+        code: res.activationCode,
+        username: res.username,
+        email: res.email,
+        expiresAt: res.expiresAt,
+      });
+      setIsCodeResultOpen(true);
+      toast({
+        title: 'Super Administrator Invited',
+        description: `Account created for ${res.email}. Single-use activation code generated.`,
+        variant: 'success',
+      });
+      await loadData();
+    } catch (err: any) {
+      toast({
+        title: 'Failed to Create Super Administrator',
+        description: err?.message || 'Server rejected creation request.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmittingInvite(false);
+    }
+  };
+
+  const handleCopyIssuedCode = async () => {
+    if (!newlyIssuedAdminCode?.code) return;
+    try {
+      await navigator.clipboard.writeText(newlyIssuedAdminCode.code);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+      toast({
+        title: 'Activation Code Copied',
+        description: 'Code copied to clipboard.',
+      });
+    } catch {
+      // Fallback
+    }
+  };
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -212,12 +290,22 @@ export function AccountManagementPage() {
             </Button>
             <Button
               size="sm"
+              onClick={handleOpenInviteDialog}
+              disabled={isOffline || isSubmittingInvite}
+              className="gap-1.5 h-9 text-xs bg-primary text-white"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Create Super Administrator
+            </Button>
+            <Button
+              size="sm"
               onClick={() => {
                 setIssueCodeTarget(null);
                 setIsIssueCodeOpen(true);
               }}
               disabled={isOffline}
-              className="gap-1.5 h-9 text-xs bg-primary text-white"
+              variant="outline"
+              className="gap-1.5 h-9 text-xs"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Issue Access Code
@@ -388,6 +476,181 @@ export function AccountManagementPage() {
           setUserToDeactivate(null);
         }}
       />
+
+      {/* Create Super Administrator Modal */}
+      <Dialog open={isInviteSuperAdminOpen} onOpenChange={setIsInviteSuperAdminOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <UserPlus className="w-4 h-4 text-primary" />
+              Create Super Administrator
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Invite a new Super Administrator account. Institutional seat capacity is capped at 4 seats. Requires step-up re-authentication.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleInviteSubmit} className="space-y-4 py-2">
+            {inviteError && (
+              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-xs">
+                {inviteError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground">First Name *</label>
+                <Input
+                  required
+                  placeholder="e.g. John"
+                  value={inviteForm.firstName}
+                  onChange={(e) => setInviteForm({ ...inviteForm, firstName: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground">Last Name *</label>
+                <Input
+                  required
+                  placeholder="e.g. Doe"
+                  value={inviteForm.lastName}
+                  onChange={(e) => setInviteForm({ ...inviteForm, lastName: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground">Official Email Address *</label>
+              <Input
+                required
+                type="email"
+                placeholder="superadmin@institution.edu"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                className="h-9 text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground">Phone Number (Optional)</label>
+              <Input
+                type="tel"
+                placeholder="+234..."
+                value={inviteForm.phone}
+                onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsInviteSuperAdminOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="text-xs bg-primary text-white"
+              >
+                Continue to Re-Authenticate
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Step-Up Re-Authentication Modal for Super Admin Creation */}
+      <StepUpModal
+        isOpen={stepUpForInviteOpen}
+        actionTitle={`Create Super Administrator: ${inviteForm.email}`}
+        onSuccess={handleStepUpInviteConfirmed}
+        onCancel={() => setStepUpForInviteOpen(false)}
+      />
+
+      {/* Issued Activation Code Display Dialog */}
+      <Dialog open={isCodeResultOpen} onOpenChange={setIsCodeResultOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-emerald-700">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              Super Administrator Account Created
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              A single-use Crockford Base32 activation code has been generated. Provide this code securely to the invited Super Administrator.
+            </DialogDescription>
+          </DialogHeader>
+
+          {newlyIssuedAdminCode && (
+            <div className="space-y-4 py-2">
+              <div className="bg-slate-50 border border-border rounded-xl p-4 text-center space-y-2">
+                <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                  Activation Code
+                </span>
+                <div className="text-2xl font-mono font-bold tracking-widest text-foreground select-all py-1">
+                  {newlyIssuedAdminCode.code}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Valid for 72 hours (expires {new Date(newlyIssuedAdminCode.expiresAt).toLocaleDateString()})
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-border rounded-lg p-3 text-xs space-y-1 font-mono">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Username:</span>
+                  <span className="font-semibold">{newlyIssuedAdminCode.username}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Email:</span>
+                  <span className="font-semibold">{newlyIssuedAdminCode.email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Activation URL:</span>
+                  <span className="font-semibold">/activate</span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p>
+                  <strong>Single-Use Security Notice:</strong> This code is shown only once and will never be displayed again. The administrator can activate their account using their email or username and this code.
+                </p>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <Button
+                  onClick={handleCopyIssuedCode}
+                  variant="outline"
+                  className="flex-1 text-xs h-9 gap-1.5"
+                >
+                  {codeCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy Code
+                    </>
+                  )}
+                </Button>
+                <Button
+                  onClick={() => setIsCodeResultOpen(false)}
+                  className="flex-1 text-xs h-9 bg-primary text-white"
+                >
+                  Done
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

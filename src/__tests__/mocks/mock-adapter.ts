@@ -1939,6 +1939,17 @@ export const mockApi: BcamsApi = {
     ];
   },
 
+  async inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }) {
+    await delay(50);
+    return {
+      id: `usr-sa-${Date.now()}`,
+      username: data.email.split('@')[0],
+      email: data.email,
+      activationCode: 'K7MN-4PQR-2XYZ',
+      expiresAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+    };
+  },
+
   async redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }) {
     await delay(50);
     return {
@@ -1958,6 +1969,37 @@ export const mockApi: BcamsApi = {
       isReset: false,
       code: 'ABCD-EFGH-JKLM',
       expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+    };
+  },
+
+  async searchCandidates(params: { q?: string; role?: string; departmentId?: string; status?: string; onlyInvited?: boolean }) {
+    await delay(50);
+    return {
+      count: 2,
+      results: [
+        {
+          accountId: 'acc-cand-1',
+          fullName: 'Ada Lovelace',
+          identifier: 'CSC/2023/001',
+          departmentName: 'Computer Science',
+          departmentId: 'dept-csc',
+          role: 'STUDENT',
+          status: 'ACTIVE',
+          hasActiveCode: false,
+          eligible: true,
+        },
+        {
+          accountId: 'acc-cand-2',
+          fullName: 'Alan Turing',
+          identifier: 'STF-001',
+          departmentName: 'Computer Science',
+          departmentId: 'dept-csc',
+          role: 'LECTURER',
+          status: 'INVITED',
+          hasActiveCode: false,
+          eligible: true,
+        },
+      ],
     };
   },
 

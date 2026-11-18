@@ -10,6 +10,7 @@ import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2 } from 'lucide-react';
+import { useAuthStore } from '@/stores/auth-store';
 
 interface StepUpModalProps {
   isOpen: boolean;
@@ -20,7 +21,6 @@ interface StepUpModalProps {
 
 export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUpModalProps) {
   const [password, setPassword] = useState('');
-  const [totpCode, setTotpCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,8 +37,12 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
     setError(null);
 
     try {
-      const res = await api.stepUp(password, totpCode || undefined);
+      // Step-up authentication requires password verification only (per approved decision)
+      const res = await api.stepUp(password);
       if (res?.stepUpToken) {
+        if (res.expiresAt) {
+          useAuthStore.getState().setStepUpWindow(res.expiresAt);
+        }
         if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.auth?.setAccessToken) {
           try {
             await (window as any).bcamsDesktop.auth.setAccessToken(res.stepUpToken);
@@ -48,7 +52,7 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
         }
         onSuccess(res.stepUpToken);
       } else {
-        setError('Verification failed. Check your password or authenticator code.');
+        setError('Verification failed. Check your password.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step-up verification failed');
@@ -58,7 +62,7 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-card w-full max-w-md rounded-lg border shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center gap-3 px-6 pt-6 pb-4 border-b">
@@ -70,7 +74,7 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
-            This is a sensitive administrative action. Re-enter your credentials to verify your authorization before continuing.
+            This is a sensitive administrative action. Re-enter your account password to verify your authorization before continuing.
           </p>
 
           <div className="space-y-1.5">
@@ -86,26 +90,6 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
               disabled={isSubmitting}
               autoFocus
               className="h-10"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="step-up-totp"
-              className="text-xs font-medium text-foreground flex items-center justify-between"
-            >
-              <span>MFA Authenticator Code</span>
-              <span className="text-[10px] text-muted-foreground font-normal">If MFA is enabled</span>
-            </label>
-            <Input
-              id="step-up-totp"
-              type="text"
-              placeholder="123456"
-              maxLength={6}
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
-              disabled={isSubmitting}
-              className="h-10 tracking-widest text-center font-mono"
             />
           </div>
 
@@ -133,5 +117,26 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
         </form>
       </div>
     </div>
+  );
+}
+
+/**
+ * Centralized global StepUpModal connected to useAuthStore.
+ * Mounts in App.tsx to automatically handle any backend 403 STEP_UP_REQUIRED responses.
+ */
+export function CentralizedStepUpModal() {
+  const challenge = useAuthStore((s) => s.stepUpChallenge);
+  const resolveStepUp = useAuthStore((s) => s.resolveStepUp);
+  const cancelStepUp = useAuthStore((s) => s.cancelStepUp);
+
+  if (!challenge) return null;
+
+  return (
+    <StepUpModal
+      isOpen={true}
+      actionTitle={challenge.actionTitle}
+      onSuccess={(token) => resolveStepUp(token || '')}
+      onCancel={cancelStepUp}
+    />
   );
 }

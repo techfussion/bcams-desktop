@@ -108,20 +108,20 @@ export function DashboardPage() {
 
         const [dashboardStats, fetchedSessions, fetchedClock, fetchedCourses] = await Promise.all([
           api.getDashboardStats(scope),
-          api.getSessions(),
-          isAdmin ? api.getDailyClockRecords() : Promise.resolve([]),
-          isLecturerUser ? api.getCourses(user?.departmentId) : Promise.resolve([]),
+          api.getSessions().catch(() => []),
+          isAdmin ? api.getDailyClockRecords().catch(() => []) : Promise.resolve([]),
+          isLecturerUser ? api.getCourses(user?.departmentId).catch(() => []) : Promise.resolve([]),
         ]);
 
         if (!isMounted) return;
 
         setStats(dashboardStats);
-        setAllSessions(fetchedSessions);
-        setClockRecords(fetchedClock);
-        setMyCourses(fetchedCourses);
+        setAllSessions(fetchedSessions || []);
+        setClockRecords(fetchedClock || []);
+        setMyCourses(fetchedCourses || []);
 
-        // Only refresh sync store for roles with offline capabilities (Admin, HOD)
-        if (!isLecturerUser) {
+        // Only refresh sync store for roles with offline capabilities (HOD workstation)
+        if (isHodUser) {
           refreshSync();
         }
       } catch (err) {
@@ -184,8 +184,8 @@ export function DashboardPage() {
               {(isAdmin || isHodUser) && (
                 <StatCard
                   title={isHodUser ? 'Department Students' : 'Total Students'}
-                  value={stats.totalStudents}
-                  description={`${stats.enrollmentComplete} biometric complete`}
+                  value={stats.totalStudents ?? 0}
+                  description={`${stats.enrollmentComplete ?? 0} biometric complete`}
                   icon={<GraduationCap className="h-5 w-5 text-primary" />}
                   onClick={() => navigate('/people/students')}
                 />
@@ -195,8 +195,8 @@ export function DashboardPage() {
               {(isAdmin || isHodUser) && (
                 <StatCard
                   title={isHodUser ? 'Department Staff' : 'Total Staff'}
-                  value={stats.totalStaff}
-                  description={`${stats.totalLecturers} teaching staff`}
+                  value={stats.totalStaff ?? 0}
+                  description={`${stats.totalLecturers ?? 0} teaching staff`}
                   icon={<Users className="h-5 w-5 text-primary" />}
                   onClick={() => navigate('/people/staff')}
                 />
@@ -216,7 +216,7 @@ export function DashboardPage() {
               {/* Everyone: Active Sessions (Scoped by role) */}
               <StatCard
                 title="Active Sessions"
-                value={stats.activeSessions}
+                value={stats.activeSessions ?? stats.activeSessionsToday ?? 0}
                 description={isLecturerUser ? 'Your running classes' : isHodUser ? 'In your department' : 'Institution-wide'}
                 icon={<CalendarCheck className="h-5 w-5 text-primary" />}
                 onClick={() => navigate('/sessions')}
@@ -225,7 +225,7 @@ export function DashboardPage() {
               {/* Everyone: Today's Attendance Captures */}
               <StatCard
                 title="Today's Attendance"
-                value={stats.todayAttendance}
+                value={stats.todayAttendance ?? 0}
                 description="Verified captures today"
                 icon={<Fingerprint className="h-5 w-5 text-primary" />}
                 onClick={() => navigate('/sessions')}
@@ -235,7 +235,7 @@ export function DashboardPage() {
               {isAdmin && (
                 <StatCard
                   title="Today's Clock-Ins"
-                  value={stats.todayClockIns}
+                  value={stats.todayClockIns ?? stats.gateAttendanceCountToday ?? 0}
                   description="Staff gate attendance"
                   icon={<Clock className="h-5 w-5 text-primary" />}
                   onClick={() => navigate('/gate/records')}
@@ -246,17 +246,17 @@ export function DashboardPage() {
               {/* Everyone: Average Attendance Rate */}
               <StatCard
                 title="Avg Attendance"
-                value={`${stats.averageAttendanceRate}%`}
+                value={`${stats.averageAttendanceRate ?? 0}%`}
                 description="Current academic session"
                 icon={<BarChart3 className="h-5 w-5 text-primary" />}
                 onClick={() => navigate('/reports')}
               />
 
-              {/* Super Admin & HOD: Local Client Synchronization Status */}
-              {(isAdmin || isHodUser) && (
+              {/* HOD ONLY: Local Client Synchronization Status (Removed for Super Admin per Chunk 2) */}
+              {isHodUser && (
                 <StatCard
                   title="Pending Sync"
-                  value={stats.pendingSyncEvents}
+                  value={stats.pendingSyncEvents || 0}
                   description="Local offline changes"
                   icon={<AlertTriangle className="h-5 w-5 text-warning" />}
                 />
@@ -390,9 +390,9 @@ export function DashboardPage() {
                 </Card>
               )}
 
-              {/* For Super Admin & HOD ONLY: Local Client Synchronization Widget */}
-              {/* Section 5 & 9: LECTURERS DO NOT GET SYNCHRONIZATION UI */}
-              {(isAdmin || isHodUser) && (
+              {/* For HOD ONLY: Local Client Synchronization Widget */}
+              {/* Section 4: Super Admin does not have offline functionality; widget removed for Super Admin */}
+              {isHodUser && (
                 <Card>
                   <CardHeader>
                     <CardTitle>Local Client Synchronization</CardTitle>

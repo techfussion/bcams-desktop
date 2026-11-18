@@ -40,6 +40,14 @@ interface AuthState {
   clearSessionExpiredReason: () => void;
   setStepUpWindow: (expiresAtSeconds: number) => void;
   isStepUpActive: () => boolean;
+  stepUpChallenge: {
+    actionTitle: string;
+    resolve: (stepUpToken: string) => void;
+    reject: (err: any) => void;
+  } | null;
+  requestStepUp: (actionTitle?: string) => Promise<string>;
+  resolveStepUp: (stepUpToken: string) => void;
+  cancelStepUp: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -51,6 +59,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   sessionExpiredReason: null,
   stepUpUntil: null,
   stepUpHardCapAt: null,
+  stepUpChallenge: null,
 
   login: async (credentials) => {
     set({ isLoading: true, mfaPending: null });
@@ -196,5 +205,54 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!stepUpUntil || now >= stepUpUntil) return false;
     if (stepUpHardCapAt && now >= stepUpHardCapAt) return false;
     return true;
+  },
+
+  requestStepUp: (actionTitle = 'Sensitive Administrative Action') => {
+    const existing = get().stepUpChallenge;
+    if (existing) {
+      // Re-use current pending challenge promise if multiple requests hit 403 simultaneously
+      return new Promise<string>((resolve, reject) => {
+        const origResolve = existing.resolve;
+        const origReject = existing.reject;
+        existing.resolve = (tok) => {
+          origResolve(tok);
+          resolve(tok);
+        };
+        existing.reject = (err) => {
+          origReject(err);
+          reject(err);
+        };
+      });
+    }
+
+    return new Promise<string>((resolve, reject) => {
+      set({
+        stepUpChallenge: {
+          actionTitle,
+          resolve: (token) => {
+            set({ stepUpChallenge: null });
+            resolve(token);
+          },
+          reject: (err) => {
+            set({ stepUpChallenge: null });
+            reject(err);
+          },
+        },
+      });
+    });
+  },
+
+  resolveStepUp: (stepUpToken: string) => {
+    const challenge = get().stepUpChallenge;
+    if (challenge) {
+      challenge.resolve(stepUpToken);
+    }
+  },
+
+  cancelStepUp: () => {
+    const challenge = get().stepUpChallenge;
+    if (challenge) {
+      challenge.reject(new Error('Step-up authentication cancelled by user'));
+    }
   },
 }));

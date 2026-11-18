@@ -56,15 +56,19 @@ export function GateRecordsPage() {
   const isAdmin = isSuperAdmin(user);
 
   const loadData = async () => {
+    if (!isAdmin) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const scopeDeptId = deptFilter === 'all' ? undefined : deptFilter;
       const [deptsData, recordsData] = await Promise.all([
-        api.getDepartments(),
-        api.getDailyClockRecords(scopeDeptId),
+        api.getDepartments().catch(() => []),
+        api.getDailyClockRecords(scopeDeptId).catch(() => []),
       ]);
-      setDepartments(deptsData);
-      setRecords(recordsData);
+      setDepartments(deptsData || []);
+      setRecords(recordsData || []);
     } catch (err) {
       console.error('Failed to load gate records:', err);
       toast.error('Failed to load gate attendance records');
@@ -216,6 +220,19 @@ export function GateRecordsPage() {
       },
     },
   ];
+
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col h-full overflow-hidden">
+        <Header title="Gate Attendance Ledger" />
+        <div className="flex-1 p-6">
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-6 text-center text-xs text-amber-800">
+            Access to institutional gate attendance records is restricted to Super Administrators.
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return <PageSkeleton />;

@@ -189,7 +189,7 @@ export function LecturersPage() {
         { header: 'Designation', accessor: l => l.designation || 'Lecturer' },
         { header: 'Department', accessor: l => l.departmentName },
         { header: 'Linked Staff ID', accessor: l => l.staffPersonId || 'STF-DIRECT' },
-        { header: 'Assigned Courses', accessor: l => l.assignedCourses.map(c => c.courseCode).join(', ') },
+        { header: 'Assigned Courses', accessor: l => (l.assignedCourses || []).map(c => c.courseCode).join(', ') },
         { header: 'Biometric Status', accessor: l => l.biometricStatus },
         { header: 'Contact Email', accessor: l => l.contactEmail || '—' },
       ]);
@@ -270,7 +270,7 @@ export function LecturersPage() {
 
       setLecturers(prev => prev.map(l => l.id === lecturerForAssign.id ? {
         ...l,
-        assignedCourses: [...l.assignedCourses.filter(ac => ac.courseId !== selectedCourseId), newAssignment],
+        assignedCourses: [...(l.assignedCourses || []).filter(ac => ac.courseId !== selectedCourseId), newAssignment],
       } : l));
 
       toast.success(`Assigned ${crs?.code} to ${lecturerForAssign.fullName} as ${isPrimaryRole ? 'Primary Lecturer' : 'Approved Substitute'}`);
@@ -326,8 +326,8 @@ export function LecturersPage() {
       header: 'Assigned Courses',
       render: (l) => (
         <div className="flex flex-wrap gap-1 max-w-[260px]">
-          {l.assignedCourses.length > 0 ? (
-            l.assignedCourses.map((c) => (
+          {(l.assignedCourses || []).length > 0 ? (
+            (l.assignedCourses || []).map((c) => (
               <Badge
                 key={c.id || c.courseCode}
                 variant="outline"
