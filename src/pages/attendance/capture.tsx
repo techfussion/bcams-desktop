@@ -1,23 +1,12 @@
 /**
  * Active Attendance Capture Workspace
- * 
- * Capturer-specific operational workspace.
- * Accessible exclusively to Student Session Capturers.
- * 
- * Enforces:
- * - Local scanner hardware status, network connection, and synchronization
- * - Student Capturer self-attendance processing (Section 47)
- * - Anti-duplicate scan detection & non-override rule (Addendum 1)
- * - Geofence teaching area verification
- * - Session Closure requiring biometric verification of the SAME lecturer who authorized start (Section 21)
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/header';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { SessionStatusBadge, ScannerStatusIndicator, ConnectionIndicator } from '@/components/common/status-indicators';
+import { ScannerStatusIndicator, ConnectionIndicator } from '@/components/common/status-indicators';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { PageSkeleton } from '@/components/common/empty-error-states';
 import { RoleGuard } from '@/components/common/role-guard';
@@ -30,15 +19,15 @@ import { formatTime, cn } from '@/lib/utils';
 import { isSessionCapturer } from '@/lib/permissions';
 import { validateGeofenceAgainstPolicy } from '@/services/geolocation-service';
 import type {
-  Session, CaptureResult, ScannerState, GeofenceStatus, AttendanceEvent,
-  Course, Lecturer, SessionAuthorizationType, Policy,
+  Session, CaptureResult, ScannerState, GeofenceStatus,
+  Course, Lecturer, SessionAuthorizationType
 } from '@/types';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Fingerprint, CheckCircle2, XCircle, AlertTriangle, Copy,
-  MapPin, MapPinOff, WifiOff, ArrowLeft, StopCircle, RotateCcw,
-  Users, Clock, UserCheck, ShieldCheck, RefreshCw, Plus, Play,
+  WifiOff, StopCircle, RotateCcw,
+  Clock, UserCheck, ShieldCheck, RefreshCw, Plus, Play,
 } from 'lucide-react';
 
 type CapturePhase = 'ready' | 'scanning' | 'processing' | 'result';
@@ -275,8 +264,8 @@ export function AttendanceCapturePage() {
             res.reason === 'GEOFENCE_REJECTED' || res.status === 'GEOFENCE_REJECTED'
               ? 'geofence_rejected'
               : res.reason === 'NOT_ENROLLED' || res.status === 'NOT_ENROLLED'
-              ? 'no_match'
-              : 'error';
+                ? 'no_match'
+                : 'error';
 
           setLastResult({
             type: failType,
@@ -405,24 +394,35 @@ export function AttendanceCapturePage() {
     );
   }
 
+  // Shared UI class names (presentation only)
+  const btnBase = 'h-11 px-5 rounded-[10px] text-[13px] font-semibold gap-2';
+  const btnPrimary = `${btnBase} bg-primary hover:bg-primary-600 text-white`;
+  const btnOutline = `${btnBase} border-slate-300 text-slate-700`;
+  const offlineBanner = (
+    <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 flex items-center gap-3 text-amber-900 text-xs font-medium">
+      <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
+      <span>Desktop class attendance capture is online only. Please connect to campus network.</span>
+    </div>
+  );
+
   const renderInitiateModal = () => (
     <Dialog open={isInitiateModalOpen} onOpenChange={setIsInitiateModalOpen}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base text-foreground">
+      <DialogContent className="sm:max-w-lg p-0 gap-0 overflow-hidden rounded-xl border-slate-300">
+        <DialogHeader className="px-7 pt-5 pb-4 text-left space-y-0">
+          <DialogTitle className="flex items-center gap-2 text-xl text-slate-800 font-bold">
             <Plus className="h-5 w-5 text-primary" />
-            Initiate Class Session — Lecturer Authorization
+            Initiate Class Session
           </DialogTitle>
-          <DialogDescription className="text-xs">
+          <DialogDescription className="text-[13px] text-slate-600 mt-1">
             Class session creation requires biometric verification by the course's designated lecturer or an approved substitute.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2 text-xs">
+        <div className="space-y-4 px-7 py-4 text-xs text-slate-700">
           <div className="space-y-1.5">
-            <label className="font-semibold text-foreground">1. Select Eligible Course</label>
+            <label className="font-semibold text-slate-800">1. Select Eligible Course</label>
             <Select value={initCourseCode} onValueChange={setInitCourseCode}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-11 text-[13px] rounded-[10px] border-slate-300">
                 <SelectValue placeholder="Choose course..." />
               </SelectTrigger>
               <SelectContent>
@@ -436,24 +436,29 @@ export function AttendanceCapturePage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="font-semibold text-foreground">2. Lecture Venue</label>
+            <label className="font-semibold text-slate-800">2. Lecture Venue</label>
             <Input
               value={initVenue}
               onChange={e => setInitVenue(e.target.value)}
               placeholder="e.g. LT-101, Hall B..."
-              className="h-9 text-xs"
+              className="h-11 text-[13px] rounded-[10px] border-slate-300"
             />
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="font-semibold text-foreground">3. Authorizing Lecturer</label>
-              <Badge variant={initAuthRole === 'primary' ? 'default' : 'secondary'} className="text-[10px] capitalize">
+              <label className="font-semibold text-slate-800">3. Authorizing Lecturer</label>
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize',
+                  initAuthRole === 'primary' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                )}
+              >
                 {initAuthRole.replace('_', ' ')}
-              </Badge>
+              </span>
             </div>
             <Select value={initLecturerId} onValueChange={setInitLecturerId}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-11 text-[13px] rounded-[10px] border-slate-300">
                 <SelectValue placeholder="Select authorizing lecturer..." />
               </SelectTrigger>
               <SelectContent>
@@ -466,31 +471,31 @@ export function AttendanceCapturePage() {
             </Select>
           </div>
 
-          <div className="p-3 bg-slate-50 border border-border rounded-lg space-y-2">
+          <div className="p-3.5 border border-slate-200 rounded-lg space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-medium text-muted-foreground">Geofence Perimeter Status:</span>
-              <Badge variant="outline" className="border-emerald-300 text-emerald-800 bg-emerald-50 text-[10px]">
+              <span className="font-medium text-slate-600">Geofence Perimeter Status</span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                 Inside Venue Geofence (Verified)
-              </Badge>
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-medium text-muted-foreground">Biometric Sensor Status:</span>
-              <span className="text-emerald-700 font-semibold flex items-center gap-1">
+              <span className="font-medium text-slate-600">Biometric Sensor Status</span>
+              <span className="text-emerald-800 font-semibold flex items-center gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Sensor Ready
               </span>
             </div>
           </div>
         </div>
 
-        <DialogFooter className="pt-2">
-          <Button variant="outline" size="sm" onClick={() => setIsInitiateModalOpen(false)}>
+        <DialogFooter className="px-7 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-row items-center justify-end gap-2.5 sm:space-x-0">
+          <Button variant="outline" size="sm" onClick={() => setIsInitiateModalOpen(false)} className={btnOutline}>
             Cancel
           </Button>
           <Button
             size="sm"
             disabled={isAuthorizingStart || !initCourseCode || !initLecturerId}
             onClick={handleInitiateSession}
-            className="bg-primary hover:bg-primary-600 text-white gap-1.5"
+            className={`${btnPrimary} disabled:bg-slate-200 disabled:text-slate-500`}
           >
             <Fingerprint className="h-4 w-4" />
             {isAuthorizingStart ? 'Verifying Lecturer...' : 'Authorize & Start Session'}
@@ -502,26 +507,17 @@ export function AttendanceCapturePage() {
 
   if (!session) {
     return (
-      <div className="flex flex-col min-h-full bg-slate-50/50">
+      <div className="flex flex-col min-h-full bg-slate-50">
         <Header
           title="Session Capture Terminal"
           subtitle={`Student Capturer: ${user?.fullName || 'Student Capturer'} | Operational capture station`}
           actions={
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => syncNow()}
-                className="gap-2 text-xs"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
+            <div className="flex items-center gap-2.5">
+              <Button variant="outline" size="sm" onClick={() => syncNow()} className={btnOutline}>
+                <RefreshCw className="h-4 w-4" />
                 Sync Station
               </Button>
-              <Button
-                size="sm"
-                onClick={() => setIsInitiateModalOpen(true)}
-                className="gap-1.5 bg-primary hover:bg-primary-600 text-white text-xs font-semibold"
-              >
+              <Button size="sm" onClick={() => setIsInitiateModalOpen(true)} className={btnPrimary}>
                 <Plus className="h-4 w-4" />
                 Initiate Class Session
               </Button>
@@ -529,30 +525,27 @@ export function AttendanceCapturePage() {
           }
         />
 
-        <div className="flex-1 p-6 space-y-6 max-w-4xl mx-auto w-full">
-          {connection === 'offline' && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-amber-900 text-xs font-medium">
-              <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
-              <span>Desktop class attendance capture is online only. Please connect to campus network.</span>
-            </div>
-          )}
+        <div className="flex-1 px-8 py-6 space-y-5 max-w-[1000px] mx-auto w-full">
+          {connection === 'offline' && offlineBanner}
 
           {sessionClosedSummary && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex items-start justify-between">
-              <div>
-                <p className="font-bold text-sm flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  Session Closed Successfully — {sessionClosedSummary.courseCode}
-                </p>
-                <p className="text-xs text-emerald-800 mt-1">
-                  Closed by authorizing lecturer ({sessionClosedSummary.lecturerName}) with {sessionClosedSummary.attendanceCount} total student attendance captures recorded.
-                </p>
+            <div className="p-4 rounded-xl bg-white border border-slate-200 text-slate-800 flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="h-5 w-5 text-primary mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-bold text-sm">
+                    Session Closed Successfully — {sessionClosedSummary.courseCode}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Closed by authorizing lecturer ({sessionClosedSummary.lecturerName}) with {sessionClosedSummary.attendanceCount} total student attendance captures recorded.
+                  </p>
+                </div>
               </div>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setSessionClosedSummary(null)}
-                className="text-xs border-emerald-300 text-emerald-900"
+                className={btnOutline}
               >
                 Dismiss
               </Button>
@@ -560,22 +553,22 @@ export function AttendanceCapturePage() {
           )}
 
           {activeSessions.length > 0 && (
-            <Card className="border border-border bg-white shadow-sm">
-              <CardContent className="p-5 space-y-3">
+            <Card className="border border-slate-200 bg-white shadow-none rounded-xl">
+              <CardContent className="p-5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Active Class Sessions in Progress ({activeSessions.length})
                   </h3>
-                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                     Live
-                  </Badge>
+                  </span>
                 </div>
-                <div className="divide-y divide-border">
+                <div className="divide-y divide-slate-200">
                   {activeSessions.map(s => (
-                    <div key={s.id} className="py-3 flex items-center justify-between">
+                    <div key={s.id} className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <p className="font-semibold text-sm text-foreground">{s.courseCode} — {s.courseTitle}</p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="font-semibold text-sm text-slate-800">{s.courseCode} — {s.courseTitle}</p>
+                        <p className="text-xs text-slate-600 mt-0.5">
                           Lecturer: {s.lecturerName} • Venue: {s.venue} • {s.attendanceCount} captured
                         </p>
                       </div>
@@ -585,9 +578,9 @@ export function AttendanceCapturePage() {
                           setSession(s);
                           setSessionClosedSummary(null);
                         }}
-                        className="bg-primary hover:bg-primary-600 text-white text-xs gap-1.5"
+                        className={btnPrimary}
                       >
-                        <Play className="h-3.5 w-3.5" />
+                        <Play className="h-4 w-4" />
                         Resume Capture
                       </Button>
                     </div>
@@ -597,27 +590,23 @@ export function AttendanceCapturePage() {
             </Card>
           )}
 
-          <Card className="border-2 border-dashed border-primary/30 bg-white/70 shadow-sm text-center p-8">
-            <CardContent className="space-y-4 flex flex-col items-center justify-center">
-              <div className="w-16 h-16 rounded-2xl bg-primary-50 text-primary flex items-center justify-center">
-                <Fingerprint className="h-8 w-8" />
-              </div>
-              <div className="max-w-md">
-                <h2 className="text-lg font-bold text-foreground">Initiate Class Session</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Ready to capture attendance? Select an eligible course offering and have the assigned lecturer biometrically authorize the session with their fingerprint.
-                </p>
-              </div>
-              <Button
-                size="lg"
-                onClick={() => setIsInitiateModalOpen(true)}
-                className="bg-primary hover:bg-primary-600 text-white text-sm font-semibold gap-2 px-6 shadow-sm"
-              >
-                <Plus className="h-4 w-4" />
-                Initiate New Class Session
-              </Button>
-            </CardContent>
-          </Card>
+          <div className="rounded-xl border-[1.5px] border-dashed border-slate-400 bg-white px-8 py-10 flex flex-col items-center text-center">
+            <div className="h-24 w-24 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-5">
+              <Fingerprint className="h-12 w-12 text-primary" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-800">Initiate Class Session</h2>
+            <p className="text-[13px] text-slate-600 mt-1.5 max-w-md leading-relaxed">
+              Select an eligible course offering and have the assigned lecturer biometrically authorize the session with their fingerprint.
+            </p>
+            <Button
+              size="lg"
+              onClick={() => setIsInitiateModalOpen(true)}
+              className="mt-5 h-[52px] px-7 rounded-[10px] bg-primary hover:bg-primary-600 text-white text-sm font-semibold gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Initiate New Class Session
+            </Button>
+          </div>
         </div>
 
         {renderInitiateModal()}
@@ -626,13 +615,13 @@ export function AttendanceCapturePage() {
   }
 
   return (
-    <div className="flex flex-col min-h-full bg-slate-50/50">
+    <div className="flex flex-col min-h-full bg-slate-50">
       {/* Capturer Header */}
       <Header
         title={`Live Attendance Capture • ${session.courseCode}`}
         subtitle={`Student Capturer: ${user?.fullName || 'Student Capturer'} | Venue: ${session.venue || 'Allocated Hall'}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {activeSessions.length > 1 && (
               <Select
                 value={session.id}
@@ -641,7 +630,7 @@ export function AttendanceCapturePage() {
                   if (s) setSession(s);
                 }}
               >
-                <SelectTrigger className="h-8 text-xs w-[160px]">
+                <SelectTrigger className="h-11 text-[13px] w-[170px] rounded-[10px] border-slate-300">
                   <SelectValue placeholder="Switch Session" />
                 </SelectTrigger>
                 <SelectContent>
@@ -653,32 +642,22 @@ export function AttendanceCapturePage() {
                 </SelectContent>
               </Select>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsInitiateModalOpen(true)}
-              className="gap-1.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
+            <Button variant="outline" size="sm" onClick={() => setIsInitiateModalOpen(true)} className={btnOutline}>
+              <Plus className="h-4 w-4" />
               New Session
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => syncNow()}
-              className="gap-2 text-xs"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
+            <Button variant="outline" size="sm" onClick={() => syncNow()} className={btnOutline}>
+              <RefreshCw className="h-4 w-4" />
               Sync Station
             </Button>
             <Button
-              variant="destructive"
+              variant="outline"
               size="sm"
               onClick={() => {
                 setCloseErrorMessage(null);
                 setIsCloseModalOpen(true);
               }}
-              className="gap-1.5 text-xs font-semibold"
+              className={`${btnBase} border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800`}
             >
               <StopCircle className="h-4 w-4" />
               Close Session
@@ -687,77 +666,64 @@ export function AttendanceCapturePage() {
         }
       />
 
-      <div className="flex-1 p-6 space-y-4 max-w-6xl mx-auto w-full">
-        {connection === 'offline' && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-amber-900 text-xs font-medium">
-            <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
-            <span>Desktop class attendance capture is online only. Please connect to campus network.</span>
-          </div>
-        )}
+      <div className="flex-1 px-8 py-6 space-y-5 max-w-[1120px] mx-auto w-full">
+        {connection === 'offline' && offlineBanner}
 
         {/* Workstation Hardware & Telemetry Bar (Section 22 & 23) */}
-        <div className="bg-white border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700">
-                <Fingerprint className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground font-medium">Workstation Sensor</p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <ScannerStatusIndicator connected={scannerState !== 'disconnected'} />
-                </div>
+        <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-5">
+            <div>
+              <p className="text-[11px] text-slate-500 font-medium">Workstation Sensor</p>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <ScannerStatusIndicator connected={scannerState !== 'disconnected'} />
               </div>
             </div>
 
-            <div className="h-8 w-px bg-border" />
+            <div className="h-8 w-px bg-slate-200" />
 
             <div>
-              <p className="text-xs text-muted-foreground font-medium">Local Network</p>
+              <p className="text-[11px] text-slate-500 font-medium">Local Network</p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <ConnectionIndicator status={connection} />
-                <span className="text-xs font-semibold text-foreground capitalize">{connection}</span>
+                <span className="text-xs font-semibold text-slate-800 capitalize">{connection}</span>
               </div>
             </div>
 
-            <div className="h-8 w-px bg-border" />
+            <div className="h-8 w-px bg-slate-200" />
 
             <div>
-              <p className="text-xs text-muted-foreground font-medium">Queue Synchronization</p>
-              <p className="text-xs font-semibold text-foreground mt-0.5">
+              <p className="text-[11px] text-slate-500 font-medium">Queue Synchronization</p>
+              <p className="text-xs font-semibold text-slate-800 mt-0.5">
                 {pendingEvents > 0 ? `${pendingEvents} pending sync` : 'All events synced'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-md text-xs font-mono">
-              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Timeout: {session.maxDurationMinutes || 120}m max</span>
-            </div>
-            <Badge variant="outline" className="border-emerald-300 text-emerald-800 bg-emerald-50 font-mono text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-mono text-slate-600">
+              <Clock className="h-3.5 w-3.5" />
+              Timeout: {session.maxDurationMinutes || 120}m max
+            </span>
+            <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-mono text-slate-600">
               Venue: {session.venue || 'Lecture Hall A'}
-            </Badge>
+            </span>
           </div>
         </div>
 
         {/* Main Capture Zone */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Scanner Interaction Card */}
           <div className="lg:col-span-2">
-            <Card className="border-2 border-primary/20 shadow-md bg-white">
+            <Card className="border border-slate-200 shadow-none bg-white rounded-xl h-full">
               <CardContent className="p-8 flex flex-col items-center justify-center min-h-[380px] text-center">
                 {capturePhase === 'ready' && (
                   <div className="space-y-4">
-                    <div className="relative inline-block">
-                      <div className="w-24 h-24 rounded-full bg-primary-50 text-primary border border-primary/20 flex items-center justify-center hover:scale-105 transition-transform">
-                        <Fingerprint className="h-12 w-12" />
-                      </div>
-                      <div className="absolute inset-0 rounded-full border-2 border-primary/30 animate-pulse" />
+                    <div className="h-[104px] w-[104px] rounded-full bg-emerald-50 text-primary border border-emerald-200 flex items-center justify-center mx-auto">
+                      <Fingerprint className="h-14 w-14" />
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-foreground">Ready to Scan Student Fingerprint</h2>
-                      <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                      <h2 className="text-xl font-bold text-slate-800">Ready to Scan Student Fingerprint</h2>
+                      <p className="text-[13px] text-slate-600 mt-1.5 max-w-sm mx-auto leading-relaxed">
                         Student should place their registered finger firmly on the optical scanner window.
                       </p>
                     </div>
@@ -766,7 +732,7 @@ export function AttendanceCapturePage() {
                       <Button
                         size="lg"
                         onClick={() => handleCapture(false)}
-                        className="bg-primary hover:bg-primary-600 text-white font-semibold gap-2 px-6 shadow-sm"
+                        className="h-[52px] px-7 rounded-[10px] bg-primary hover:bg-primary-600 text-white text-sm font-semibold gap-2"
                       >
                         <Fingerprint className="h-5 w-5" />
                         Capture Student Fingerprint
@@ -777,7 +743,7 @@ export function AttendanceCapturePage() {
                         variant="outline"
                         size="lg"
                         onClick={() => handleCapture(true)}
-                        className="border-primary/40 text-primary hover:bg-primary-50 font-semibold gap-2"
+                        className="h-[52px] px-7 rounded-[10px] border-emerald-300 text-primary hover:bg-emerald-50 text-sm font-semibold gap-2"
                         title="Record your own attendance as an enrolled student in this class"
                       >
                         <UserCheck className="h-5 w-5" />
@@ -789,13 +755,13 @@ export function AttendanceCapturePage() {
 
                 {capturePhase === 'scanning' && (
                   <div className="space-y-4 animate-fade-in">
-                    <div className="w-24 h-24 rounded-full bg-primary-100 text-primary flex items-center justify-center relative overflow-hidden mx-auto">
-                      <Fingerprint className="h-12 w-12" />
-                      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/30 to-transparent animate-pulse" />
+                    <div className="h-[104px] w-[104px] rounded-full bg-emerald-50 text-primary border border-emerald-200 flex items-center justify-center relative overflow-hidden mx-auto">
+                      <Fingerprint className="h-14 w-14" />
+                      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/20 to-transparent animate-pulse" />
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-foreground">Scanning Optical Sensor…</h3>
-                      <p className="text-xs text-muted-foreground mt-1">Keep finger steady until verification completes</p>
+                      <h3 className="text-xl font-bold text-slate-800">Scanning Optical Sensor…</h3>
+                      <p className="text-[13px] text-slate-600 mt-1">Keep finger steady until verification completes</p>
                     </div>
                   </div>
                 )}
@@ -810,20 +776,20 @@ export function AttendanceCapturePage() {
                         <h3 className="text-lg font-bold">Attendance Verified</h3>
                         <p className="text-base font-semibold text-emerald-900 mt-1">{lastResult.personName}</p>
                         <p className="text-xs font-mono opacity-80">{lastResult.registrationNumber} • {formatTime(lastResult.timestamp)}</p>
-                        <Badge variant="outline" className="mt-2 bg-white text-emerald-800 border-emerald-300 text-[10px]">
+                        <span className="inline-block mt-2 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200">
                           Quality Score: {lastResult.qualityScore}% • Minutiae Match
-                        </Badge>
+                        </span>
                       </div>
                     )}
 
                     {lastResult.type === 'duplicate' && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 text-amber-950 text-center">
-                        <div className="h-16 w-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-3">
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-slate-900 text-center">
+                        <div className="h-16 w-16 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center mx-auto mb-3">
                           <Copy className="h-8 w-8" />
                         </div>
                         <h3 className="text-lg font-bold">Already Recorded</h3>
                         <p className="text-base font-semibold mt-1">{lastResult.personName}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
+                        <p className="text-xs text-slate-600 mt-0.5">
                           Duplicate scan ignored. Original clock captured at {formatTime(lastResult.originalTimestamp)}.
                         </p>
                       </div>
@@ -835,8 +801,20 @@ export function AttendanceCapturePage() {
                           <XCircle className="h-8 w-8" />
                         </div>
                         <h3 className="text-lg font-bold">No Biometric Match</h3>
-                        <p className="text-xs text-muted-foreground mt-1">
+                        <p className="text-xs text-slate-600 mt-1">
                           Fingerprint template does not match any student enrolled in {session.courseCode}.
+                        </p>
+                      </div>
+                    )}
+
+                    {lastResult.type !== 'success' && lastResult.type !== 'duplicate' && lastResult.type !== 'no_match' && (
+                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-6 text-rose-950 text-center">
+                        <div className="h-16 w-16 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center mx-auto mb-3">
+                          <AlertTriangle className="h-8 w-8" />
+                        </div>
+                        <h3 className="text-lg font-bold">Capture Not Recorded</h3>
+                        <p className="text-xs text-slate-600 mt-1">
+                          {(lastResult as any).message || 'The capture could not be completed. Please try again.'}
                         </p>
                       </div>
                     )}
@@ -845,7 +823,7 @@ export function AttendanceCapturePage() {
                       <Button
                         size="sm"
                         onClick={() => setCapturePhase('ready')}
-                        className="bg-primary hover:bg-primary-600 text-white gap-2"
+                        className={btnPrimary}
                       >
                         <RotateCcw className="h-4 w-4" />
                         Ready Next Student
@@ -859,36 +837,45 @@ export function AttendanceCapturePage() {
 
           {/* Live Recent Captures Feed */}
           <div>
-            <Card className="shadow-sm border-border bg-white h-full">
+            <Card className="shadow-none border border-slate-200 bg-white rounded-xl h-full">
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-primary" />
-                    <h3 className="font-semibold text-xs text-foreground uppercase tracking-wider">
-                      Live Class Feed • Provisional — Server Authoritative
-                    </h3>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-primary" />
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Live Class Feed
+                      </h3>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">Provisional — Server Authoritative</p>
                   </div>
-                  <Badge variant="outline" className="font-mono text-xs">
+                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-mono text-slate-600">
                     {session.attendanceCount + captureCount} / {session.enrolledCount}
-                  </Badge>
+                  </span>
                 </div>
 
-                <div className="space-y-2 max-h-[360px] overflow-y-auto">
+                <div className="border border-slate-200 rounded-lg max-h-[360px] overflow-y-auto divide-y divide-slate-200">
                   {recentCaptures.map((rc) => (
                     <div
                       key={rc.id}
-                      className="p-2.5 rounded-lg border border-border bg-slate-50/50 flex items-center justify-between text-xs hover:bg-slate-50 transition-colors"
+                      className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 transition-colors"
                     >
-                      <div>
-                        <p className="font-semibold text-foreground truncate max-w-[170px]">{rc.name}</p>
-                        <p className="text-[10px] text-muted-foreground font-mono">{rc.matric} • {rc.time}</p>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800 truncate max-w-[170px]">{rc.name}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">{rc.matric} • {rc.time}</p>
                       </div>
-                      <Badge
-                        variant={rc.type === 'success' ? 'success' : rc.type === 'duplicate' ? 'warning' : 'destructive'}
-                        className="text-[10px] uppercase font-mono"
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold',
+                          rc.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : rc.type === 'duplicate'
+                              ? 'bg-slate-100 text-slate-600'
+                              : 'bg-slate-100 text-rose-700'
+                        )}
                       >
                         {rc.type === 'success' ? 'Verified' : rc.type === 'duplicate' ? 'Duplicate' : 'No Match'}
-                      </Badge>
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -900,22 +887,22 @@ export function AttendanceCapturePage() {
 
       {/* Session Closure Modal with Same-Lecturer Verification (Section 21) */}
       <Dialog open={isCloseModalOpen} onOpenChange={setIsCloseModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base text-rose-700">
-              <StopCircle className="h-5 w-5" />
-              Close Session — Lecturer Authorization
+        <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden rounded-xl border-slate-300">
+          <DialogHeader className="px-7 pt-5 pb-4 text-left space-y-0">
+            <DialogTitle className="flex items-center gap-2 text-xl text-slate-800 font-bold">
+              <StopCircle className="h-5 w-5 text-rose-600" />
+              Close Session
             </DialogTitle>
-            <DialogDescription className="text-xs">
+            <DialogDescription className="text-[13px] text-slate-600 mt-1">
               Closing this active session requires biometric verification by the <strong>same lecturer</strong> who authorized its start ({session.lecturerName}).
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 py-2 text-xs">
-            <div className="bg-slate-50 border border-border rounded-lg p-3 space-y-1">
-              <p className="text-muted-foreground">Original Authorizing Lecturer:</p>
-              <p className="font-bold text-sm text-foreground">{session.lecturerName}</p>
-              <p className="text-[11px] text-muted-foreground font-mono">Lecturer ID: {session.lecturerId}</p>
+          <div className="space-y-3.5 px-7 py-4 text-xs text-slate-700">
+            <div className="border border-slate-200 rounded-lg p-3.5 space-y-1">
+              <p className="text-slate-500">Original Authorizing Lecturer</p>
+              <p className="font-bold text-sm text-slate-800">{session.lecturerName}</p>
+              <p className="text-[11px] text-slate-500 font-mono">Lecturer ID: {session.lecturerId}</p>
             </div>
 
             {closeErrorMessage && (
@@ -926,19 +913,19 @@ export function AttendanceCapturePage() {
             )}
 
             <div className="space-y-2">
-              <label className="font-medium text-foreground block">
-                Simulate Biometric Fingerprint on Scanner:
+              <label className="font-semibold text-slate-800 block">
+                Simulate Biometric Fingerprint on Scanner
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={isClosingScanning}
                   onClick={() => handleVerifyLecturerForClosure(true)}
-                  className="border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs py-2 flex flex-col gap-1"
+                  className="h-auto min-h-[64px] rounded-[10px] border-slate-300 text-slate-800 hover:bg-emerald-50 text-xs py-2.5 flex flex-col gap-1 whitespace-normal"
                 >
-                  <Fingerprint className="h-4 w-4 text-emerald-600" />
+                  <Fingerprint className="h-4 w-4 text-primary" />
                   <span>Scan {session.lecturerName} (Same Lecturer)</span>
                 </Button>
                 <Button
@@ -947,7 +934,7 @@ export function AttendanceCapturePage() {
                   size="sm"
                   disabled={isClosingScanning}
                   onClick={() => handleVerifyLecturerForClosure(false)}
-                  className="border-rose-300 text-rose-800 hover:bg-rose-50 text-xs py-2 flex flex-col gap-1"
+                  className="h-auto min-h-[64px] rounded-[10px] border-slate-300 text-slate-800 hover:bg-rose-50 text-xs py-2.5 flex flex-col gap-1 whitespace-normal"
                 >
                   <Fingerprint className="h-4 w-4 text-rose-600" />
                   <span>Scan Different Lecturer (Rejection Test)</span>
@@ -956,8 +943,8 @@ export function AttendanceCapturePage() {
             </div>
           </div>
 
-          <DialogFooter className="pt-2">
-            <Button variant="outline" size="sm" onClick={() => setIsCloseModalOpen(false)}>
+          <DialogFooter className="px-7 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-row items-center justify-end sm:space-x-0">
+            <Button variant="outline" size="sm" onClick={() => setIsCloseModalOpen(false)} className={btnOutline}>
               Cancel
             </Button>
           </DialogFooter>

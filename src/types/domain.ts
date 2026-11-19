@@ -127,6 +127,7 @@ export interface Staff extends Person {
   designation: string; // e.g. "Laboratory Technician", "Senior Lecturer", "Admin Officer"
   staffType?: StaffType;
   isLecturer?: boolean; // Indicates if this staff member also teaches courses
+  lecturerId?: string; // Foreign key linking to underlying Lecturer record
   isHOD?: boolean; // Indicates if this staff member is appointed Head of Department
   hodDepartmentId?: string; // Department this staff member heads
   hodDepartmentName?: string;
@@ -154,6 +155,7 @@ export interface Department {
   faculty?: string;
   hodId?: string;
   hodName?: string;
+  hodStaffId?: string;
   studentCount: number;
   lecturerCount: number;
   staffCount: number;

@@ -10,10 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MfaEnrollmentModal } from '@/components/auth/mfa-enrollment-modal';
 import {
-  Fingerprint, Eye, EyeOff,
+  Eye, EyeOff,
   DoorOpen, Loader2, ArrowRight,
 } from 'lucide-react';
-import { DevTestAccess } from '@/dev-test-access';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -82,7 +81,7 @@ export function LoginPage() {
   return (
     <div className="h-full min-h-screen w-full bg-[#FAFBFC] flex flex-col lg:flex-row overflow-y-auto select-none">
       {/* ─── LEFT PANEL: Institutional Identity ────────────────────────────── */}
-      <div className="w-full lg:w-1/2 min-h-[280px] bg-[#0F172A] p-6 sm:p-10 lg:p-14 flex flex-col justify-between text-white relative overflow-hidden order-2 lg:order-1">
+      <div className="w-full lg:w-[42%] min-h-[280px] bg-slate-700 p-6 sm:p-10 lg:p-14 flex flex-col justify-between text-white relative overflow-hidden order-2 lg:order-1">
         <svg
           className="absolute inset-0 h-full w-full pointer-events-none"
           viewBox="0 0 640 760"
@@ -99,9 +98,6 @@ export function LoginPage() {
         </svg>
 
         <div className="relative z-10 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center">
-            <Fingerprint className="h-5 w-5 text-slate-700" />
-          </div>
           <span className="text-lg font-semibold tracking-tight">BCAMS</span>
         </div>
 
@@ -115,15 +111,12 @@ export function LoginPage() {
         </div>
 
         <div className="relative z-10 flex items-center justify-between text-xs text-slate-300">
-          <span>v1.0</span>
-          <div data-testid="dashboard-preview-placeholder" className="hidden" aria-hidden="true">
-            Dashboard Preview Asset Placeholder
-          </div>
+          <span>Powered by <span className='text-primary-400'>OAKMONT SOLUTIONS</span></span>
         </div>
       </div>
 
       {/* ─── RIGHT PANEL: Authentication Form ──────────────────────────────── */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-12 order-1 lg:order-2">
+      <div className="w-full lg:w-[58%] flex items-center justify-center p-6 sm:p-10 lg:p-12 order-1 lg:order-2">
         <div className="w-full max-w-md space-y-6">
           <div className="space-y-1.5">
             <span className="text-[10px] font-mono tracking-widest text-muted-foreground uppercase">

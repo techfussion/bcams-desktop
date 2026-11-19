@@ -92,10 +92,16 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     if (geoPolicy) {
       if (typeof geoPolicy.value === 'object' && geoPolicy.value !== null) {
         const val = geoPolicy.value as PolicyGeofenceValue;
-        if (typeof val.latitude === 'number' && typeof val.longitude === 'number') {
-          setSavedGeofence(val);
+        const lat = Number(val.latitude);
+        const lon = Number(val.longitude);
+        if (!isNaN(lat) && !isNaN(lon) && val.latitude !== null && val.longitude !== null) {
+          setSavedGeofence({
+            ...val,
+            latitude: lat,
+            longitude: lon,
+          });
         }
-        if (val.radiusMeters) setGeofenceRadius(val.radiusMeters);
+        if (val.radiusMeters) setGeofenceRadius(Number(val.radiusMeters));
       } else if (typeof geoPolicy.value === 'number') {
         setGeofenceRadius(geoPolicy.value);
       }
@@ -168,6 +174,9 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
       });
       await onRefresh();
     } catch (err: any) {
+      if (err?.code === 'STEP_UP_CANCELLED') {
+        return;
+      }
       toast({
         title: 'Save Failed',
         description: err?.message || 'Failed to persist geofence configuration',

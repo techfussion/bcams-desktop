@@ -5,10 +5,18 @@
  * requiring step-up verification (@RequireStepUp on backend).
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -24,7 +32,13 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen) {
+      setPassword('');
+      setError(null);
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,17 +76,24 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-card w-full max-w-md rounded-lg border shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-6 pt-6 pb-4 border-b">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Verify to continue</h3>
-            <p className="text-xs text-muted-foreground">{actionTitle}</p>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onCancel(); }}>
+      <DialogContent
+        className="sm:max-w-md z-[110]"
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold text-foreground">
+            Step-Up Re-Authentication
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Verify to continue
+          </DialogDescription>
+          <div className="text-xs text-muted-foreground font-medium">
+            {actionTitle}
           </div>
-        </div>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
           <p className="text-xs text-muted-foreground leading-relaxed">
             This is a sensitive administrative action. Re-enter your account password to verify your authorization before continuing.
           </p>
@@ -99,7 +120,7 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-end gap-3">
+          <DialogFooter className="pt-2">
             <Button type="button" variant="outline" className="h-10 px-5" onClick={onCancel} disabled={isSubmitting}>
               Cancel
             </Button>
@@ -113,10 +134,10 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
                 'Confirm & Proceed'
               )}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

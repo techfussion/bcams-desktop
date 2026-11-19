@@ -564,11 +564,31 @@ export class RealApiClient implements BcamsApi {
   // ─── DEPARTMENTS ────────────────────────────────────────────────────────
 
   async getDepartments(): Promise<Department[]> {
-    return this.request('/departments');
+    const raw = await this.request<any[]>('/departments');
+    return (raw || []).map((d: any) => ({
+      ...d,
+      hodId: d.hodId || d.hod?.id,
+      hodName: d.hodName || d.hod?.fullName || (d.hod ? `${d.hod.title ? `${d.hod.title} ` : ''}${d.hod.fullName}` : undefined),
+      hodStaffId: d.hodStaffId || d.hod?.staffNumber || d.hod?.staffId,
+      studentCount: d.studentCount ?? d._count?.students ?? 0,
+      lecturerCount: d.lecturerCount ?? d._count?.lecturers ?? 0,
+      staffCount: d.staffCount ?? d._count?.staff ?? 0,
+      courseCount: d.courseCount ?? d._count?.courses ?? 0,
+    }));
   }
 
   async getDepartment(id: string): Promise<Department> {
-    return this.request(`/departments/${id}`);
+    const d = await this.request<any>(`/departments/${id}`);
+    return {
+      ...d,
+      hodId: d.hodId || d.hod?.id,
+      hodName: d.hodName || d.hod?.fullName || (d.hod ? `${d.hod.title ? `${d.hod.title} ` : ''}${d.hod.fullName}` : undefined),
+      hodStaffId: d.hodStaffId || d.hod?.staffNumber || d.hod?.staffId,
+      studentCount: d.studentCount ?? d._count?.students ?? 0,
+      lecturerCount: d.lecturerCount ?? d._count?.lecturers ?? 0,
+      staffCount: d.staffCount ?? d._count?.staff ?? 0,
+      courseCount: d.courseCount ?? d._count?.courses ?? 0,
+    };
   }
 
   async createDepartment(department: Partial<Department>): Promise<Department> {

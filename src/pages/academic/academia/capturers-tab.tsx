@@ -263,7 +263,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                               accountId: (student as any).userAccountId || (student as any).accountId || undefined,
                               personId: student.personId,
                               username: student.matricNumber,
-                              role: 'CAPTURER',
+                              role: 'STUDENT',
                               fullName: student.fullName,
                               status: student.status || 'ACTIVE',
                               departmentId: student.departmentId,

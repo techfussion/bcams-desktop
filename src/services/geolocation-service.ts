@@ -30,49 +30,79 @@ export async function captureCurrentCoordinates(): Promise<LocationCaptureResult
     };
   }
 
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          success: true,
-          coords: {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          },
-        });
-      },
-      (error) => {
-        let code: NonNullable<LocationCaptureResult['error']>['code'] = 'UNKNOWN';
-        let message = error.message || 'Failed to capture geolocation.';
+  const queryPosition = (options: PositionOptions): Promise<GeolocationPosition> => {
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    });
+  };
 
-        switch (error.code) {
-          case 1: // PERMISSION_DENIED
-            code = 'PERMISSION_DENIED';
-            message = 'Location access was denied. Please grant location permissions in your system settings.';
-            break;
-          case 2: // POSITION_UNAVAILABLE
-            code = 'POSITION_UNAVAILABLE';
-            message = 'Current location coordinates could not be determined by device hardware.';
-            break;
-          case 3: // TIMEOUT
-            code = 'TIMEOUT';
-            message = 'Location request timed out. Please check device connectivity and retry.';
-            break;
-        }
-
-        resolve({
-          success: false,
-          error: { code, message },
-        });
+  try {
+    // Attempt 1: High accuracy (GPS hardware or precise sensor) with 6-second timeout
+    const position = await queryPosition({
+      enableHighAccuracy: true,
+      timeout: 6000,
+      maximumAge: 0,
+    });
+    return {
+      success: true,
+      coords: {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy,
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
+    };
+  } catch (err: any) {
+    // If permission denied, do not retry
+    if (err?.code === 1) {
+      return {
+        success: false,
+        error: {
+          code: 'PERMISSION_DENIED',
+          message: 'Location access was denied. Please grant location permissions in your system settings.',
+        },
+      };
+    }
+
+    // Attempt 2: Standard network/Wi-Fi positioning fallback with 8-second timeout
+    try {
+      const position = await queryPosition({
+        enableHighAccuracy: false,
+        timeout: 8000,
+        maximumAge: 300000,
+      });
+      return {
+        success: true,
+        coords: {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+        },
+      };
+    } catch (fallbackErr: any) {
+      let code: NonNullable<LocationCaptureResult['error']>['code'] = 'UNKNOWN';
+      let message = fallbackErr?.message || 'Failed to capture geolocation.';
+
+      switch (fallbackErr?.code) {
+        case 1:
+          code = 'PERMISSION_DENIED';
+          message = 'Location access was denied. Please grant location permissions in your system settings.';
+          break;
+        case 2:
+          code = 'POSITION_UNAVAILABLE';
+          message = 'Current location coordinates could not be determined by device hardware.';
+          break;
+        case 3:
+          code = 'TIMEOUT';
+          message = 'Location request timed out. Please check device connectivity and retry.';
+          break;
       }
-    );
-  });
+
+      return {
+        success: false,
+        error: { code, message },
+      };
+    }
+  }
 }
 
 /**

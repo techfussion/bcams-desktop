@@ -593,7 +593,7 @@ function isNavigationAllowed(url) {
     if (parsed.protocol === 'app:' && parsed.hostname === 'app') {
       return true;
     }
-    if (parsed.protocol === 'http:' && parsed.hostname === 'localhost' && parsed.port === '5173') {
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') && parsed.port === '5173') {
       return true;
     }
     return false;

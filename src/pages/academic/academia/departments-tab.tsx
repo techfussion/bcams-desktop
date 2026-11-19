@@ -137,8 +137,9 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     if (!hodModalDept || !selectedStaffId) return;
     setIsAssigningHOD(true);
     try {
-      await api.assignHOD(selectedStaffId, hodModalDept.id);
-      const chosenStaff = staff.find(s => s.id === selectedStaffId || s.staffId === selectedStaffId);
+      const chosenStaff = staff.find(s => s.id === selectedStaffId || s.staffId === selectedStaffId || s.lecturerId === selectedStaffId);
+      const appointeeId = chosenStaff?.lecturerId || chosenStaff?.id || selectedStaffId;
+      await api.assignHOD(appointeeId, hodModalDept.id);
       toast({
         title: 'HOD Assigned',
         description: `${chosenStaff?.fullName || 'Staff'} is now Head of Department for ${hodModalDept.name}.`,
@@ -147,6 +148,9 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
       setHodModalDept(null);
       await onRefresh();
     } catch (err: any) {
+      if (err?.code === 'STEP_UP_CANCELLED') {
+        return;
+      }
       toast({
         title: 'Assignment Failed',
         description: err?.message || 'Failed to assign Head of Department',
@@ -168,8 +172,8 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     if (!deptToRemoveHOD) return;
     setIsRemovingHOD(true);
     try {
-      const staffMember = staff.find(s => s.id === deptToRemoveHOD.hodId || s.fullName === deptToRemoveHOD.hodName);
-      await api.assignHOD(staffMember?.id || 'none', deptToRemoveHOD.id, true);
+      const staffMember = staff.find(s => s.id === deptToRemoveHOD.hodId || s.lecturerId === deptToRemoveHOD.hodId || s.staffId === deptToRemoveHOD.hodStaffId || s.fullName === deptToRemoveHOD.hodName);
+      await api.assignHOD(staffMember?.lecturerId || staffMember?.id || 'none', deptToRemoveHOD.id, true);
       toast({
         title: 'HOD Removed',
         description: `Head of Department removed from ${deptToRemoveHOD.name}. Staff member identity preserved.`,
@@ -178,6 +182,9 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
       setDeptToRemoveHOD(null);
       await onRefresh();
     } catch (err: any) {
+      if (err?.code === 'STEP_UP_CANCELLED') {
+        return;
+      }
       toast({
         title: 'Error',
         description: err?.message || 'Failed to remove HOD',
@@ -195,8 +202,12 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     setStepUpOpen(true);
   };
 
-  // Eligible staff for HOD assignment (academic or any staff with staff identity)
-  const eligibleStaff = staff.filter(s => !s.isHOD || s.hodDepartmentId === hodModalDept?.id);
+  // Eligible staff for HOD assignment: strictly scoped to target department + academic/lecturer qualification (Issue 2)
+  const eligibleStaff = staff.filter(s =>
+    s.departmentId === hodModalDept?.id &&
+    (s.isLecturer || s.staffType === 'academic' || Boolean(s.lecturerId)) &&
+    (!s.isHOD || s.hodDepartmentId === hodModalDept?.id)
+  );
 
   return (
     <div className="space-y-6">
@@ -226,7 +237,7 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
       {/* Departments Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredDepartments.map((dept) => {
-          const assignedStaff = staff.find(s => s.id === dept.hodId || (dept.hodName && s.fullName === dept.hodName));
+          const assignedStaff = staff.find(s => s.id === dept.hodId || s.lecturerId === dept.hodId || s.staffId === dept.hodStaffId || (dept.hodName && s.fullName === dept.hodName));
           return (
             <Card key={dept.id} className="border border-border shadow-none rounded-xl hover:border-primary/40 transition-colors">
               <CardContent className="p-5 flex flex-col justify-between h-full space-y-4">
@@ -416,23 +427,29 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
               </div>
             )}
 
-            <div>
-              <label className="font-medium text-foreground block mb-1.5">
-                Select Staff Member *
-              </label>
-              <Select value={selectedStaffId} onValueChange={setSelectedStaffId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Search or select staff member..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {eligibleStaff.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.fullName} • {s.staffId} ({s.designation || 'Academic Staff'})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {eligibleStaff.length === 0 ? (
+              <div className="p-3 rounded-md bg-amber-50/80 border border-amber-200/80 text-amber-800 text-xs">
+                No eligible academic staff or lecturers are currently registered in this department. Register departmental staff or lecturers before assigning an HOD.
+              </div>
+            ) : (
+              <div>
+                <label className="font-medium text-foreground block mb-1.5">
+                  Select Staff Member *
+                </label>
+                <Select value={selectedStaffId} onValueChange={setSelectedStaffId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Search or select staff member..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {eligibleStaff.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.fullName} • {s.staffId} ({s.designation || 'Academic Staff'})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="p-3 rounded-md bg-slate-50 border border-slate-200/70 text-muted-foreground text-[11px] space-y-1">
               <p className="font-semibold text-foreground">Institutional Governance Policy:</p>

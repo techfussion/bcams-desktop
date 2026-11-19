@@ -92,7 +92,7 @@ export function IdleLockModal() {
             Your work is still open behind this screen. It locks after 15 minutes of inactivity.
           </p>
         </div>
-        <span className="relative text-xs text-slate-300">University Portal</span>
+        <span className="relative text-xs text-slate-300">Powered by <span className='text-primary-400'>OAKMONT SOLUTIONS</span></span>
       </div>
 
       {/* Unlock form */}
