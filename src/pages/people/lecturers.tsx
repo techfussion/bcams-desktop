@@ -104,9 +104,16 @@ export function LecturersPage() {
     loadData();
   }, [user]);
 
-  const handleLecturerCreated = (newLecturer: Lecturer) => {
-    setLecturers(prev => [newLecturer, ...prev]);
-    toast.success(`${newLecturer.fullName} was successfully registered.`);
+  const handleLecturerCreated = async (newLecturer: Lecturer) => {
+    try {
+      const created = await api.createLecturer(newLecturer);
+      setLecturers(prev => [created, ...prev]);
+      toast.success(`${newLecturer.fullName} was successfully registered.`);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to register lecturer');
+      throw err;
+    }
   };
 
   const handleLinkStaff = async (e: React.FormEvent) => {
@@ -120,28 +127,17 @@ export function LecturersPage() {
 
     setIsLinking(true);
     try {
-      const courseAssignments: LecturerAssignment[] = assignedCourseCode ? [{
-        id: `asgn-${Date.now()}`,
-        lecturerId: staff.id,
-        courseId: `course-${assignedCourseCode.toLowerCase()}`,
-        courseCode: assignedCourseCode,
-        courseTitle: `${assignedCourseCode} Lecture Offering`,
-        assignedFrom: new Date().toISOString(),
-        isPrimary: true,
-        isActive: true,
-      }] : [];
-
       const linked = await api.linkStaffToLecturer(staff.id, {
         departmentId: dept.id,
-        departmentName: dept.name,
-        assignedCourses: courseAssignments,
+        title: staff.designation || 'Lecturer',
       });
       setLecturers(prev => [linked, ...prev]);
       toast.success(`Successfully linked ${staff.fullName} as an active lecturer in ${dept.name}`);
       setIsLinkStaffModalOpen(false);
       setSelectedStaffToLink('');
-    } catch (err) {
-      toast.error('Failed to link staff member to lecturer profile');
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to link staff member to lecturer profile');
     } finally {
       setIsLinking(false);
     }
@@ -191,7 +187,7 @@ export function LecturersPage() {
         { header: 'Linked Staff ID', accessor: l => l.staffPersonId || 'STF-DIRECT' },
         { header: 'Assigned Courses', accessor: l => (l.assignedCourses || []).map(c => c.courseCode).join(', ') },
         { header: 'Biometric Status', accessor: l => l.biometricStatus },
-        { header: 'Contact Email', accessor: l => l.contactEmail || '—' },
+        { header: 'Contact Email', accessor: l => l.email || l.contactEmail || '—' },
       ]);
       const deptSuffix = effectiveExportDept && effectiveExportDept !== 'all' ? effectiveExportDept : 'All_Departments';
       downloadCSV(csv, `BCAMS_Lecturers_Registry_${deptSuffix}_${Date.now()}.csv`);
@@ -209,8 +205,8 @@ export function LecturersPage() {
     setLecturerToEdit(l);
     setEditFullName(l.fullName);
     setEditDesignation(l.designation || 'Lecturer');
-    setEditEmail(l.contactEmail || '');
-    setEditPhone(l.contactPhone || '');
+    setEditEmail(l.email || l.contactEmail || '');
+    setEditPhone(l.phone || l.contactPhone || '');
     setIsEditModalOpen(true);
   };
 
@@ -221,8 +217,11 @@ export function LecturersPage() {
     try {
       const updated = await api.updateLecturer(lecturerToEdit.id, {
         fullName: editFullName,
+        title: editDesignation,
         designation: editDesignation,
+        email: editEmail,
         contactEmail: editEmail,
+        phone: editPhone,
         contactPhone: editPhone,
       });
 
@@ -349,8 +348,8 @@ export function LecturersPage() {
       key: 'contact',
       header: 'Contact Info',
       render: (l) => (
-        <span className="text-xs text-muted-foreground font-mono truncate block max-w-[180px]" title={l.contactEmail || '—'}>
-          {l.contactEmail || '—'}
+        <span className="text-xs text-muted-foreground font-mono truncate block max-w-[180px]" title={l.email || l.contactEmail || '—'}>
+          {l.email || l.contactEmail || '—'}
         </span>
       ),
     },

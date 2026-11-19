@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import {
   Upload,
@@ -19,8 +18,6 @@ import {
   Loader2,
   Info,
   FileText,
-  Check,
-  XCircle,
 } from 'lucide-react';
 import { downloadCSV } from '@/domain';
 import { useToast } from '@/hooks';
@@ -64,17 +61,17 @@ export const COLUMN_GUIDANCE: Record<ImportEntityType, { required: string[]; opt
   },
   student: {
     required: ['matricNumber', 'fullName'],
-    optional: ['level (100-900)', 'department', 'programme', 'academicSession', 'semester (1 or 2)'],
+    optional: ['middleName', 'level (100-900)', 'department', 'programme', 'academicSession', 'semester (1 or 2)', 'email', 'phone'],
     description: 'Matriculation numbers must be unique. Re-importing existing students with progression sessions records academic level advancement.',
   },
   staff: {
     required: ['staffId', 'fullName'],
-    optional: ['designation', 'department', 'staffType (academic/non_academic)', 'email', 'phone'],
+    optional: ['middleName', 'designation', 'department', 'staffType (academic/non_academic)', 'email', 'phone'],
     description: 'Staff IDs must be unique across institutional records. Biometric enrollment must be conducted at physical capture stations.',
   },
   lecturer: {
     required: ['staffId', 'fullName'],
-    optional: ['designation', 'department', 'email', 'phone'],
+    optional: ['middleName', 'designation', 'department', 'email', 'phone'],
     description: 'Staff IDs must be unique. If the Staff ID matches an existing staff member, their institutional profile is linked to lecturer duties.',
   },
 };
@@ -125,6 +122,27 @@ function parseCSVLine(text: string): string[] {
   return result;
 }
 
+// ---------------------------------------------------------------------------
+// UI-only helpers (no import logic)
+// ---------------------------------------------------------------------------
+
+type TileTone = 'good' | 'neutral' | 'bad';
+
+const TILE_NUMBER_TONE: Record<TileTone, string> = {
+  good: 'text-primary',
+  neutral: 'text-slate-700',
+  bad: 'text-rose-700',
+};
+
+function StatTile({ label, value, tone }: { label: string; value: number; tone: TileTone }) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-3 text-center">
+      <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{label}</p>
+      <p className={`text-2xl font-bold mt-0.5 ${TILE_NUMBER_TONE[tone]}`}>{value}</p>
+    </div>
+  );
+}
+
 export function BulkImportDialog({
   open,
   onOpenChange,
@@ -151,6 +169,8 @@ export function BulkImportDialog({
   const [filterTab, setFilterTab] = useState<'all' | 'valid' | 'duplicates' | 'errors'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const handleReset = () => {
     setFileName('');
     setPreviewRows([]);
@@ -161,6 +181,9 @@ export function BulkImportDialog({
     setImportSummary(null);
     setFilterTab('all');
     setSearchQuery('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleDownloadTemplate = () => {
@@ -168,9 +191,22 @@ export function BulkImportDialog({
     toast.success(`Downloaded template: ${templateFilename}`);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleProcessFile = (file: File) => {
     if (!file) return;
+
+    // Validate file extension/type
+    const isCsv =
+      file.name.toLowerCase().endsWith('.csv') ||
+      file.type === 'text/csv' ||
+      file.type === 'application/vnd.ms-excel';
+    if (!isCsv) {
+      setFileError('Invalid file type. Please select a valid .csv spreadsheet.');
+      toast.error('Invalid file type: Please select a valid CSV spreadsheet.');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      return;
+    }
 
     setFileName(file.name);
     setIsParsing(true);
@@ -190,7 +226,15 @@ export function BulkImportDialog({
       setIsParsing(false);
     };
     reader.readAsText(file);
-    // Reset file input value so re-selecting same file triggers change
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    handleProcessFile(file);
     e.target.value = '';
   };
 
@@ -224,6 +268,7 @@ export function BulkImportDialog({
     const matricIdx = headers.findIndex(h => h.includes('matric') || h.includes('student_id') || h.includes('studentid'));
     const staffIdIdx = headers.findIndex(h => h === 'staffid' || h === 'staff_id' || h.includes('staff'));
     const nameIdx = headers.findIndex(h => h.includes('name') || h === 'fullname');
+    const middleNameIdx = headers.findIndex(h => h.includes('middle') || h === 'middlename' || h === 'middle_name');
     const levelIdx = headers.findIndex(h => h.includes('level') || h === 'lvl');
     const deptIdx = headers.findIndex(h => h.includes('dept') || h.includes('department'));
     const progIdx = headers.findIndex(h => h.includes('prog') || h.includes('programme'));
@@ -259,11 +304,14 @@ export function BulkImportDialog({
       if (entityType === 'student') {
         const matric = matricIdx >= 0 ? cols[matricIdx] : cols[0] || '';
         const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
+        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
         const lvl = levelIdx >= 0 ? Number(cols[levelIdx]) : 100;
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const prog = progIdx >= 0 ? cols[progIdx] : 'B.Sc. Computer Science';
         const session = sessionIdx >= 0 ? cols[sessionIdx] : '2026/2027';
         const semester = semesterIdx >= 0 ? Number(cols[semesterIdx]) : 1;
+        const email = emailIdx >= 0 ? cols[emailIdx].trim() : '';
+        const phone = phoneIdx >= 0 ? cols[phoneIdx].trim() : '';
 
         const cleanMatric = matric.trim();
         const cleanName = name.trim();
@@ -376,6 +424,11 @@ export function BulkImportDialog({
               programme: prog,
               academicSession: session,
               semester,
+              middleName: middleName || undefined,
+              email: email || undefined,
+              contactEmail: email || undefined,
+              phone: phone || undefined,
+              contactPhone: phone || undefined,
             },
           });
         } else {
@@ -397,12 +450,18 @@ export function BulkImportDialog({
               programme: prog,
               academicSession: session,
               semester,
+              middleName: middleName || undefined,
+              email: email || undefined,
+              contactEmail: email || undefined,
+              phone: phone || undefined,
+              contactPhone: phone || undefined,
             },
           });
         }
       } else if (entityType === 'staff') {
         const staffId = staffIdIdx >= 0 ? cols[staffIdIdx] : cols[0] || '';
         const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
+        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
         const designation = designationIdx >= 0 ? cols[designationIdx] : 'Staff Member';
         const staffTypeVal = staffTypeIdx >= 0 ? cols[staffTypeIdx].toLowerCase() : 'non_academic';
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
@@ -548,7 +607,10 @@ export function BulkImportDialog({
               departmentId: resolvedDeptId,
               departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
+              middleName: middleName || undefined,
+              email: email || undefined,
               contactEmail: email || undefined,
+              phone: phone || undefined,
               contactPhone: phone || undefined,
             },
           });
@@ -556,6 +618,7 @@ export function BulkImportDialog({
       } else if (entityType === 'lecturer') {
         const staffId = staffIdIdx >= 0 ? cols[staffIdIdx] : cols[0] || '';
         const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
+        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
         const designation = designationIdx >= 0 ? cols[designationIdx] : 'Lecturer';
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const email = emailIdx >= 0 ? cols[emailIdx].trim() : '';
@@ -705,8 +768,11 @@ export function BulkImportDialog({
               departmentId: existingStaffMember.departmentId,
               departmentCode: (existingStaffMember as any).departmentCode || resolvedDeptCode,
               departmentName: existingStaffMember.departmentName,
-              contactEmail: email || existingStaffMember.contactEmail,
-              contactPhone: phone || existingStaffMember.contactPhone,
+              middleName: middleName || (existingStaffMember as any).middleName || undefined,
+              email: email || (existingStaffMember as any).email || existingStaffMember.contactEmail,
+              contactEmail: email || existingStaffMember.contactEmail || (existingStaffMember as any).email,
+              phone: phone || (existingStaffMember as any).phone || existingStaffMember.contactPhone,
+              contactPhone: phone || existingStaffMember.contactPhone || (existingStaffMember as any).phone,
             },
           });
         } else {
@@ -726,7 +792,10 @@ export function BulkImportDialog({
               departmentId: resolvedDeptId,
               departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
+              middleName: middleName || undefined,
+              email: email || undefined,
               contactEmail: email || undefined,
+              phone: phone || undefined,
               contactPhone: phone || undefined,
             },
           });
@@ -998,8 +1067,7 @@ export function BulkImportDialog({
       });
 
       toast.success(
-        `Import completed successfully: ${successCount} record(s) processed.${
-          result?.updatedEnrollments ? ` ${result.updatedEnrollments} progression update(s).` : ''
+        `Import completed successfully: ${successCount} record(s) processed.${result?.updatedEnrollments ? ` ${result.updatedEnrollments} progression update(s).` : ''
         }`
       );
 
@@ -1009,8 +1077,8 @@ export function BulkImportDialog({
       const backendErrors = Array.isArray(err?.details?.errors)
         ? err.details.errors.map((e: any) => ({ row: e.row, identifier: e.matricNumber || e.staffNumber || e.code, reason: e.reason }))
         : Array.isArray(err?.errors)
-        ? err.errors.map((e: any) => ({ row: e.row, identifier: e.matricNumber || e.staffNumber || e.code, reason: e.reason }))
-        : [{ reason: err?.message || 'Failed to complete bulk import' }];
+          ? err.errors.map((e: any) => ({ row: e.row, identifier: e.matricNumber || e.staffNumber || e.code, reason: e.reason }))
+          : [{ reason: err?.message || 'Failed to complete bulk import' }];
 
       toast.error(err?.message || 'Failed to complete bulk import');
       setImportSummary({
@@ -1025,30 +1093,28 @@ export function BulkImportDialog({
     }
   };
 
+  const tabClass = (active: boolean) =>
+    `px-3 h-9 rounded-lg text-xs font-semibold transition-colors ${active ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:text-slate-900'
+    }`;
+
   return (
     <Dialog open={open} onOpenChange={(val) => {
       if (!val) handleReset();
       onOpenChange(val);
     }}>
-      <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col p-6">
-        <DialogHeader className="pb-3 border-b border-border">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div>
-                <DialogTitle className="text-base text-foreground font-bold">
-                  {importSummary ? 'Bulk Import Results & Summary' : title}
-                </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                  {importSummary
-                    ? 'Review the detailed outcome of the imported spreadsheet.'
-                    : description}
-                </DialogDescription>
-              </div>
-            </div>
-          </div>
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden rounded-xl border-slate-300">
+        <DialogHeader className="px-7 pt-5 pb-4 text-left space-y-0">
+          <DialogTitle className="text-xl text-slate-800 font-bold">
+            {importSummary ? 'Bulk Import Results & Summary' : title}
+          </DialogTitle>
+          <DialogDescription className="text-[13px] text-slate-600 mt-1 max-w-xl">
+            {importSummary
+              ? 'Review the detailed outcome of the imported spreadsheet.'
+              : description}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto space-y-4 py-3 text-xs">
+        <div className="flex-1 overflow-y-auto space-y-4 px-7 py-5 text-xs text-slate-700">
           {/* Security alert if violation was triggered */}
           {securityViolation && (
             <div className="bg-rose-50 border border-rose-300 rounded-lg p-3.5 flex items-start gap-3 text-rose-900">
@@ -1062,41 +1128,36 @@ export function BulkImportDialog({
 
           {/* File error alert if file reading or structure failed */}
           {fileError && (
-            <div className="bg-amber-50 border border-amber-300 rounded-lg p-3.5 flex items-start gap-3 text-amber-900">
-              <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="bg-slate-50 border border-slate-300 rounded-lg p-3.5 flex items-start gap-3 text-slate-800">
+              <AlertTriangle className="h-5 w-5 text-slate-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="font-bold text-xs">File Upload Issue</p>
-                <p className="text-[11px] leading-relaxed text-amber-800">{fileError}</p>
+                <p className="text-[11px] leading-relaxed text-slate-600">{fileError}</p>
               </div>
             </div>
           )}
 
           {/* Import Summary View */}
           {importSummary ? (
-            <div className="space-y-4 py-1">
-              <div
-                className={`p-4 rounded-lg border flex items-start gap-3 ${
-                  importSummary.failedCount === 0
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                    : importSummary.importedCount > 0
-                    ? 'bg-amber-50/80 border-amber-200 text-amber-900'
-                    : 'bg-rose-50/80 border-rose-200 text-rose-900'
-                }`}
-              >
+            <div className="space-y-4">
+              <div className="p-4 rounded-lg text-slate-800 flex items-start gap-3">
                 {importSummary.failedCount === 0 ? (
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                  <CheckCircle2 className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
                 ) : (
-                  <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <AlertTriangle
+                    className={`h-5 w-5 flex-shrink-0 mt-0.5 ${importSummary.importedCount > 0 ? 'text-slate-600' : 'text-rose-600'
+                      }`}
+                  />
                 )}
                 <div className="space-y-0.5">
-                  <p className="font-bold text-xs">
+                  <p className="font-bold text-[13px]">
                     {importSummary.failedCount === 0
                       ? 'Import Completed Successfully'
                       : importSummary.importedCount > 0
-                      ? 'Import Completed with Warnings / Partial Failures'
-                      : 'Import Failed'}
+                        ? 'Import Completed with Warnings / Partial Failures'
+                        : 'Import Failed'}
                   </p>
-                  <p className="text-[11px] leading-relaxed opacity-90">
+                  <p className="text-xs leading-relaxed text-slate-600">
                     {importSummary.importedCount} record(s) were persisted to the institutional database.
                     {importSummary.skippedCount > 0 && ` ${importSummary.skippedCount} duplicate record(s) were safely skipped.`}
                     {importSummary.failedCount > 0 && ` ${importSummary.failedCount} record(s) could not be imported.`}
@@ -1107,39 +1168,28 @@ export function BulkImportDialog({
 
               {/* Metric Counters */}
               <div className="grid grid-cols-3 gap-3">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-center">
-                  <p className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider">Successfully Imported</p>
-                  <p className="text-xl font-bold text-emerald-900 mt-1">{importSummary.importedCount}</p>
-                </div>
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-center">
-                  <p className="text-[10px] text-amber-800 font-bold uppercase tracking-wider">Skipped Duplicates</p>
-                  <p className="text-xl font-bold text-amber-900 mt-1">{importSummary.skippedCount}</p>
-                </div>
-                <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-center">
-                  <p className="text-[10px] text-rose-800 font-bold uppercase tracking-wider">Failed / Rejected</p>
-                  <p className="text-xl font-bold text-rose-900 mt-1">{importSummary.failedCount}</p>
-                </div>
+                <StatTile label="Successfully Imported" value={importSummary.importedCount} tone="good" />
+                <StatTile label="Skipped Duplicates" value={importSummary.skippedCount} tone="neutral" />
+                <StatTile label="Failed / Rejected" value={importSummary.failedCount} tone="bad" />
               </div>
 
               {/* Errors breakdown */}
               {importSummary.errors.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-rose-900 text-xs">
+                    <span className="font-semibold text-slate-800 text-xs">
                       Failed Records ({importSummary.errors.length})
                     </span>
-                    <Badge variant="destructive" className="text-[9px]">
-                      Requires Correction
-                    </Badge>
+                    <span className="text-[11px] font-semibold text-rose-700">Requires correction</span>
                   </div>
-                  <div className="border border-rose-200 rounded-lg max-h-40 overflow-y-auto divide-y divide-rose-100 bg-rose-50/40 text-xs">
+                  <div className="border border-slate-200 rounded-lg max-h-40 overflow-y-auto divide-y divide-slate-200 bg-white text-xs">
                     {importSummary.errors.map((err, idx) => (
-                      <div key={idx} className="p-2 flex items-center justify-between text-xs">
+                      <div key={idx} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-2">
-                          {err.row && <span className="font-mono text-[10px] text-rose-700">Row #{err.row}</span>}
-                          {err.identifier && <span className="font-mono font-bold text-rose-900">{err.identifier}</span>}
+                          {err.row && <span className="font-mono text-[10px] text-slate-500">Row #{err.row}</span>}
+                          {err.identifier && <span className="font-mono font-bold text-slate-800">{err.identifier}</span>}
                         </div>
-                        <span className="text-[11px] text-rose-700">{err.reason}</span>
+                        <span className="text-[11px] text-rose-700 text-right">{err.reason}</span>
                       </div>
                     ))}
                   </div>
@@ -1150,21 +1200,19 @@ export function BulkImportDialog({
               {importSummary.skippedRows.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-amber-900 text-xs">
+                    <span className="font-semibold text-slate-800 text-xs">
                       Skipped Records ({importSummary.skippedRows.length})
                     </span>
-                    <Badge variant="secondary" className="text-[9px]">
-                      Preserved
-                    </Badge>
+                    <span className="text-[11px] font-semibold text-slate-500">Preserved</span>
                   </div>
-                  <div className="border border-amber-200 rounded-lg max-h-40 overflow-y-auto divide-y divide-amber-100 bg-amber-50/40 text-xs">
+                  <div className="border border-slate-200 rounded-lg max-h-40 overflow-y-auto divide-y divide-slate-200 bg-white text-xs">
                     {importSummary.skippedRows.map((skip, idx) => (
-                      <div key={idx} className="p-2 flex items-center justify-between text-xs">
+                      <div key={idx} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-amber-700">Row #{skip.rowNumber}</span>
-                          <span className="font-mono font-bold text-amber-900">{skip.identifier}</span>
+                          <span className="font-mono text-[10px] text-slate-500">Row #{skip.rowNumber}</span>
+                          <span className="font-mono font-bold text-slate-800">{skip.identifier}</span>
                         </div>
-                        <span className="text-[11px] text-amber-800">{skip.reason}</span>
+                        <span className="text-[11px] text-slate-500 text-right">{skip.reason}</span>
                       </div>
                     ))}
                   </div>
@@ -1174,148 +1222,147 @@ export function BulkImportDialog({
           ) : (
             <>
               {/* Upload & Template Card */}
-              <div className="border border-dashed border-border rounded-lg p-5 text-center bg-slate-50/60 hover:bg-slate-50 transition-colors">
-                <Upload className="h-8 w-8 text-primary mx-auto mb-2 opacity-80" />
-                <p className="font-semibold text-foreground text-xs">Select CSV Spreadsheet to Upload</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Strict duplicate detection, HOD scope enforcement, and identity integrity rules are automatically applied.
+              <div
+                className="border-[1.5px] border-dashed border-slate-400 rounded-lg p-6 text-center bg-slate-50 hover:bg-slate-100/70 transition-colors cursor-pointer"
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) handleProcessFile(file);
+                }}
+              >
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50">
+                  <Upload className="h-[18px] w-[18px] text-primary" />
+                </span>
+                <p className="font-semibold text-slate-800 text-sm mt-2">Select a CSV spreadsheet to upload</p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Duplicate detection, HOD scope enforcement, and identity integrity rules are applied automatically.
                 </p>
-                <div className="mt-3.5 flex items-center justify-center gap-3">
-                  <label className="cursor-pointer">
-                    <Button size="sm" type="button" className="bg-primary hover:bg-primary-600 text-white gap-2 pointer-events-none text-xs">
-                      <Upload className="h-3.5 w-3.5" />
-                      Browse CSV File
-                    </Button>
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                  </label>
+                <div
+                  className="mt-4 flex flex-wrap items-center justify-center gap-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    size="sm"
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-11 px-5 rounded-[10px] bg-primary hover:bg-primary-600 text-white gap-2 text-[13px] font-semibold"
+                    data-testid="bulk-import-browse-btn"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Browse CSV File
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     type="button"
                     onClick={handleDownloadTemplate}
-                    className="gap-2 text-xs"
+                    className="h-11 px-5 rounded-[10px] border-slate-300 text-slate-700 gap-2 text-[13px] font-semibold"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    <Download className="h-4 w-4" />
                     Download Template CSV
                   </Button>
                 </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                  data-testid="bulk-import-file-input"
+                />
+              </div>
 
-                {fileName && (
-                  <p className="text-xs font-semibold text-emerald-700 mt-3 font-mono">
-                    Loaded File: {fileName}
-                  </p>
-                )}
+              {/* Loaded file chip */}
+              {fileName && (
+                <div className="inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 font-mono text-xs font-medium text-emerald-800">
+                  {isParsing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileText className="h-4 w-4" />
+                  )}
+                  {fileName}
+                </div>
+              )}
 
-                {/* Column Guidance Panel */}
-                <div className="mt-4 pt-3 border-t border-border/60 text-left bg-white/70 rounded-md p-3 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-foreground font-semibold text-xs">
+              {/* Column Guidance Panel */}
+              {previewRows.length === 0 && (
+                <div className="border border-slate-200 rounded-lg p-4 space-y-2 text-xs leading-relaxed">
+                  <div className="flex items-center gap-1.5 text-slate-800 font-semibold text-xs">
                     <Info className="h-3.5 w-3.5 text-primary" />
-                    <span>Expected Column Structure & Template Guidance</span>
+                    <span>Expected columns</span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                    <div>
-                      <span className="font-semibold text-rose-700">Required: </span>
-                      <span className="font-mono text-foreground font-medium">
-                        {COLUMN_GUIDANCE[entityType].required.join(', ')}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-emerald-800 mr-1">Required</span>
+                    {COLUMN_GUIDANCE[entityType].required.map((c) => (
+                      <span key={c} className="font-mono text-[11px] font-medium bg-emerald-50 text-emerald-800 rounded-md px-2 py-0.5">
+                        {c}
                       </span>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-muted-foreground">Optional: </span>
-                      <span className="font-mono text-muted-foreground">
-                        {COLUMN_GUIDANCE[entityType].optional.join(', ')}
-                      </span>
-                    </div>
+                    ))}
                   </div>
-                  <p className="text-[10px] text-muted-foreground italic">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-slate-600 mr-1">Optional</span>
+                    {COLUMN_GUIDANCE[entityType].optional.map((c) => (
+                      <span key={c} className="font-mono text-[11px] font-medium bg-slate-100 text-slate-600 rounded-md px-2 py-0.5">
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-slate-600 pt-1">
                     {COLUMN_GUIDANCE[entityType].description}
                   </p>
                 </div>
-              </div>
+              )}
 
               {/* Breakdown & Preview Section */}
               {previewRows.length > 0 && (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {/* Metric Counters */}
-                  <div className="grid grid-cols-4 gap-2.5">
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-center">
-                      <p className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider">Ready to Import</p>
-                      <p className="text-lg font-bold text-emerald-900 mt-0.5">{validRows.length}</p>
-                    </div>
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-center">
-                      <p className="text-[10px] text-blue-800 font-bold uppercase tracking-wider">Existing in Registry</p>
-                      <p className="text-lg font-bold text-blue-900 mt-0.5">{existingDuplicatesCount}</p>
-                    </div>
-                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-center">
-                      <p className="text-[10px] text-amber-800 font-bold uppercase tracking-wider">Duplicates in File</p>
-                      <p className="text-lg font-bold text-amber-900 mt-0.5">{duplicatesInFileCount}</p>
-                    </div>
-                    <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 text-center">
-                      <p className="text-[10px] text-rose-800 font-bold uppercase tracking-wider">Invalid Rows</p>
-                      <p className="text-lg font-bold text-rose-900 mt-0.5">{errorsCount}</p>
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <StatTile label="Ready to Import" value={validRows.length} tone="good" />
+                    <StatTile label="Existing in Registry" value={existingDuplicatesCount} tone="neutral" />
+                    <StatTile label="Duplicates in File" value={duplicatesInFileCount} tone="neutral" />
+                    <StatTile label="Invalid Rows" value={errorsCount} tone="bad" />
                   </div>
 
                   {/* Filter Tabs & Search */}
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-border">
-                      <button
-                        type="button"
-                        onClick={() => setFilterTab('all')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                          filterTab === 'all' ? 'bg-white text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 bg-slate-100 p-[3px] rounded-[10px]">
+                      <button type="button" onClick={() => setFilterTab('all')} className={tabClass(filterTab === 'all')}>
                         All ({previewRows.length})
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterTab('valid')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                          filterTab === 'valid' ? 'bg-white text-emerald-700 shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
+                      <button type="button" onClick={() => setFilterTab('valid')} className={tabClass(filterTab === 'valid')}>
                         Valid ({validRows.length})
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterTab('duplicates')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                          filterTab === 'duplicates' ? 'bg-white text-amber-700 shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
+                      <button type="button" onClick={() => setFilterTab('duplicates')} className={tabClass(filterTab === 'duplicates')}>
                         Duplicates ({duplicatesInFileCount + existingDuplicatesCount})
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterTab('errors')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                          filterTab === 'errors' ? 'bg-white text-rose-700 shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
+                      <button type="button" onClick={() => setFilterTab('errors')} className={tabClass(filterTab === 'errors')}>
                         Errors ({errorsCount})
                       </button>
                     </div>
 
-                    <div className="relative w-48">
-                      <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <div className="relative w-52">
+                      <Search className="absolute left-3 top-3.5 h-3.5 w-3.5 text-slate-500" />
                       <Input
                         placeholder="Filter preview rows..."
+                        aria-label="Filter preview rows"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-8 text-xs h-7"
+                        className="pl-8 text-[13px] h-11 rounded-[10px] border-slate-300"
                       />
                     </div>
                   </div>
 
                   {/* Preview Table */}
-                  <div className="border border-border rounded-lg max-h-56 overflow-y-auto divide-y divide-border bg-white">
+                  <div className="border border-slate-200 rounded-lg max-h-60 overflow-y-auto divide-y divide-slate-200 bg-white">
                     {filteredPreviewRows.length === 0 ? (
-                      <div className="p-4 text-center text-muted-foreground text-xs">
+                      <div className="p-4 text-center text-slate-500 text-xs">
                         No rows match current filter.
                       </div>
                     ) : (
@@ -1324,22 +1371,21 @@ export function BulkImportDialog({
                         const isDup = row.status === 'duplicate_file' || row.status === 'duplicate_db';
 
                         return (
-                          <div key={row.rowNumber} className="p-2.5 flex items-center justify-between text-xs hover:bg-slate-50/70">
+                          <div key={row.rowNumber} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50">
                             <div className="flex items-start gap-2.5 min-w-0">
-                              <span className="font-mono text-[10px] text-muted-foreground mt-0.5">
+                              <span className="font-mono text-[11px] text-slate-500 mt-0.5">
                                 #{row.rowNumber}
                               </span>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-mono font-bold text-foreground text-xs">{row.identifier}</span>
-                                  <span className="font-semibold text-foreground text-xs truncate">{row.name}</span>
-                                  <span className="text-[11px] text-muted-foreground truncate">• {row.detail}</span>
+                                  <span className="font-mono font-bold text-slate-800 text-xs">{row.identifier}</span>
+                                  <span className="font-semibold text-slate-800 text-xs truncate">{row.name}</span>
+                                  <span className="text-[11px] text-slate-500 truncate">• {row.detail}</span>
                                 </div>
                                 {row.reason && (
                                   <p
-                                    className={`text-[11px] mt-0.5 ${
-                                      isValid ? 'text-emerald-700' : isDup ? 'text-amber-700' : 'text-rose-600'
-                                    }`}
+                                    className={`text-[11px] mt-0.5 ${!isValid && !isDup ? 'text-rose-700' : 'text-slate-500'
+                                      }`}
                                   >
                                     {row.reason}
                                   </p>
@@ -1347,12 +1393,16 @@ export function BulkImportDialog({
                               </div>
                             </div>
 
-                            <Badge
-                              variant={isValid ? 'success' : isDup ? 'secondary' : 'destructive'}
-                              className="text-[10px] font-mono flex-shrink-0 capitalize ml-2"
+                            <span
+                              className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${isValid
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : isDup
+                                    ? 'bg-slate-100 text-slate-600'
+                                    : 'bg-slate-100 text-rose-700'
+                                }`}
                             >
                               {row.statusLabel}
-                            </Badge>
+                            </span>
                           </div>
                         );
                       })
@@ -1364,10 +1414,10 @@ export function BulkImportDialog({
           )}
         </div>
 
-        <DialogFooter className="pt-3 border-t border-border flex items-center justify-between">
+        <DialogFooter className="px-7 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-row items-center justify-between sm:justify-between sm:space-x-0">
           {importSummary ? (
             <>
-              <Button variant="outline" size="sm" onClick={handleReset} className="text-xs">
+              <Button variant="outline" size="sm" onClick={handleReset} className="h-11 px-5 rounded-[10px] border-slate-300 text-[13px] font-semibold">
                 Upload Another File
               </Button>
               <Button
@@ -1376,36 +1426,41 @@ export function BulkImportDialog({
                   handleReset();
                   onOpenChange(false);
                 }}
-                className="bg-primary hover:bg-primary-600 text-white text-xs"
+                className="h-11 px-5 rounded-[10px] bg-primary hover:bg-primary-600 text-white text-[13px] font-semibold"
               >
                 Done
               </Button>
             </>
           ) : (
             <>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-slate-600 pr-3">
                 {validRows.length > 0
                   ? `${validRows.length} valid record(s) ready to commit. Skipped records will not be modified.`
                   : 'No valid records ready to commit.'}
               </p>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              <div className="flex items-center gap-2.5 flex-shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenChange(false)}
+                  className="h-11 px-5 rounded-[10px] border-slate-300 text-[13px] font-semibold"
+                >
                   Cancel
                 </Button>
                 <Button
                   size="sm"
                   disabled={validRows.length === 0 || isExecuting}
                   onClick={handleConfirmImport}
-                  className="bg-primary hover:bg-primary-600 text-white gap-1.5"
+                  className="h-11 px-5 rounded-[10px] bg-primary hover:bg-primary-600 text-white gap-2 text-[13px] font-semibold disabled:bg-slate-200 disabled:text-slate-500"
                 >
                   {isExecuting ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                       Importing...
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="h-4 w-4" />
                       Import {validRows.length} Valid Record{validRows.length === 1 ? '' : 's'}
                     </>
                   )}

@@ -255,7 +255,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
   return (
     <div className="space-y-6">
       {/* ─── SECTION 1: Geofence Configuration Workflow ───────────────────── */}
-      <Card className="border border-border/80 shadow-xs">
+      <Card className="border border-border shadow-none rounded-xl">
         <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -272,7 +272,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
               size="sm"
               onClick={handleCaptureLocation}
               disabled={isCapturingLocation}
-              className="gap-1.5 shadow-sm text-xs bg-blue-600 hover:bg-blue-700 text-white self-start sm:self-auto"
+              className="gap-1.5 shadow-sm text-xs bg-primary hover:bg-primary/90 text-white self-start sm:self-auto"
             >
               {isCapturingLocation ? (
                 <>
@@ -292,7 +292,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
         <CardContent className="p-5 space-y-4">
           {/* Current Saved Coordinates Status */}
           {savedGeofence ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-md bg-slate-50 border border-slate-200/80 text-xs">
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
                   Configured Coordinates
@@ -332,7 +332,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
               </div>
             </div>
           ) : (
-            <div className="p-3.5 rounded-lg bg-amber-50/50 border border-amber-200/70 flex items-start gap-3 text-xs text-amber-900">
+            <div className="p-3.5 rounded-md bg-amber-50/50 border border-amber-200/70 flex items-start gap-3 text-xs text-amber-900">
               <div>
                 <span className="font-semibold block">No Geofence Coordinates Configured</span>
                 <p className="text-[11px] text-amber-800/90 mt-0.5">
@@ -345,7 +345,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
 
           {/* Location Capture Failure Banner */}
           {captureError && (
-            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start justify-between gap-3 text-xs text-rose-900">
+            <div className="p-3.5 rounded-md bg-rose-50 border border-rose-200 flex items-start justify-between gap-3 text-xs text-rose-900">
               <div className="flex items-start gap-2.5">
                 <div>
                   <span className="font-semibold block text-xs">
@@ -367,26 +367,26 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
 
           {/* Pending Capture Review Card */}
           {pendingCapture && (
-            <div className="p-4 rounded-lg bg-blue-50/60 border border-blue-200 space-y-3 text-xs">
+            <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-3 text-xs">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-blue-900 font-semibold">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
                   Review Captured Geolocation Coordinates
                 </div>
-                <Badge variant="outline" className="bg-blue-100 text-blue-800 border-blue-300 text-[10px]">
+                <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-[10px]">
                   Unconfirmed
                 </Badge>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div className="p-2.5 rounded bg-white border border-blue-100">
+                <div className="p-2.5 rounded bg-white border border-slate-200">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Latitude</span>
                   <span className="font-mono font-bold text-foreground text-sm">{pendingCapture.latitude.toFixed(6)}°</span>
                 </div>
-                <div className="p-2.5 rounded bg-white border border-blue-100">
+                <div className="p-2.5 rounded bg-white border border-slate-200">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Longitude</span>
                   <span className="font-mono font-bold text-foreground text-sm">{pendingCapture.longitude.toFixed(6)}°</span>
                 </div>
-                <div className="p-2.5 rounded bg-white border border-blue-100">
+                <div className="p-2.5 rounded bg-white border border-slate-200">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Sensor Accuracy</span>
                   <span className="font-bold text-foreground text-sm">
                     {pendingCapture.accuracy ? `±${Math.round(pendingCapture.accuracy)}m` : 'Hardware default'}
@@ -424,7 +424,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                     size="sm"
                     onClick={handleConfirmSaveGeofence}
                     disabled={isSavingGeofence}
-                    className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                    className="h-8 text-xs bg-primary hover:bg-primary/90 text-white gap-1.5"
                   >
                     {isSavingGeofence ? (
                       <>
@@ -444,7 +444,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
       </Card>
 
       {/* ─── SECTION 2: Numerical Institutional Policies Form ─────────────── */}
-      <Card className="border border-border/80 shadow-xs">
+      <Card className="border border-border shadow-none rounded-xl">
         <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">
             <div>
@@ -459,7 +459,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
           <form onSubmit={handleSaveNumericalPolicies} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
               {/* 1. Attendance Clearance Threshold */}
-              <div className="p-4 rounded-lg bg-slate-50/60 border border-slate-200/70 space-y-2">
+              <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-semibold">
                   Minimum Examination Clearance Threshold
                 </div>
@@ -479,7 +479,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
               </div>
 
               {/* 2. Lecture Session Timeout */}
-              <div className="p-4 rounded-lg bg-slate-50/60 border border-slate-200/70 space-y-2">
+              <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-semibold">
                   Class Session Auto-Timeout Duration
                 </div>
@@ -499,7 +499,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
               </div>
 
               {/* 3. Minimum Biometric Enrollment */}
-              <div className="p-4 rounded-lg bg-slate-50/60 border border-slate-200/70 space-y-2">
+              <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-semibold">
                   Minimum Biometric Finger Activation Standard
                 </div>
@@ -519,7 +519,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
               </div>
 
               {/* 4. Staff Clock-In Grace Period & Working Hours */}
-              <div className="p-4 rounded-lg bg-slate-50/60 border border-slate-200/70 space-y-2">
+              <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-semibold">
                   Staff Gate Hours & Clock-In Grace Period
                 </div>

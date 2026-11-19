@@ -122,6 +122,9 @@ export function StudentsPage() {
       const created = await api.createStudent({
         matricNumber: newStudent.matricNumber,
         fullName: newStudent.fullName,
+        firstName: sAny.firstName,
+        middleName: sAny.middleName,
+        lastName: sAny.lastName,
         departmentId: newStudent.departmentId,
         level: newStudent.level,
         programme: newStudent.programme,
@@ -141,8 +144,8 @@ export function StudentsPage() {
   const handleOpenEdit = (student: Student) => {
     setStudentToEdit(student);
     setEditFullName(student.fullName);
-    setEditEmail(student.contactEmail || '');
-    setEditPhone(student.contactPhone || '');
+    setEditEmail(student.email || student.contactEmail || '');
+    setEditPhone(student.phone || student.contactPhone || '');
     setEditProgramme(student.currentProgramme || student.programme || '');
     setEditStatus(student.status || student.lifecycleStatus || 'active');
     setIsEditModalOpen(true);
@@ -156,7 +159,9 @@ export function StudentsPage() {
       const updated = await api.updateStudent(studentToEdit.id, {
         fullName: editFullName,
         contactEmail: editEmail,
+        email: editEmail,
         contactPhone: editPhone,
+        phone: editPhone,
         currentProgramme: editProgramme,
         programme: editProgramme,
         status: editStatus as any,
@@ -166,6 +171,7 @@ export function StudentsPage() {
       setStudents(prev => prev.map(s => s.id === updated.id ? updated : s));
       toast.success(`Updated record for ${updated.fullName} (${updated.matricNumber})`);
       setIsEditModalOpen(false);
+      await loadData();
     } catch (err) {
       toast.error('Failed to update student details');
     } finally {

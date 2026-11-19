@@ -208,14 +208,14 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
             placeholder="Search departments, codes, faculties, or HODs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 text-xs"
+            className="pl-9 h-10 text-sm"
           />
         </div>
         <div className="flex items-center gap-2">
           <Button
             size="sm"
             onClick={() => setIsAddModalOpen(true)}
-            className="gap-1.5 shadow-sm"
+            className="gap-1.5 h-10"
           >
             <Plus className="h-4 w-4" />
             Add Department
@@ -228,13 +228,13 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
         {filteredDepartments.map((dept) => {
           const assignedStaff = staff.find(s => s.id === dept.hodId || (dept.hodName && s.fullName === dept.hodName));
           return (
-            <Card key={dept.id} className="border border-border shadow-xs hover:border-primary/40 transition-colors">
+            <Card key={dept.id} className="border border-border shadow-none rounded-xl hover:border-primary/40 transition-colors">
               <CardContent className="p-5 flex flex-col justify-between h-full space-y-4">
                 <div>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div>
-                        <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+                        <h3 className="font-semibold text-foreground text-base flex items-center gap-2.5">
                           {dept.name}
                           <Badge variant="outline" className="font-mono text-xs px-1.5 py-0">
                             {dept.code}
@@ -255,14 +255,14 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
                   </div>
 
                   {/* HOD Status Banner */}
-                  <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
+                  <div className="mt-4 p-3.5 rounded-[10px] bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
                     <div>
-                      <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-medium">
+                      <span className="text-slate-500 block text-[11px] uppercase tracking-wider font-semibold">
                         Head of Department (HOD)
                       </span>
                       {dept.hodName ? (
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                           <span className="font-semibold text-foreground">{dept.hodName}</span>
                           {assignedStaff?.staffId && (
                             <span className="text-[10px] text-muted-foreground font-mono">({assignedStaff.staffId})</span>
@@ -287,10 +287,10 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
                             variant="ghost"
                             size="sm"
                             onClick={() => setDeptToRemoveHOD(dept)}
-                            className="h-7 text-[11px] px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            className="h-8 text-xs px-2.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
                             title="Remove HOD assignment"
                           >
-                            <UserX className="h-3.5 w-3.5" />
+                            <UserX className="h-3.5 w-3.5 mr-1" /> Remove
                           </Button>
                         </>
                       ) : (
@@ -308,29 +308,29 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
 
                 {/* Metrics Footer */}
                 <div className="grid grid-cols-4 gap-2 text-center pt-3 border-t border-border">
-                  <div className="rounded-md bg-muted/40 p-2">
+                  <div className="rounded-lg bg-slate-50 p-2.5">
                     <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">
                       <GraduationCap className="h-3 w-3" /> Students
                     </p>
-                    <p className="text-sm font-semibold text-foreground mt-0.5">{dept.studentCount}</p>
+                    <p className="text-lg font-semibold text-foreground mt-0.5">{dept.studentCount}</p>
                   </div>
-                  <div className="rounded-md bg-muted/40 p-2">
+                  <div className="rounded-lg bg-slate-50 p-2.5">
                     <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">
                       <Users className="h-3 w-3" /> Lecturers
                     </p>
-                    <p className="text-sm font-semibold text-foreground mt-0.5">{dept.lecturerCount}</p>
+                    <p className="text-lg font-semibold text-foreground mt-0.5">{dept.lecturerCount}</p>
                   </div>
-                  <div className="rounded-md bg-muted/40 p-2">
+                  <div className="rounded-lg bg-slate-50 p-2.5">
                     <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">
                       <Users className="h-3 w-3" /> Staff
                     </p>
-                    <p className="text-sm font-semibold text-foreground mt-0.5">{dept.staffCount || 0}</p>
+                    <p className="text-lg font-semibold text-foreground mt-0.5">{dept.staffCount || 0}</p>
                   </div>
-                  <div className="rounded-md bg-muted/40 p-2">
+                  <div className="rounded-lg bg-slate-50 p-2.5">
                     <p className="text-[10px] text-muted-foreground uppercase flex items-center justify-center gap-1">
                       <BookOpen className="h-3 w-3" /> Courses
                     </p>
-                    <p className="text-sm font-semibold text-foreground mt-0.5">{dept.courseCount}</p>
+                    <p className="text-lg font-semibold text-foreground mt-0.5">{dept.courseCount}</p>
                   </div>
                 </div>
               </CardContent>
@@ -407,7 +407,7 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
 
           <div className="space-y-4 py-3 text-xs">
             {hodModalDept?.hodName && (
-              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200/60 text-amber-900">
+              <div className="p-3 rounded-md bg-amber-50/70 border border-amber-200/60 text-amber-900">
                 <span className="font-semibold block text-[11px]">Current Leadership:</span>
                 <p className="mt-0.5 text-xs">{hodModalDept.hodName}</p>
                 <p className="text-[10px] text-amber-800/80 mt-1">
@@ -434,7 +434,7 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
               </Select>
             </div>
 
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-muted-foreground text-[11px] space-y-1">
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200/70 text-muted-foreground text-[11px] space-y-1">
               <p className="font-semibold text-foreground">Institutional Governance Policy:</p>
               <p>• HOD is an appointed administrative responsibility linked to an existing staff member.</p>
               <p>• The staff member retains their academic rank, lecturer role, and teaching course history.</p>

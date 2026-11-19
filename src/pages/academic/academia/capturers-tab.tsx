@@ -175,7 +175,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
             placeholder="Search designated session capturers..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 text-xs"
+            className="pl-9 h-10 text-sm"
           />
         </div>
         <Button
@@ -185,7 +185,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
             setSelectedStudentId('');
             setAssignSearch('');
           }}
-          className="gap-1.5 shadow-sm text-xs bg-primary text-white"
+          className="gap-1.5 h-10 text-sm bg-primary text-white"
         >
           <Plus className="h-4 w-4" />
           Designate Session Capturer
@@ -193,8 +193,8 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
       </div>
 
       {/* Capturers Table */}
-      <div className="rounded-xl border border-border bg-white overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-border bg-slate-50/50 flex items-center justify-between">
+      <div className="rounded-xl border border-border bg-white overflow-hidden shadow-none">
+        <div className="p-4 border-b border-border bg-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-xs text-foreground">
               Active Student Session Capturers ({filteredCapturers.length})
@@ -218,20 +218,19 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-border text-[11px] text-muted-foreground font-medium uppercase tracking-wider">
+              <thead className="bg-slate-50 border-b border-border text-[11px] text-slate-500 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Student</th>
                   <th className="py-3 px-4">Matriculation No.</th>
                   <th className="py-3 px-4">Department & Level</th>
                   <th className="py-3 px-4">Biometric Status</th>
-                  <th className="py-3 px-4">Capability</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {filteredCapturers.map((student) => (
                   <tr key={student.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4 font-medium text-foreground flex items-center gap-2.5">
+                    <td className="py-3.5 px-4 font-semibold text-foreground">
                       <span>{student.fullName}</span>
                     </td>
                     <td className="py-3 px-4 font-mono text-muted-foreground">
@@ -249,15 +248,10 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                           Complete ({student.enrolledFingers}/10)
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
+                        <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200">
                           Activated ({student.enrolledFingers}/10)
                         </Badge>
                       )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <Badge className="bg-primary/10 text-primary border-primary/20 text-[10px] font-semibold gap-1">
-                        <Fingerprint className="h-3 w-3" /> Session Capturer
-                      </Badge>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
@@ -266,7 +260,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                           size="sm"
                           onClick={() => {
                             setIssueCodeTarget({
-                              accountId: student.id,
+                              accountId: (student as any).userAccountId || (student as any).accountId || undefined,
                               personId: student.personId,
                               username: student.matricNumber,
                               role: 'CAPTURER',
@@ -354,7 +348,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
               <label className="text-[11px] font-medium text-foreground block mb-1.5">
                 Eligible Students ({eligibleStudents.length})
               </label>
-              <div className="max-h-48 overflow-y-auto rounded-lg border border-border divide-y divide-border/60">
+              <div className="max-h-48 overflow-y-auto rounded-md border border-border divide-y divide-border/60">
                 {eligibleStudents.length === 0 ? (
                   <div className="p-4 text-center text-muted-foreground text-xs">
                     No eligible students match filter criteria.
@@ -388,7 +382,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
 
             {/* Selected Student Preview */}
             {selectedStudent && (
-              <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80 space-y-2">
+              <div className="p-3.5 rounded-md bg-emerald-50/70 border border-emerald-200/80 space-y-2">
                 <div className="flex items-center gap-2 text-emerald-900 font-semibold text-xs">
                   <UserCheck className="h-4 w-4 text-emerald-600" />
                   Selected Candidate: {selectedStudent.fullName}
@@ -403,7 +397,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
             )}
 
             {/* Policy Notice */}
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-muted-foreground text-[11px] space-y-1">
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-muted-foreground text-[11px] space-y-1">
               <p className="font-semibold text-foreground">Operational Rule:</p>
               <p>• Assigned students are directed to the session capture workspace upon login.</p>
               <p>• The student retains their normal academic status, enrollment, and course examinations.</p>

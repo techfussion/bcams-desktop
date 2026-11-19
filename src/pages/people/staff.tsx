@@ -85,11 +85,18 @@ export function StaffPage() {
 
   const handleStaffCreated = async (newStaff: Staff) => {
     try {
+      const sAny = newStaff as any;
       const created = await api.createStaff({
         fullName: newStaff.fullName,
+        firstName: sAny.firstName,
+        middleName: sAny.middleName,
+        lastName: sAny.lastName,
         staffNumber: newStaff.staffId,
-        contactEmail: newStaff.contactEmail,
-        contactPhone: newStaff.contactPhone,
+        staffId: newStaff.staffId,
+        email: newStaff.email || newStaff.contactEmail,
+        contactEmail: newStaff.contactEmail || newStaff.email,
+        phone: newStaff.phone || newStaff.contactPhone,
+        contactPhone: newStaff.contactPhone || newStaff.phone,
         departmentId: newStaff.departmentId,
         designation: newStaff.designation,
         staffType: newStaff.staffType || 'non_academic',
@@ -108,8 +115,8 @@ export function StaffPage() {
     setStaffToEdit(s);
     setEditFullName(s.fullName);
     setEditDesignation(s.designation);
-    setEditEmail(s.contactEmail || '');
-    setEditPhone(s.contactPhone || '');
+    setEditEmail(s.email || s.contactEmail || '');
+    setEditPhone(s.phone || s.contactPhone || '');
     setEditStaffType(s.staffType || 'non_academic');
     setEditIsLecturer(Boolean(s.isLecturer));
     setIsEditModalOpen(true);
@@ -124,7 +131,9 @@ export function StaffPage() {
         fullName: editFullName,
         designation: editDesignation,
         contactEmail: editEmail,
+        email: editEmail,
         contactPhone: editPhone,
+        phone: editPhone,
         staffType: editStaffType,
         isLecturer: editIsLecturer,
       });
@@ -132,6 +141,7 @@ export function StaffPage() {
       setStaff(prev => prev.map(s => s.id === updated.id ? updated : s));
       toast.success(`Updated ${updated.fullName} (${updated.staffId})`);
       setIsEditModalOpen(false);
+      await loadData();
     } catch (err) {
       toast.error('Failed to update staff member details');
     } finally {
@@ -191,7 +201,7 @@ export function StaffPage() {
         { header: 'Staff Type', accessor: s => s.staffType || 'non_academic' },
         { header: 'Biometric Status', accessor: s => s.biometricStatus },
         { header: 'Enrolled Fingers', accessor: s => `${s.enrolledFingers}/10` },
-        { header: 'Contact Email', accessor: s => s.contactEmail || '—' },
+        { header: 'Contact Email', accessor: s => s.email || s.contactEmail || '—' },
       ]);
       const deptSuffix = effectiveExportDept && effectiveExportDept !== 'all' ? effectiveExportDept : 'All_Departments';
       downloadCSV(csv, `BCAMS_Staff_Registry_${deptSuffix}_${Date.now()}.csv`);
@@ -265,8 +275,8 @@ export function StaffPage() {
       key: 'contact',
       header: 'Contact Info',
       render: (s) => (
-        <span className="text-xs text-muted-foreground font-mono truncate block max-w-[180px]" title={s.contactEmail || '—'}>
-          {s.contactEmail || '—'}
+        <span className="text-xs text-muted-foreground font-mono truncate block max-w-[180px]" title={s.email || s.contactEmail || '—'}>
+          {s.email || s.contactEmail || '—'}
         </span>
       ),
     },

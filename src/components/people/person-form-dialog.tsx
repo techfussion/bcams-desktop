@@ -19,13 +19,25 @@ import { useAuthStore } from '@/stores/auth-store';
 import { Loader2, Plus } from 'lucide-react';
 import type { Department, Student, Lecturer, Staff } from '@/types';
 
+function parseNameTokens(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', middleName: undefined, lastName: '' };
+  if (parts.length === 1) return { firstName: parts[0], middleName: undefined, lastName: parts[0] };
+  if (parts.length === 2) return { firstName: parts[0], middleName: undefined, lastName: parts[1] };
+  return {
+    firstName: parts[0],
+    middleName: parts.slice(1, -1).join(' '),
+    lastName: parts[parts.length - 1],
+  };
+}
+
 const studentSchema = z.object({
   fullName: z.string().min(3, 'Full name must be at least 3 characters'),
   matricNumber: z
     .string()
     .min(5, 'Matric number is required')
     .regex(/^[A-Z0-9\/\-]+$/i, 'Invalid matric number format (e.g. FCP/CSC/21/1001)'),
-  email: z.string().email('Please enter a valid institutional email address'),
+  email: z.string().email('Please enter a valid institutional email address').optional().or(z.literal('')),
   phone: z.string().optional(),
   departmentId: z.string().min(1, 'Please select a department'),
   programme: z.string().min(2, 'Degree programme is required'),
@@ -38,7 +50,7 @@ const staffSchema = z.object({
     .string()
     .min(3, 'Staff identification number is required')
     .regex(/^[A-Z0-9\/\-]+$/i, 'Invalid staff number format (e.g. STF-CS-001)'),
-  email: z.string().email('Please enter a valid institutional email address'),
+  email: z.string().email('Please enter a valid institutional email address').optional().or(z.literal('')),
   phone: z.string().optional(),
   departmentId: z.string().min(1, 'Please select a department'),
   designation: z.string().min(2, 'Designation / Rank is required'),
@@ -173,11 +185,19 @@ export function PersonFormDialog({
         });
 
         const now = new Date().toISOString();
+        const nameParts = parseNameTokens(validated.fullName);
         const newStudent: Student = {
           id: `stu-${Date.now().toString().slice(-4)}`,
           fullName: validated.fullName,
+          firstName: nameParts.firstName,
+          middleName: nameParts.middleName,
+          lastName: nameParts.lastName,
           specializations: ['student'],
           matricNumber: validated.matricNumber.toUpperCase(),
+          email: validated.email || undefined,
+          contactEmail: validated.email || undefined,
+          phone: validated.phone || undefined,
+          contactPhone: validated.phone || undefined,
           departmentId: validated.departmentId,
           departmentName,
           programme: validated.programme,
@@ -209,15 +229,23 @@ export function PersonFormDialog({
         });
 
         const now = new Date().toISOString();
+        const nameParts = parseNameTokens(validated.fullName);
         const newLecturer: Lecturer = {
           id: `lec-${Date.now().toString().slice(-4)}`,
           fullName: validated.fullName,
+          firstName: nameParts.firstName,
+          middleName: nameParts.middleName,
+          lastName: nameParts.lastName,
           specializations: ['lecturer'],
           staffId: validated.staffNumber.toUpperCase(),
+          staffNumber: validated.staffNumber.toUpperCase(),
           staffPersonId: `stf-linked-${Date.now().toString().slice(-4)}`,
           designation: validated.designation,
-          contactEmail: validated.email,
-          contactPhone: validated.phone,
+          title: validated.designation || 'Lecturer',
+          email: validated.email || undefined,
+          contactEmail: validated.email || undefined,
+          phone: validated.phone || undefined,
+          contactPhone: validated.phone || undefined,
           departmentId: validated.departmentId,
           departmentName,
           biometricStatus: 'not_enrolled',
@@ -241,16 +269,23 @@ export function PersonFormDialog({
         });
 
         const now = new Date().toISOString();
+        const nameParts = parseNameTokens(validated.fullName);
         const newStaff: Staff = {
           id: `stf-${Date.now().toString().slice(-4)}`,
           fullName: validated.fullName,
+          firstName: nameParts.firstName,
+          middleName: nameParts.middleName,
+          lastName: nameParts.lastName,
           specializations: ['staff'],
           staffId: validated.staffNumber.toUpperCase(),
+          staffNumber: validated.staffNumber.toUpperCase(),
           designation: validated.designation,
           staffType: 'non_academic',
           isLecturer: false,
-          contactEmail: validated.email,
-          contactPhone: validated.phone,
+          email: validated.email || undefined,
+          contactEmail: validated.email || undefined,
+          phone: validated.phone || undefined,
+          contactPhone: validated.phone || undefined,
           departmentId: validated.departmentId,
           departmentName,
           biometricStatus: 'not_enrolled',
@@ -359,7 +394,7 @@ export function PersonFormDialog({
 
               <div>
                 <label className="font-medium text-foreground block mb-1">
-                  Institutional Email *
+                  Institutional Email
                 </label>
                 <Input
                   type="email"

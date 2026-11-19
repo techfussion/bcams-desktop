@@ -170,7 +170,10 @@ export function IssueCodeDialog({
         personId?: string;
       } = {};
 
-      if (targetAccount?.accountId) {
+      if (targetAccount?.accountId && targetAccount?.personId) {
+        payload.accountId = targetAccount.accountId;
+        payload.personId = targetAccount.personId;
+      } else if (targetAccount?.accountId) {
         payload.accountId = targetAccount.accountId;
       } else if (targetAccount?.personId) {
         payload.personId = targetAccount.personId;
@@ -180,7 +183,10 @@ export function IssueCodeDialog({
           setIsSubmitting(false);
           return;
         }
-        if (selectedCandidate.accountId) {
+        if (selectedCandidate.accountId && selectedCandidate.personId) {
+          payload.accountId = selectedCandidate.accountId;
+          payload.personId = selectedCandidate.personId;
+        } else if (selectedCandidate.accountId) {
           payload.accountId = selectedCandidate.accountId;
         } else if (selectedCandidate.personId) {
           payload.personId = selectedCandidate.personId;

@@ -663,16 +663,31 @@ export class RealApiClient implements BcamsApi {
   async createStudent(student: Partial<Student>): Promise<Student> {
     const sAny = student as any;
     const parts = (student.fullName || '').trim().split(/\s+/);
+    let first = sAny.firstName || parts[0] || 'Student';
+    let middle = sAny.middleName;
+    let last = sAny.lastName || '';
+    if (!sAny.firstName && !sAny.lastName) {
+      if (parts.length === 2) {
+        last = parts[1];
+      } else if (parts.length >= 3) {
+        middle = middle || parts.slice(1, -1).join(' ');
+        last = parts[parts.length - 1];
+      } else {
+        last = parts[0] || 'Enrollee';
+      }
+    }
     const payload = {
       matricNumber: student.matricNumber?.trim().toUpperCase(),
       fullName: student.fullName,
-      firstName: sAny.firstName || parts[0] || 'Student',
-      lastName: sAny.lastName || parts.slice(1).join(' ') || parts[0] || 'Enrollee',
+      firstName: first,
+      middleName: middle || undefined,
+      lastName: last || 'Enrollee',
       departmentId: student.departmentId,
       level: Number(student.level) || 100,
-      email: sAny.email,
-      phone: sAny.phone,
-      programme: student.programme,
+      email: sAny.email || sAny.contactEmail,
+      phone: sAny.phone || sAny.contactPhone,
+      programme: student.programme || sAny.currentProgramme,
+      currentProgramme: sAny.currentProgramme || student.programme,
     };
     return this.request('/students', { method: 'POST', body: JSON.stringify(payload) });
   }
@@ -778,8 +793,42 @@ export class RealApiClient implements BcamsApi {
     };
   }
 
-  async createLecturer(lecturer: Partial<Lecturer>): Promise<Lecturer> {
-    return this.request('/lecturers', { method: 'POST', body: JSON.stringify(lecturer) });
+  async createLecturer(lecturer: Partial<Lecturer> & Record<string, any>): Promise<Lecturer> {
+    const parts = (lecturer.fullName || '').trim().split(/\s+/);
+    let first = lecturer.firstName || parts[0] || 'Lecturer';
+    let middle = (lecturer as any).middleName;
+    let last = lecturer.lastName || '';
+    if (!lecturer.firstName && !lecturer.lastName) {
+      if (parts.length === 2) {
+        last = parts[1];
+      } else if (parts.length >= 3) {
+        middle = middle || parts.slice(1, -1).join(' ');
+        last = parts[parts.length - 1];
+      } else {
+        last = parts[0] || 'Academic';
+      }
+    }
+    const payload = {
+      firstName: first,
+      middleName: middle || undefined,
+      lastName: last || 'Academic',
+      fullName: lecturer.fullName,
+      staffNumber: lecturer.staffNumber || (lecturer as any).staffId,
+      departmentId: lecturer.departmentId,
+      title: lecturer.title || (lecturer as any).designation || 'Lecturer',
+      email: lecturer.email || (lecturer as any).contactEmail,
+      contactEmail: (lecturer as any).contactEmail || lecturer.email,
+      phone: lecturer.phone || (lecturer as any).contactPhone,
+      contactPhone: (lecturer as any).contactPhone || lecturer.phone,
+      gender: (lecturer as any).gender,
+    };
+    const res = await this.request<any>('/lecturers', { method: 'POST', body: JSON.stringify(payload) });
+    return {
+      ...res,
+      biometricStatus: res.biometricStatus || 'not_enrolled',
+      enrolledFingers: res.enrolledFingers ?? 0,
+      assignedCourses: res.assignedCourses || [],
+    };
   }
 
   async updateLecturer(id: string, updates: Partial<Lecturer>): Promise<Lecturer> {
@@ -787,9 +836,13 @@ export class RealApiClient implements BcamsApi {
   }
 
   async linkStaffToLecturer(staffId: string, lecturerData: Partial<Lecturer>): Promise<Lecturer> {
+    const payload = {
+      departmentId: lecturerData.departmentId,
+      title: lecturerData.title || (lecturerData as any).designation || 'Lecturer',
+    };
     return this.request(`/staff/${staffId}/link-lecturer`, {
       method: 'POST',
-      body: JSON.stringify(lecturerData),
+      body: JSON.stringify(payload),
     });
   }
 
@@ -818,12 +871,27 @@ export class RealApiClient implements BcamsApi {
 
   async createStaff(staff: Partial<Staff>): Promise<Staff> {
     const sAny = staff as any;
+    const parts = (staff.fullName || '').trim().split(/\s+/);
+    let first = sAny.firstName || parts[0] || 'Staff';
+    let middle = sAny.middleName;
+    let last = sAny.lastName || '';
+    if (!sAny.firstName && !sAny.lastName) {
+      if (parts.length === 2) {
+        last = parts[1];
+      } else if (parts.length >= 3) {
+        middle = middle || parts.slice(1, -1).join(' ');
+        last = parts[parts.length - 1];
+      } else {
+        last = parts[0] || 'Member';
+      }
+    }
     const payload = {
       staffNumber: staff.staffNumber || sAny.staffId,
       staffId: sAny.staffId || staff.staffNumber,
       fullName: staff.fullName,
-      firstName: sAny.firstName,
-      lastName: sAny.lastName,
+      firstName: first,
+      middleName: middle || undefined,
+      lastName: last || 'Member',
       departmentId: staff.departmentId,
       designation: staff.designation,
       staffType: staff.staffType,
@@ -843,10 +911,15 @@ export class RealApiClient implements BcamsApi {
     return this.request('/staff/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
   }
 
-  async assignHOD(staffId: string, departmentId: string, remove?: boolean): Promise<Staff> {
-    return this.request(`/staff/${staffId}/assign-hod`, {
+  async assignHOD(staffOrLecturerId: string, departmentId: string, remove?: boolean): Promise<any> {
+    if (remove) {
+      return this.request(`/departments/${departmentId}/hod`, {
+        method: 'DELETE',
+      });
+    }
+    return this.request(`/departments/${departmentId}/hod`, {
       method: 'POST',
-      body: JSON.stringify({ departmentId, remove }),
+      body: JSON.stringify({ lecturerId: staffOrLecturerId }),
     });
   }
 
@@ -1044,7 +1117,37 @@ export class RealApiClient implements BcamsApi {
   // ─── BIOMETRIC ENROLLMENT ───────────────────────────────────────────────
 
   async getFingerEnrollments(personId: string): Promise<FingerEnrollment[]> {
-    return this.request(`/identity/persons/${personId}/biometrics`);
+    try {
+      const res = await this.request<any>(`/identity/persons/${personId}/biometrics`);
+      if (Array.isArray(res)) {
+        return res;
+      }
+      if (res && Array.isArray(res.fingers)) {
+        return res.fingers.map((f: any) => ({
+          position: f.position,
+          enrolled: Boolean(f.isEnrolled || f.enrolled),
+          enrolledAt: f.enrolledAt,
+          quality: f.nfiqQuality ?? f.quality ?? 90,
+        }));
+      }
+    } catch {
+      // Fallback: return default 10 fingers structure
+    }
+    return [
+      'right_thumb',
+      'right_index',
+      'right_middle',
+      'right_ring',
+      'right_little',
+      'left_thumb',
+      'left_index',
+      'left_middle',
+      'left_ring',
+      'left_little',
+    ].map((pos) => ({
+      position: pos as any,
+      enrolled: false,
+    }));
   }
 
   async saveFingerEnrollment(personId: string, enrollment: Partial<FingerEnrollment>): Promise<FingerEnrollment> {

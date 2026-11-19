@@ -228,7 +228,7 @@ export function SessionsProgressionTab({
   return (
     <div className="space-y-8">
       {/* ─── SECTION 1: Academic Sessions Management ────────────────────── */}
-      <Card className="border border-border/80 shadow-xs">
+      <Card className="border border-border shadow-none rounded-xl">
         <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -236,7 +236,7 @@ export function SessionsProgressionTab({
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
                   Academic Sessions & Institutional Calendar
                   {currentSession && (
-                    <Badge className="bg-indigo-600 text-white text-[10px]">
+                    <Badge className="bg-primary text-white text-[10px]">
                       Active: {currentSession.name} • Sem {currentSession.currentSemester}
                     </Badge>
                   )}
@@ -274,15 +274,15 @@ export function SessionsProgressionTab({
             {sessions.map((sess) => (
               <div
                 key={sess.id}
-                className={`p-3.5 rounded-lg border text-xs transition-colors ${sess.isCurrent
-                  ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950 font-medium'
+                className={`p-3.5 rounded-md border text-xs transition-colors ${sess.isCurrent
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950 font-medium'
                   : 'bg-white border-border text-foreground hover:bg-slate-50'
                   }`}
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-sm">{sess.name}</span>
                   {sess.isCurrent ? (
-                    <Badge className="bg-indigo-600 text-white text-[9px] uppercase tracking-wider">
+                    <Badge className="bg-primary text-white text-[9px] uppercase tracking-wider">
                       Current
                     </Badge>
                   ) : (
@@ -304,7 +304,7 @@ export function SessionsProgressionTab({
                     variant="ghost"
                     size="sm"
                     onClick={() => handleSetCurrentSession(sess)}
-                    className="w-full mt-2.5 h-7 text-[11px] text-indigo-600 hover:text-indigo-700 hover:bg-indigo-100/50"
+                    className="w-full mt-2.5 h-7 text-[11px] text-primary hover:text-primary hover:bg-emerald-50"
                   >
                     Set as Current Session
                   </Button>
@@ -316,7 +316,7 @@ export function SessionsProgressionTab({
       </Card>
 
       {/* ─── SECTION 2: Controlled Bulk Semester Progression ────────────── */}
-      <Card className="border border-border/80 shadow-xs">
+      <Card className="border border-border shadow-none rounded-xl">
         <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">
             <div>
@@ -329,7 +329,7 @@ export function SessionsProgressionTab({
 
         <CardContent className="p-5 space-y-5">
           {/* Step 1: Target Selection */}
-          <div className="p-4 rounded-lg bg-slate-50/70 border border-slate-200/80 space-y-3">
+          <div className="p-4 rounded-md bg-slate-50/70 border border-slate-200/80 space-y-3">
             <span className="font-semibold text-xs text-foreground block">
               1. Select Target Academic Destination
             </span>
@@ -409,26 +409,26 @@ export function SessionsProgressionTab({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
+                <div className="p-3 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-950">
                   <span className="text-[10px] text-emerald-800 uppercase font-semibold block">Eligible to Progress</span>
                   <span className="text-xl font-bold text-emerald-700 mt-0.5 block">{previewData.eligibleCount}</span>
                 </div>
-                <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-950">
-                  <span className="text-[10px] text-blue-800 uppercase font-semibold block">Already Progressed</span>
-                  <span className="text-xl font-bold text-blue-700 mt-0.5 block">{previewData.alreadyProgressedCount}</span>
+                <div className="p-3 rounded-md bg-white border border-slate-200 text-slate-950">
+                  <span className="text-[10px] text-slate-600 uppercase font-semibold block">Already Progressed</span>
+                  <span className="text-xl font-bold text-slate-700 mt-0.5 block">{previewData.alreadyProgressedCount}</span>
                 </div>
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+                <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-950">
                   <span className="text-[10px] text-amber-800 uppercase font-semibold block">Excluded Status</span>
                   <span className="text-xl font-bold text-amber-700 mt-0.5 block">{previewData.excludedCount}</span>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-foreground">
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-foreground">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Total Registry</span>
                   <span className="text-xl font-bold text-foreground mt-0.5 block">{previewData.totalStudents}</span>
                 </div>
               </div>
 
               {/* Preview Table of Students */}
-              <div className="rounded-lg border border-border overflow-hidden max-h-56 overflow-y-auto">
+              <div className="rounded-md border border-border overflow-hidden max-h-56 overflow-y-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 border-b border-border text-[10px] text-muted-foreground uppercase">
                     <tr>
@@ -458,7 +458,7 @@ export function SessionsProgressionTab({
                               Eligible
                             </Badge>
                           ) : item.status === 'already_progressed' ? (
-                            <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-200 text-[10px]">
+                            <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-200 text-[10px]">
                               Already Enrolled
                             </Badge>
                           ) : (
@@ -474,7 +474,7 @@ export function SessionsProgressionTab({
               </div>
 
               {/* Execution Action */}
-              <div className="p-4 rounded-lg bg-emerald-50/60 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="p-4 rounded-md bg-emerald-50/60 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <div>
                   <span className="font-semibold text-emerald-950 block">Ready to Execute Bulk Progression</span>
                   <p className="text-[11px] text-emerald-800/90 mt-0.5">
@@ -485,7 +485,7 @@ export function SessionsProgressionTab({
                   size="sm"
                   onClick={handleExecuteProgression}
                   disabled={isExecuting || previewData.eligibleCount === 0}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5 shadow-sm"
+                  className="bg-primary hover:bg-primary/90 text-white text-xs gap-1.5 shadow-sm"
                 >
                   {isExecuting ? (
                     <>
@@ -503,7 +503,7 @@ export function SessionsProgressionTab({
 
           {/* Execution Result Summary Card */}
           {executionResult && (
-            <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3 text-xs">
+            <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-3 text-xs">
               <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 Bulk Semester Progression Successfully Executed
@@ -513,9 +513,9 @@ export function SessionsProgressionTab({
                   <span className="text-[10px] text-emerald-800 uppercase font-semibold block">Progressed</span>
                   <span className="text-lg font-bold text-emerald-700 mt-0.5 block">{executionResult.successfulCount}</span>
                 </div>
-                <div className="p-2.5 rounded bg-blue-50 border border-blue-200">
-                  <span className="text-[10px] text-blue-800 uppercase font-semibold block">Skipped</span>
-                  <span className="text-lg font-bold text-blue-700 mt-0.5 block">{executionResult.skippedCount}</span>
+                <div className="p-2.5 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-600 uppercase font-semibold block">Skipped</span>
+                  <span className="text-lg font-bold text-slate-700 mt-0.5 block">{executionResult.skippedCount}</span>
                 </div>
                 <div className="p-2.5 rounded bg-slate-100 border border-slate-200">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold block">Failed</span>

@@ -46,7 +46,13 @@ export type BiometricEnrollmentStatus = 'not_enrolled' | 'partial' | 'activated'
 export interface Person {
   id: string;
   personId?: string; // Foreign key / personId on API wire model
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
   fullName: string;
+  email?: string;
+  phone?: string;
+  gender?: string;
   specializations: PersonSpecialization[];
   departmentId: string;
   departmentName: string;
@@ -133,6 +139,7 @@ export interface Lecturer extends Person {
   staffNumber?: string; // Institutional Staff Number on API wire model
   staffPersonId?: string; // Foreign key linking to underlying Staff record
   designation?: string; // Academic rank
+  title?: string;
   contactEmail?: string;
   contactPhone?: string;
   assignedCourses: LecturerAssignment[];

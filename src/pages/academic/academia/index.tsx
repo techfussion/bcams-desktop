@@ -18,6 +18,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+const TAB_TRIGGER =
+  'group gap-2 min-h-11 px-0.5 py-3 -mb-px text-sm font-medium rounded-none shadow-none bg-transparent ' +
+  'text-muted-foreground border-b-2 border-transparent ' +
+  'data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground ' +
+  'data-[state=active]:font-semibold data-[state=active]:border-primary';
+
+const TAB_COUNT =
+  'text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold ' +
+  'group-data-[state=active]:bg-emerald-50 group-data-[state=active]:text-primary';
+
 export function AcademiaPage() {
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState('departments');
@@ -61,40 +71,40 @@ export function AcademiaPage() {
         title="Academia"
       />
 
-      <div className="flex-1 p-6 space-y-6">
+      <div className="relative flex-1 p-8 space-y-6 overflow-hidden">
         <OfflineNotice message="You are currently offline. Changes to departments, policies, and capturer roles require a live backend connection." />
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="bg-slate-100 p-1 rounded-xl h-auto flex flex-wrap gap-1 border border-border/60">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="relative space-y-6">
+          <TabsList className="bg-transparent p-0 h-auto w-full justify-start flex flex-wrap gap-7 rounded-none border-b border-border">
             <TabsTrigger
               value="departments"
-              className="gap-2 py-2 px-3.5 text-xs font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-2xs"
+              className={TAB_TRIGGER}
             >
               Departments & HODs
-              <span className="ml-1 text-[11px] px-1.5 py-0.2 rounded-full bg-slate-100 text-muted-foreground font-mono">
+              <span className={TAB_COUNT}>
                 {departments.length}
               </span>
             </TabsTrigger>
 
             <TabsTrigger
               value="policies"
-              className="gap-2 py-2 px-3.5 text-xs font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-2xs"
+              className={TAB_TRIGGER}
             >
               Attendance Policies & Geofence
             </TabsTrigger>
 
             <TabsTrigger
               value="capturers"
-              className="gap-2 py-2 px-3.5 text-xs font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-2xs"
+              className={TAB_TRIGGER}
             >
               Session Capturers
-              <span className="ml-1 text-[11px] px-1.5 py-0.2 rounded-full bg-slate-100 text-muted-foreground font-mono">
+              <span className={TAB_COUNT}>
                 {students.filter(s => s.captureCapability === 'session_capture').length}
               </span>
             </TabsTrigger>
 
             <TabsTrigger
               value="sessions_progression"
-              className="gap-2 py-2 px-3.5 text-xs font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-2xs"
+              className={TAB_TRIGGER}
             >
               Sessions & Progression
             </TabsTrigger>

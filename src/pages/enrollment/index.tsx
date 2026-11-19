@@ -100,8 +100,17 @@ export function EnrollmentPage() {
   const handleSelectPerson = async (person: Student | Staff, type: PersonType) => {
     setSelectedPerson(person);
     setSelectedPersonType(type);
-    const enrollments = await api.getFingerEnrollments(person.id);
-    setFingerEnrollments(enrollments);
+    try {
+      const pId = (person as any).personId || person.id;
+      const enrollments = await api.getFingerEnrollments(pId);
+      setFingerEnrollments(
+        enrollments && enrollments.length > 0
+          ? enrollments
+          : FINGER_POSITIONS.map(pos => ({ position: pos, enrolled: false }))
+      );
+    } catch {
+      setFingerEnrollments(FINGER_POSITIONS.map(pos => ({ position: pos, enrolled: false })));
+    }
     setEnrollDialogOpen(true);
     setScanFeedback(null);
   };
