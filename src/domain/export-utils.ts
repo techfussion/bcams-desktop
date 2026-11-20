@@ -5,6 +5,13 @@
  * eligibility lists, and audit logs.
  */
 
+import {
+  FAMSAS_LETTERHEAD_STYLES,
+  appendFamsasHeader,
+  appendFamsasWatermark,
+  appendFamsasFooter,
+} from './letterhead';
+
 export interface ExportColumn<T> {
   header: string;
   accessor: (item: T) => string | number;
@@ -46,18 +53,17 @@ export function downloadCSV(csv: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-type PrintMetadata = { generatedBy?: string; date?: string; institution?: string };
+type PrintMetadata = { docId?: string; generatedBy?: string; date?: string; institution?: string };
 
 const PRINT_STYLES = `
-  @media print {
-    body { font-family: 'Segoe UI', sans-serif; font-size: 11px; color: #1a1a1a; }
-    h1 { font-size: 16px; margin-bottom: 4px; }
-    .meta { font-size: 10px; color: #666; margin-bottom: 12px; }
-    table { width: 100%; border-collapse: collapse; }
-    th { background: #f4f4f5; text-align: left; padding: 6px 8px; border: 1px solid #e4e4e7; font-weight: 600; font-size: 10px; }
-    td { padding: 5px 8px; border: 1px solid #e4e4e7; }
-    tr:nth-child(even) { background: #fafafa; }
-    .footer { margin-top: 16px; font-size: 9px; color: #999; text-align: center; }
+  @media print, screen {
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11px; color: #1a1a1a; margin: 0; padding: 12px; }
+    h2.doc-title { font-size: 15px; font-weight: 700; margin: 12px 0 6px 0; color: #1E293B; text-transform: uppercase; letter-spacing: 0.5px; }
+    .meta { font-size: 10px; color: #64748B; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 16px; }
+    table { width: 100%; border-collapse: collapse; position: relative; z-index: 10; margin-top: 8px; }
+    th { background: #f8fafc; text-align: left; padding: 6px 8px; border: 1px solid #cbd5e1; font-weight: 600; font-size: 10px; color: #334155; }
+    td { padding: 5px 8px; border: 1px solid #e2e8f0; font-size: 10px; }
+    tr:nth-child(even) { background: #f8fafc; }
   }
 `;
 
@@ -80,9 +86,17 @@ function renderPrintDocument<T>(
   };
 
   doc.title = title;
-  doc.head.appendChild(el('style', PRINT_STYLES));
+  doc.head.appendChild(el('style', PRINT_STYLES + '\n' + FAMSAS_LETTERHEAD_STYLES));
   doc.body.replaceChildren();
-  doc.body.appendChild(el('h1', title));
+
+  // Watermark behind content
+  appendFamsasWatermark(doc.body, doc);
+
+  // Unified FAMSAS Header
+  appendFamsasHeader(doc.body, doc);
+
+  // Document Title
+  doc.body.appendChild(el('h2', title, 'doc-title'));
 
   const meta = el('div', undefined, 'meta');
   if (metadata?.institution) meta.appendChild(el('div', metadata.institution));
@@ -102,7 +116,10 @@ function renderPrintDocument<T>(
     tbody.appendChild(tr);
   });
   doc.body.appendChild(table);
-  doc.body.appendChild(el('div', 'BCAMS — Biometric Class Attendance Management System', 'footer'));
+
+  // Unified FAMSAS Footer
+  const docId = metadata?.docId || (metadata?.date ? `ROSTER-${metadata.date.replace(/\//g, '-')}` : `ROSTER-${data.length}`);
+  appendFamsasFooter(doc.body, doc, docId, 'Official Verification Portal');
 }
 
 /**

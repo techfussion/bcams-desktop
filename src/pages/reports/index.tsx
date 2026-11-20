@@ -326,7 +326,7 @@ export function ReportsPage() {
           { header: 'Clearance Status', accessor: r => r.status === 'qualified' ? 'QUALIFIED' : 'NOT QUALIFIED' },
         ],
         {
-          institution: 'Bells University of Technology — BCAMS',
+          institution: 'FAMSAS College of Health Science & Technology, Keffi',
           date: new Date().toLocaleDateString(),
         }
       );

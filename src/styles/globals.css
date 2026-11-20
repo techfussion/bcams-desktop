@@ -161,4 +161,27 @@
   .skeleton {
     @apply animate-pulse rounded-md bg-muted;
   }
+
+  /* FAMSAS App Wallpaper */
+  .famsas-app-wallpaper {
+    position: relative;
+  }
+
+  .famsas-app-wallpaper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image: var(--famsas-wallpaper-img, url('/brand/famsas-wallpaper-tile.png'));
+    background-size: var(--famsas-wallpaper-size, 280px);
+    background-repeat: repeat;
+    opacity: var(--famsas-wallpaper-opacity, 0.07);
+  }
+
+  @media print {
+    .famsas-app-wallpaper::before {
+      display: none !important;
+    }
+  }
 }

@@ -13,6 +13,7 @@ import {
   Eye, EyeOff,
   DoorOpen, Loader2, ArrowRight,
 } from 'lucide-react';
+import famsasLogoWhite from '@/assets/brand/famsas-logo-white.png';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -82,23 +83,19 @@ export function LoginPage() {
     <div className="h-full min-h-screen w-full bg-[#FAFBFC] flex flex-col lg:flex-row overflow-y-auto select-none">
       {/* ─── LEFT PANEL: Institutional Identity ────────────────────────────── */}
       <div className="w-full lg:w-[42%] min-h-[280px] bg-slate-700 p-6 sm:p-10 lg:p-14 flex flex-col justify-between text-white relative overflow-hidden order-2 lg:order-1">
-        <svg
-          className="absolute inset-0 h-full w-full pointer-events-none"
-          viewBox="0 0 640 760"
-          preserveAspectRatio="xMaxYMax slice"
-          fill="none"
-          stroke="white"
-          strokeOpacity="0.12"
-          strokeWidth="1.5"
+        {/* Decorative ghost watermark */}
+        <img
+          src={famsasLogoWhite}
+          alt=""
           aria-hidden="true"
-        >
-          {[120, 190, 260, 330, 400].map((r) => (
-            <circle key={r} cx="560" cy="640" r={r} />
-          ))}
-        </svg>
+          className="absolute -bottom-24 -right-24 w-[640px] max-w-none opacity-[0.09] pointer-events-none select-none z-0 object-contain aspect-auto"
+        />
 
-        <div className="relative z-10 flex items-center gap-3">
+        <div className="relative z-10 flex flex-col gap-1">
           <span className="text-lg font-semibold tracking-tight">BCAMS</span>
+          <span className="text-xs text-slate-300 font-normal">
+            FAMSAS College of Health Science &amp; Technology, Keffi
+          </span>
         </div>
 
         <div className="relative z-10 space-y-4 py-10">
@@ -112,6 +109,9 @@ export function LoginPage() {
 
         <div className="relative z-10 flex items-center justify-between text-xs text-slate-300">
           <span>Powered by <span className='text-primary-400'>OAKMONT SOLUTIONS</span></span>
+          <div data-testid="dashboard-preview-placeholder" className="hidden" aria-hidden="true">
+            Dashboard Preview Asset Placeholder
+          </div>
         </div>
       </div>
 

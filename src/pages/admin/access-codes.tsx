@@ -21,6 +21,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
 import {
+  FamsasLetterhead,
+  FamsasDocumentWatermark,
+  FamsasLetterheadFooter,
+} from '@/components/common/famsas-letterhead';
+import {
   Loader2,
   Printer,
   Copy,
@@ -699,10 +704,14 @@ export function AccessCodesPage() {
               )}
 
               {/* Roster Table (Print-Ready) */}
-              <div className="bg-white border border-border rounded-xl shadow-xs overflow-hidden print:border-none print:shadow-none">
-                <div className="p-4 border-b border-border print:border-b-2 print:border-black">
-                  <h2 className="text-base font-bold text-foreground print:text-black">
-                    BCAMS — Authorized Access Codes Roster
+              <div className="bg-white border border-border rounded-xl shadow-xs overflow-hidden print:border-none print:shadow-none relative">
+                <FamsasDocumentWatermark className="hidden print:block" />
+                <div className="hidden print:block p-4">
+                  <FamsasLetterhead docTitle="Authorized Access Codes Roster" />
+                </div>
+                <div className="p-4 border-b border-border print:border-b print:border-slate-300">
+                  <h2 className="text-base font-bold text-foreground print:hidden">
+                    Authorized Access Codes Roster
                   </h2>
                   <div className="flex justify-between text-xs text-muted-foreground print:text-black mt-1">
                     <span>Generated on: {new Date().toLocaleString()}</span>
@@ -710,7 +719,7 @@ export function AccessCodesPage() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto relative z-10">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-muted-foreground border-b border-border print:bg-gray-100 print:text-black print:border-b-2 print:border-black font-semibold">
                       <tr>
@@ -762,9 +771,15 @@ export function AccessCodesPage() {
                   </table>
                 </div>
 
-                <div className="p-3 bg-muted/30 border-t border-border text-[11px] text-muted-foreground print:bg-white print:text-black print:border-t-2 print:border-black">
+                <div className="p-3 bg-muted/30 border-t border-border text-[11px] text-muted-foreground print:bg-white print:text-black print:border-t print:border-slate-300 relative z-10">
                   Notice: Distribute individual codes securely to authorized account owners only. Account redemption
                   is performed at the BCAMS Desktop terminal under &apos;Activate my account&apos; or &apos;Forgot password?&apos;.
+                </div>
+                <div className="hidden print:block p-4 relative z-10">
+                  <FamsasLetterheadFooter
+                    docId={`BATCH-${bulkResults.count}`}
+                    verifyRef="Institutional Credential Roster"
+                  />
                 </div>
               </div>
             </div>

@@ -24,6 +24,11 @@ import {
 } from '@/components/ui/dialog';
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import {
+  FamsasLetterhead,
+  FamsasDocumentWatermark,
+  FamsasLetterheadFooter,
+} from '@/components/common/famsas-letterhead';
+import {
   Copy,
   Check,
   Printer,
@@ -524,9 +529,10 @@ export function IssueCodeDialog({
               </div>
 
               {/* Printable Slip (visible only during window.print()) */}
-              <div className="hidden print:block text-black p-4 font-sans">
-                <h2 className="text-xl font-bold border-b pb-2">BCAMS — Access Credential Slip</h2>
-                <div className="my-4 space-y-1 text-sm">
+              <div className="hidden print:block text-black p-4 font-sans relative">
+                <FamsasDocumentWatermark />
+                <FamsasLetterhead docTitle="Access Credential Slip" />
+                <div className="my-4 space-y-1 text-sm relative z-10">
                   <p><strong>Account:</strong> {issuedResult.username}</p>
                   <p><strong>Role:</strong> {issuedResult.role}</p>
                   <p><strong>Type:</strong> {issuedResult.isReset ? 'Password Reset' : 'Initial Activation'}</p>
@@ -537,6 +543,10 @@ export function IssueCodeDialog({
                     or &apos;Forgot password?&apos; to redeem this code. This code is single-use and valid once.
                   </p>
                 </div>
+                <FamsasLetterheadFooter
+                  docId={`CRED-${issuedResult.username}`}
+                  verifyRef="Single-use credential verification"
+                />
               </div>
             </div>
           ) : (
