@@ -12,6 +12,7 @@ import { StatCardSkeleton } from '@/components/common/empty-error-states';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useSyncStore } from '@/stores/sync-store';
+import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { formatTime, formatDate, computeAttendancePercentage } from '@/lib/utils';
 import {
   isSuperAdmin, isHOD, isLecturer, isSessionCapturer,
@@ -67,8 +68,14 @@ export function DashboardPage() {
   const failedEvents = useSyncStore((s) => s.failedEvents);
   const lastSyncAt = useSyncStore((s) => s.lastSyncAt);
 
+  const { activeSession, fetchSessions } = useAcademicSessionStore();
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
   // Active operational academic session
-  const currentAcademicSession = '2026/2027';
+  const currentAcademicSession = activeSession?.name || '2026/2027';
   const [stats, setStats] = useState<Record<string, number> | null>(null);
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const [clockRecords, setClockRecords] = useState<DailyClockRecord[]>([]);
@@ -133,7 +140,7 @@ export function DashboardPage() {
 
     loadDashboardData();
     return () => { isMounted = false; };
-  }, [user?.id, user?.role, user?.departmentId, isAdmin, isHodUser, isLecturerUser, lecturerId, refreshSync]);
+  }, [user?.id, user?.role, user?.departmentId, isAdmin, isHodUser, isLecturerUser, lecturerId, currentAcademicSession, refreshSync]);
 
   // ─── 3. Filter Recent Sessions by Scope ─────────────────────────────────────
   const scopedRecentSessions = useMemo(() => {

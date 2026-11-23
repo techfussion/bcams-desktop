@@ -4,7 +4,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Header } from '@/components/layout/header';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
-import { PersonFormDialog } from '@/components/people';
+import { PersonFormDialog, parseNameTokens, stripTitlePrefix } from '@/components/people';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,7 @@ import {
   Building2, Download, Edit2, Upload,
 } from 'lucide-react';
 
-const SAMPLE_STAFF_CSV = "staffId,fullName,designation,staffType,departmentCode,contactEmail,contactPhone\n" +
+const SAMPLE_STAFF_CSV = "Staff ID,Full Name,Designation,Staff Classification,Department Code,Email Address,Phone Number\n" +
   "STF/ENG/010,Engr. Babatunde Lawal,Senior Engineer,non_academic,CSC,babatunde.lawal@institution.edu.ng,08031234567\n" +
   "STF/CS/088,Dr. Adaobi Nnamdi,Associate Professor,academic,CSC,adaobi.nnamdi@institution.edu.ng,08029876543\n" +
   "STF/ADM/042,Kelechi Okoye,Administrative Officer,non_academic,CSC,kelechi.okoye@institution.edu.ng,08051239876";
@@ -113,7 +113,8 @@ export function StaffPage() {
   // Open Edit Modal
   const handleOpenEdit = (s: Staff) => {
     setStaffToEdit(s);
-    setEditFullName(s.fullName);
+    const cleanPersonName = [s.firstName, s.middleName, s.lastName].filter(Boolean).join(' ') || stripTitlePrefix(s.fullName).cleanName;
+    setEditFullName(cleanPersonName);
     setEditDesignation(s.designation);
     setEditEmail(s.email || s.contactEmail || '');
     setEditPhone(s.phone || s.contactPhone || '');
@@ -127,8 +128,12 @@ export function StaffPage() {
     if (!staffToEdit) return;
     setIsSavingEdit(true);
     try {
+      const parsed = parseNameTokens(editFullName);
       const updated = await api.updateStaff(staffToEdit.id, {
         fullName: editFullName,
+        firstName: parsed.firstName,
+        middleName: parsed.middleName,
+        lastName: parsed.lastName,
         designation: editDesignation,
         contactEmail: editEmail,
         email: editEmail,

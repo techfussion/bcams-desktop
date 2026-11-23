@@ -1,7 +1,7 @@
 /**
  * Courses Page — Full CRUD & Scope-Aware
  */
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Header } from '@/components/layout/header';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
 import { CourseFormDialog } from '@/components/academic';
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { PageSkeleton } from '@/components/common/empty-error-states';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { useToast } from '@/hooks';
 import { isSuperAdmin, isHOD, isLecturer, canManageCourses } from '@/lib/permissions';
 import { generateCSV, downloadCSV } from '@/domain';
@@ -24,7 +25,7 @@ import {
   Download, Upload,
 } from 'lucide-react';
 
-const SAMPLE_COURSE_CSV = "code,title,creditUnits,level,semester,department,isGeneral\n" +
+const SAMPLE_COURSE_CSV = "Course Code,Course Title,Credit Units,Level,Semester,Department Code,General Course\n" +
   "CSC 205,Operating Systems & Concurrency,3,200,1,Computer Science,false\n" +
   "CSC 307,Algorithms & Complexity Analysis,3,300,1,Computer Science,false\n" +
   "GST 102,Philosophy and Logic,2,100,2,Computer Science,true";
@@ -32,6 +33,8 @@ const SAMPLE_COURSE_CSV = "code,title,creditUnits,level,semester,department,isGe
 export function CoursesPage() {
   const { user } = useAuthStore();
   const { toast } = useToast();
+  const { sessions, activeSession, fetchSessions } = useAcademicSessionStore();
+  const hasInitializedSession = useRef(false);
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -41,14 +44,17 @@ export function CoursesPage() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Filtering
-  const [academicSessionFilter, setAcademicSessionFilter] = useState('2026/2027');
+  const [academicSessionFilter, setAcademicSessionFilter] = useState(() => activeSession?.name || 'all');
   const [deptFilter, setDeptFilter] = useState<string>(
     user?.role === 'hod' ? (user.departmentId || 'all') : 'all'
   );
   const [semesterFilter, setSemesterFilter] = useState('all');
   const [levelFilter, setLevelFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('active');
+
+  // Archive Confirmation Modal State
+  const [courseToArchive, setCourseToArchive] = useState<Course | null>(null);
 
   // Export Modal State
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -75,13 +81,25 @@ export function CoursesPage() {
   const [selectedSubstituteLecturerId, setSelectedSubstituteLecturerId] = useState('');
   const [isSavingAssign, setIsSavingAssign] = useState(false);
 
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  useEffect(() => {
+    if (activeSession && !hasInitializedSession.current) {
+      hasInitializedSession.current = true;
+      setAcademicSessionFilter(activeSession.name);
+    }
+  }, [activeSession]);
+
   const loadData = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
       const lecturerId = user?.role === 'lecturer' ? (user.staffPersonId || user.staffId || user.id) : undefined;
+      const sessionQuery = academicSessionFilter !== 'all' ? academicSessionFilter : undefined;
       const [crs, depts, lecs] = await Promise.all([
-        api.getCourses(scopeDeptId, lecturerId),
+        api.getCourses(scopeDeptId, lecturerId, sessionQuery),
         api.getDepartments(),
         api.getLecturers(scopeDeptId),
       ]);
@@ -98,11 +116,17 @@ export function CoursesPage() {
 
   useEffect(() => {
     loadData();
-  }, [user]);
+  }, [user, academicSessionFilter]);
 
-  const handleCourseCreated = (newCourse: Course) => {
-    setCourses(prev => [newCourse, ...prev]);
-    toast.success(`${newCourse.code} — ${newCourse.title} registered successfully.`);
+  const handleCourseCreated = async (newCourse: Course) => {
+    try {
+      const created = await api.createCourse(newCourse);
+      setCourses(prev => [created, ...prev]);
+      toast.success(`${created.code} — ${created.title} registered successfully.`);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to register course');
+      throw err;
+    }
   };
 
   // Open Edit Modal
@@ -172,9 +196,10 @@ export function CoursesPage() {
 
   // Toggle Archive / Deactivate Course
   const handleToggleArchive = async (c: Course) => {
-    const newStatus = (c.status === 'archived' ? 'active' : 'archived') as 'active' | 'archived';
+    const isArchived = c.status === 'archived';
+    const newStatus = (isArchived ? 'active' : 'archived') as 'active' | 'archived';
     try {
-      const updated = await api.updateCourse(c.id, { status: newStatus });
+      const updated = await api.updateCourse(c.id, { isActive: isArchived, status: newStatus });
       setCourses(prev => prev.map(item => item.id === updated.id ? updated : item));
       toast.success(`Course ${c.code} marked as ${newStatus}`);
     } catch (err) {
@@ -191,8 +216,8 @@ export function CoursesPage() {
     }
     return courses.filter(c => {
       if (deptFilter !== 'all' && c.departmentId !== deptFilter) return false;
-      if (semesterFilter !== 'all' && String(c.semester) !== semesterFilter) return false;
-      if (levelFilter !== 'all' && String(c.level) !== levelFilter) return false;
+      if (semesterFilter !== 'all' && String(c.semester || '') !== semesterFilter) return false;
+      if (levelFilter !== 'all' && String(c.level || '') !== levelFilter) return false;
       if (statusFilter !== 'all' && (c.status || 'active') !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -203,7 +228,7 @@ export function CoursesPage() {
       }
       return true;
     });
-  }, [courses, isLecturerUser, deptFilter, semesterFilter, levelFilter, statusFilter, searchQuery]);
+  }, [courses, isLecturerUser, deptFilter, academicSessionFilter, semesterFilter, levelFilter, statusFilter, searchQuery]);
 
   // Open Export Modal
   const handleOpenExportModal = () => {
@@ -234,12 +259,13 @@ export function CoursesPage() {
       } else if (user?.role === 'super_admin' && exportDept !== 'all') {
         if (c.departmentId !== exportDept) return false;
       }
-      if (exportSemester !== 'all' && String(c.semester) !== exportSemester) return false;
-      if (exportLevel !== 'all' && String(c.level) !== exportLevel) return false;
+      if (exportSession !== 'all' && c.academicSession && c.academicSession !== exportSession) return false;
+      if (exportSemester !== 'all' && String(c.semester || '') !== exportSemester) return false;
+      if (exportLevel !== 'all' && String(c.level || '') !== exportLevel) return false;
       if (exportStatus !== 'all' && (c.status || 'active') !== exportStatus) return false;
       return true;
     });
-  }, [courses, user?.role, user?.departmentId, exportDept, exportSemester, exportLevel, exportStatus]);
+  }, [courses, user?.role, user?.departmentId, exportDept, exportSession, exportSemester, exportLevel, exportStatus]);
 
   // Execute Configured Course Export
   const handleExecuteExport = () => {
@@ -252,10 +278,10 @@ export function CoursesPage() {
       { header: 'Course Code', accessor: c => c.code },
       { header: 'Course Title', accessor: c => c.title },
       { header: 'Credit Units', accessor: c => String(c.creditUnits) },
-      { header: 'Department', accessor: c => c.departmentName },
-      { header: 'Level', accessor: c => `${c.level}L` },
-      { header: 'Semester', accessor: c => `Semester ${c.semester}` },
-      { header: 'General / GST', accessor: c => c.isGeneral ? 'Yes' : 'No' },
+      { header: 'Level', accessor: c => c.level != null ? String(c.level) : '' },
+      { header: 'Semester', accessor: c => c.semester != null ? String(c.semester) : '' },
+      { header: 'Department Code', accessor: c => c.departmentName },
+      { header: 'General Course', accessor: c => c.isGeneral ? 'true' : 'false' },
       { header: 'Primary Lecturer', accessor: c => c.primaryLecturerName || 'Unassigned' },
       { header: 'Substitute Lecturer', accessor: c => c.substituteLecturerName || 'None' },
       { header: 'Status', accessor: c => (c.status || 'active').toUpperCase() },
@@ -276,11 +302,16 @@ export function CoursesPage() {
         sortable: true,
         sortFn: (a, b) => a.code.localeCompare(b.code),
         render: (c) => (
-          <div>
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold text-foreground text-xs font-mono">{c.code}</span>
             {c.isGeneral && (
-              <Badge variant="outline" className="text-[9px] bg-primary-50 text-primary border-primary-200 ml-1.5 font-medium">
+              <Badge variant="outline" className="text-[9px] bg-primary-50 text-primary border-primary-200 font-medium">
                 GST General
+              </Badge>
+            )}
+            {academicSessionFilter !== 'all' && c.isOfferedInSession === false && (
+              <Badge variant="outline" className="text-[9px] bg-amber-50/60 text-amber-700 border-amber-200/80 font-normal">
+                Not Offered
               </Badge>
             )}
           </div>
@@ -304,41 +335,46 @@ export function CoursesPage() {
         key: 'level',
         header: 'Level / Units',
         sortable: true,
-        sortFn: (a, b) => a.level - b.level,
+        sortFn: (a, b) => (a.level || 0) - (b.level || 0),
         render: (c) => (
           <span className="text-xs font-mono text-muted-foreground">
-            {c.level}L • <strong className="text-foreground">{c.creditUnits} CU</strong>
+            {c.level ? `${c.level}L` : <span className="text-slate-400 italic">—</span>} • <strong className="text-foreground">{c.creditUnits} CU</strong>
           </span>
         ),
       },
       {
         key: 'semester',
         header: 'Semester',
-        render: (c) => <span className="text-xs font-mono text-muted-foreground">Sem {c.semester}</span>,
+        render: (c) => <span className="text-xs font-mono text-muted-foreground">{c.semester ? `Sem ${c.semester}` : <span className="text-slate-400 italic">—</span>}</span>,
       },
       {
         key: 'lecturers',
         header: 'Teaching Assignment',
-        render: (c) => (
-          <div className="space-y-0.5">
-            {c.primaryLecturerName ? (
-              <div className="flex items-center gap-1 text-[11px] text-foreground font-medium">
-                <span className="text-emerald-700 font-bold">•</span>
-                <span className="truncate max-w-[140px]">{c.primaryLecturerName}</span>
-                <Badge variant="outline" className="text-[9px] py-0 px-1 font-mono">Primary</Badge>
-              </div>
-            ) : (
-              <span className="text-[11px] text-amber-700 italic">No primary assigned</span>
-            )}
-            {c.substituteLecturerName && (
-              <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <span className="text-blue-600 font-bold">•</span>
-                <span className="truncate max-w-[140px]">{c.substituteLecturerName}</span>
-                <Badge variant="secondary" className="text-[8px] py-0 px-1 font-mono">Sub</Badge>
-              </div>
-            )}
-          </div>
-        ),
+        render: (c) => {
+          if (academicSessionFilter !== 'all' && c.isOfferedInSession === false) {
+            return <span className="text-[11px] text-muted-foreground italic">No session offering</span>;
+          }
+          return (
+            <div className="space-y-0.5">
+              {c.primaryLecturerName ? (
+                <div className="flex items-center gap-1 text-[11px] text-foreground font-medium">
+                  <span className="text-emerald-700 font-bold">•</span>
+                  <span className="truncate max-w-[140px]">{c.primaryLecturerName}</span>
+                  <Badge variant="outline" className="text-[9px] py-0 px-1 font-mono">Primary</Badge>
+                </div>
+              ) : (
+                <span className="text-[11px] text-amber-700 italic">No primary assigned</span>
+              )}
+              {c.substituteLecturerName && (
+                <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                  <span className="text-blue-600 font-bold">•</span>
+                  <span className="truncate max-w-[140px]">{c.substituteLecturerName}</span>
+                  <Badge variant="secondary" className="text-[8px] py-0 px-1 font-mono">Sub</Badge>
+                </div>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: 'status',
@@ -387,7 +423,13 @@ export function CoursesPage() {
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => handleToggleArchive(c)}
+              onClick={() => {
+                if (c.status === 'archived') {
+                  handleToggleArchive(c);
+                } else {
+                  setCourseToArchive(c);
+                }
+              }}
               className={`h-7 w-7 p-0 ${c.status === 'archived' ? 'text-amber-600 hover:text-amber-800' : 'text-slate-400 hover:text-rose-600'}`}
               title={c.status === 'archived' ? 'Restore Active Course' : 'Archive Course'}
             >
@@ -399,7 +441,7 @@ export function CoursesPage() {
     }
 
     return cols;
-  }, [user]);
+  }, [user, academicSessionFilter]);
 
   if (isLoading) {
     return <PageSkeleton />;
@@ -469,9 +511,19 @@ export function CoursesPage() {
                     <SelectValue placeholder="Academic Session" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                    <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
                     <SelectItem value="all" className="text-xs">All Sessions</SelectItem>
+                    {sessions.length > 0 ? (
+                      sessions.map((s) => (
+                        <SelectItem key={s.id} value={s.name} className="text-xs">
+                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
+                        <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -828,8 +880,18 @@ export function CoursesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">All Permitted Sessions</SelectItem>
-                    <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                    <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
+                    {sessions.length > 0 ? (
+                      sessions.map((s) => (
+                        <SelectItem key={s.id} value={s.name} className="text-xs">
+                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
+                        <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -917,6 +979,44 @@ export function CoursesPage() {
             >
               <Download className="h-3.5 w-3.5" />
               Download CSV
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Archive Course Confirmation Dialog */}
+      <Dialog open={Boolean(courseToArchive)} onOpenChange={(open) => !open && setCourseToArchive(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base text-rose-600">
+              <Archive className="h-5 w-5" />
+              Archive Course Confirmation
+            </DialogTitle>
+            <DialogDescription className="text-xs pt-1">
+              Are you sure you want to archive course{' '}
+              <strong className="text-foreground">{courseToArchive?.code} — {courseToArchive?.title}</strong>?
+              It will be marked inactive and hidden from active curriculum views.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2 text-xs text-muted-foreground bg-rose-50 border border-rose-200 rounded-md p-3">
+            Archived courses cannot be scheduled for live attendance sessions until restored.
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" size="sm" onClick={() => setCourseToArchive(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                if (courseToArchive) {
+                  handleToggleArchive(courseToArchive);
+                  setCourseToArchive(null);
+                }
+              }}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Archive Course
             </Button>
           </DialogFooter>
         </DialogContent>

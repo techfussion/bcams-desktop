@@ -94,6 +94,11 @@ export interface BcamsDesktopBridge {
     getLeaseStatus: () => Promise<{ hasLease: boolean; remainingMs: number; hoursRemaining: number; warning: boolean; expired: boolean; expiresAt?: string | null }>;
     onSessionExpired: (callback: (data?: { code?: string; reason?: string }) => void) => () => void;
   };
+
+  // Clipboard Bridge
+  clipboard?: {
+    writeText: (text: string) => Promise<{ success: boolean }>;
+  };
 }
 
 declare global {

@@ -20,6 +20,7 @@ import { AccessCodesPage } from '../pages/admin/access-codes';
 import { IssueCodeDialog } from '../components/auth/issue-code-dialog';
 import { Sidebar } from '../components/layout/sidebar';
 import { DeviceConsolePage } from '../pages/admin/devices';
+import { AccountManagementPage } from '../pages/admin/accounts';
 import type { Student, Department, User } from '@/types';
 
 function switchTabTo(tabRoleName: RegExp) {
@@ -219,15 +220,15 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
         />
       );
 
-      const roleSelect = screen.getByLabelText(/Account Role/i) as HTMLSelectElement;
-      const options = Array.from(roleSelect.options).map(o => o.text);
+      const roleGroup = screen.getByRole('group', { name: /Account role/i });
+      const roleButtons = Array.from(roleGroup.querySelectorAll('button')).map(b => b.textContent?.trim());
 
-      expect(options).toContain('Lecturer');
-      expect(options).toContain('Staff');
-      expect(options).toContain('Session Capturer');
+      expect(roleButtons).toContain('Lecturer');
+      expect(roleButtons).toContain('Staff');
+      expect(roleButtons).toContain('Session Capturer');
       // Must NOT offer generic Student, HOD, or Super Admin
-      expect(options).not.toContain('Head of Department (HOD)');
-      expect(options).not.toContain('Super Administrator');
+      expect(roleButtons).not.toContain('Head of Department (HOD)');
+      expect(roleButtons).not.toContain('Super Administrator');
     });
 
     it('Bulk issuance tab offers only lecturers, staff, and capturers', async () => {
@@ -311,7 +312,7 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
       expect(screen.queryByText('Session Capture')).toBeNull();
     });
 
-    it('Lecturer sees My Sessions, My Courses, and Review Queue only', () => {
+    it('Lecturer sees My Sessions and My Courses only (Review Queue prohibited)', () => {
       useAuthStore.setState({ user: lecturerUser, isAuthenticated: true });
 
       render(
@@ -323,7 +324,7 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
       expect(screen.getByText('Dashboard')).toBeTruthy();
       expect(screen.getByText('My Sessions')).toBeTruthy();
       expect(screen.getByText('My Courses')).toBeTruthy();
-      expect(screen.getByText('Review Queue')).toBeTruthy();
+      expect(screen.queryByText('Review Queue')).toBeNull();
 
       // Prohibited for Lecturer
       expect(screen.queryByText('Gate Attendance')).toBeNull();
@@ -425,6 +426,77 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
       });
       // Gate exit PIN modal never appears
       expect(screen.queryByText('Configure Gate Terminal Exit PIN')).toBeNull();
+    });
+  });
+
+  // ─── 5. SUPER ADMIN SEAT CAPACITY & SEAT-CAP FEEDBACK (DEF-15) ──────────
+  describe('5. Super Administrator Seat Capacity Feedback (DEF-15)', () => {
+    it('displays seat capacity and disables invitation when 4 seats are occupied', async () => {
+      const fourSuperAdmins = [
+        { id: 'sa-1', email: 'sa1@institution.edu', fullName: 'Super Admin 1', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+        { id: 'sa-2', email: 'sa2@institution.edu', fullName: 'Super Admin 2', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+        { id: 'sa-3', email: 'sa3@institution.edu', fullName: 'Super Admin 3', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+        { id: 'sa-4', email: 'sa4@institution.edu', fullName: 'Super Admin 4', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+      ];
+
+      vi.spyOn(api, 'getAdminUsers').mockResolvedValue({
+        items: fourSuperAdmins,
+        total: 4,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        superAdminCap: { max: 4, current: 4, remaining: 0 },
+      });
+      vi.spyOn(api, 'getDepartments').mockResolvedValue([]);
+
+      render(
+        <MemoryRouter>
+          <AccountManagementPage />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText(/Super Admin Seats:/i)).toBeTruthy();
+        expect(screen.getByText(/4 \/ 4 Occupied/i)).toBeTruthy();
+      });
+
+      // The Create Super Administrator button must be disabled
+      const createBtn = screen.getByRole('button', { name: /Create Super Administrator/i }) as HTMLButtonElement;
+      expect(createBtn.disabled).toBe(true);
+
+      // Explanatory seat limit warning banner must be displayed
+      expect(screen.getByText(/Super Administrator limit reached \(4\/4 seats occupied\)/i)).toBeTruthy();
+    });
+
+    it('enables invitation when fewer than 4 seats are occupied', async () => {
+      const twoSuperAdmins = [
+        { id: 'sa-1', email: 'sa1@institution.edu', fullName: 'Super Admin 1', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+        { id: 'sa-2', email: 'sa2@institution.edu', fullName: 'Super Admin 2', role: 'SUPER_ADMINISTRATOR', status: 'ACTIVE' },
+      ];
+
+      vi.spyOn(api, 'getAdminUsers').mockResolvedValue({
+        items: twoSuperAdmins,
+        total: 2,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        superAdminCap: { max: 4, current: 2, remaining: 2 },
+      });
+      vi.spyOn(api, 'getDepartments').mockResolvedValue([]);
+
+      render(
+        <MemoryRouter>
+          <AccountManagementPage />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText(/Super Admin Seats:/i)).toBeTruthy();
+        expect(screen.getByText(/2 \/ 4 Occupied/i)).toBeTruthy();
+      });
+
+      const createBtn = screen.getByRole('button', { name: /Create Super Administrator/i }) as HTMLButtonElement;
+      expect(createBtn.disabled).toBe(false);
     });
   });
 });

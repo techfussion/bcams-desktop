@@ -13,11 +13,16 @@ import {
   ShieldCheck, Users, Building2, GraduationCap,
   ArrowRight, Loader2, FlaskConical, AlertCircle,
 } from 'lucide-react';
+import type { DevTestProfile, DevTestAccessProps } from '@/types/dev-test';
 
-export interface TestRoleProfile {
+export type { DevTestProfile, DevTestAccessProps };
+
+export interface TestRoleProfile extends DevTestProfile {
   role: UserRole;
   capability?: 'session_capture' | null;
   userId: string;
+  username: string;
+  password: string;
   name: string;
   title: string;
   badge: string;
@@ -31,6 +36,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
   {
     role: 'super_admin',
     userId: 'user-sa',
+    username: 'admin@institution.edu.ng',
+    password: 'AdminPassword123!',
     name: 'Dr. Adebayo Ogundimu',
     title: 'Director of Academic Affairs',
     badge: 'Super Admin',
@@ -42,6 +49,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
   {
     role: 'hod',
     userId: 'user-hod',
+    username: 'hod.cs@institution.edu.ng',
+    password: 'HodPassword123!',
     name: 'Prof. Chidinma Okafor',
     title: 'HOD — Computer Science & Senior Lecturer',
     badge: 'HOD CS',
@@ -53,6 +62,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
   {
     role: 'hod',
     userId: 'user-hod-it',
+    username: 'hod.it@institution.edu.ng',
+    password: 'HodPassword123!',
     name: 'Dr. Babatunde Raji',
     title: 'HOD — Information Technology',
     badge: 'HOD IT',
@@ -64,6 +75,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
   {
     role: 'hod',
     userId: 'user-hod-bus',
+    username: 'hod.bus@institution.edu.ng',
+    password: 'HodPassword123!',
     name: 'Prof. Aliyu Mohammed',
     title: 'HOD — Business Administration',
     badge: 'HOD BUS',
@@ -75,6 +88,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
   {
     role: 'lecturer',
     userId: 'user-lec',
+    username: 'lec.cs@institution.edu.ng',
+    password: 'LecturerPassword123!',
     name: 'Dr. Emeka Nwosu',
     title: 'Senior Lecturer — CSC 201 & CSC 301',
     badge: 'Lecturer',
@@ -87,6 +102,8 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
     role: 'student',
     capability: 'session_capture',
     userId: 'user-stu-capturer',
+    username: 'CSC/2023/001',
+    password: 'StudentPassword123!',
     name: 'Amina Ibrahim',
     title: 'Student + Session Capturer',
     badge: 'Session Capturer',
@@ -96,12 +113,6 @@ export const TEST_ROLE_PROFILES: TestRoleProfile[] = [
     iconColor: 'text-amber-600',
   },
 ];
-
-interface DevTestAccessProps {
-  onSelectRole: (userId: string) => void;
-  loadingRole: string | null;
-  disabled?: boolean;
-}
 
 export function DevTestAccess({ onSelectRole, loadingRole, disabled }: DevTestAccessProps) {
   return (
@@ -141,7 +152,7 @@ export function DevTestAccess({ onSelectRole, loadingRole, disabled }: DevTestAc
             <button
               key={p.userId}
               type="button"
-              onClick={() => onSelectRole(p.userId)}
+              onClick={() => onSelectRole(p)}
               disabled={disabled}
               className={cn(
                 'group flex flex-col text-left p-3 rounded-lg border bg-white transition-all duration-150',

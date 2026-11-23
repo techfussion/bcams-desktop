@@ -94,6 +94,7 @@ export interface AcademicEnrollment {
   studentName: string;
   matricNumber: string;
   academicSession: string; // e.g. "2026/2027"
+  academicSessionId?: string;
   departmentId: string;
   departmentName: string;
   programme: string; // e.g. "B.Sc. Computer Science"
@@ -111,7 +112,7 @@ export interface AcademicSession {
   startDate?: string;
   endDate?: string;
   isCurrent: boolean;
-  currentSemester: 1 | 2;
+  currentSemester?: 1 | 2;
   status?: 'active' | 'archived' | 'upcoming';
   createdAt?: string;
   updatedAt?: string;
@@ -170,9 +171,12 @@ export interface Course {
   departmentName: string;
   creditUnits: number;
   isGeneral: boolean; // cross-department GST course
-  level: number;
-  semester: number;
+  level?: number | null;
+  semester?: number | null;
   status?: 'active' | 'archived' | 'inactive';
+  isActive?: boolean;
+  academicSession?: string | null;
+  isOfferedInSession?: boolean;
   primaryLecturerId?: string;
   primaryLecturerName?: string;
   substituteLecturerId?: string;
@@ -193,6 +197,7 @@ export interface CourseOffering {
   courseTitle: string;
   academicSession: string;
   semester: number;
+  level?: number | null;
   departmentId: string;
   departmentName: string;
   enrolledStudents: number;
@@ -348,6 +353,11 @@ export interface FingerEnrollment {
   enrolled: boolean;
   enrolledAt?: string;
   quality?: number; // 0–100
+  qualityScore?: number;
+  fingerIndex?: number;
+  template?: string;
+  templateHash?: string;
+  consentGiven?: boolean;
 }
 
 // ─── Trusted Physical Capture Endpoints (Devices) ───────────────────────────
@@ -433,24 +443,39 @@ export interface Policy {
 
 export interface BulkProgressionStudentPreview {
   studentId: string;
-  studentName: string;
+  studentName?: string;
+  fullName?: string;
   matricNumber: string;
-  departmentId: string;
-  departmentName: string;
+  personId?: string;
+  departmentId?: string;
+  departmentName?: string;
+  departmentCode?: string;
   currentLevel: number;
-  currentSession: string;
+  currentSession?: string;
   targetLevel: number;
-  targetSession: string;
-  targetSemester: number;
-  eligible: boolean;
-  status: 'eligible' | 'already_progressed' | 'excluded_status' | 'conflict';
+  targetSession?: string;
+  targetSemester?: number;
+  currentStatus?: string;
+  targetStatus?: string;
+  eligible?: boolean;
+  status?: 'eligible' | 'already_progressed' | 'excluded_status' | 'conflict' | string;
+  action?: 'PROGRESSED' | 'GRADUATED' | 'SKIPPED_ALREADY_ENROLLED' | 'SKIPPED_INACTIVE' | string;
   reason?: string;
 }
 
 export interface BulkProgressionPreview {
-  targetSession: string;
-  targetSemester: number;
-  totalStudents: number;
+  fromSessionId?: string;
+  fromSessionName?: string;
+  toSessionId?: string;
+  toSessionName?: string;
+  targetSession?: string;
+  targetSemester?: number;
+  departmentId?: string;
+  totalStudents?: number;
+  totalEvaluated?: number;
+  advancingCount?: number;
+  graduatingCount?: number;
+  alreadyEnrolledCount?: number;
   eligibleCount: number;
   alreadyProgressedCount: number;
   excludedCount: number;
@@ -458,19 +483,31 @@ export interface BulkProgressionPreview {
 }
 
 export interface BulkProgressionResult {
-  targetSession: string;
-  targetSemester: number;
+  executionId?: string;
+  idempotencyKey?: string;
+  fromSessionId?: string;
+  fromSessionName?: string;
+  toSessionId?: string;
+  toSessionName?: string;
+  targetSession?: string;
+  targetSemester?: number;
   totalProcessed: number;
-  successfulCount: number;
+  totalEvaluated?: number;
+  progressedCount?: number;
+  graduatedCount?: number;
   skippedCount: number;
+  successfulCount: number;
   failedCount: number;
-  details: {
+  changes?: any[];
+  details?: {
     studentId: string;
-    studentName: string;
+    studentName?: string;
+    fullName?: string;
     matricNumber: string;
-    status: 'success' | 'skipped' | 'failed';
+    status: 'success' | 'skipped' | 'failed' | string;
     reason?: string;
   }[];
+  executedAt?: string;
 }
 
 // ─── Synchronization ────────────────────────────────────────────────────────
@@ -585,7 +622,6 @@ export interface NavItem {
 export interface ClearancePass {
   id: string;
   serialNumber: string;
-  verificationCode: string;
   studentId: string;
   studentName: string;
   matricNumber: string;

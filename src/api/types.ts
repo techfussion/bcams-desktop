@@ -49,7 +49,7 @@ export interface BcamsApi {
   updateDepartment(id: string, updates: Partial<Department>): Promise<Department>;
 
   // Courses
-  getCourses(departmentId?: string, lecturerId?: string): Promise<Course[]>;
+  getCourses(departmentId?: string, lecturerId?: string, academicSession?: string): Promise<Course[]>;
   getCourseOfferings(departmentId?: string, lecturerId?: string): Promise<CourseOffering[]>;
   getEligibleCoursesForStudent(studentId: string): Promise<CourseOffering[]>;
   createCourse(course: Partial<Course>): Promise<Course>;
@@ -68,7 +68,7 @@ export interface BcamsApi {
   createStudent(student: Partial<Student>): Promise<Student>;
   updateStudent(id: string, updates: Partial<Student>): Promise<Student>;
   bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; errors: any[] }>;
-  assignSessionCapturer(studentId: string, assign: boolean): Promise<{ student: Student; user?: User }>;
+  assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult>;
 
   // Academic Enrollments
   getAcademicEnrollments(studentId?: string, departmentId?: string): Promise<AcademicEnrollment[]>;
@@ -80,8 +80,8 @@ export interface BcamsApi {
   createAcademicSession(session: Partial<AcademicSession>): Promise<AcademicSession>;
   updateAcademicSession(id: string, updates: Partial<AcademicSession>): Promise<AcademicSession>;
   setCurrentAcademicSession(id: string, semester?: 1 | 2): Promise<AcademicSession>;
-  previewBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionPreview>;
-  executeBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionResult>;
+  previewBulkProgression(fromSessionId: string, toSessionId?: string | number, departmentId?: string): Promise<BulkProgressionPreview>;
+  executeBulkProgression(fromSessionId: string, toSessionId?: string | number, idempotencyKey?: string, departmentId?: string): Promise<BulkProgressionResult>;
 
   // Lecturers & Staff
   getLecturers(departmentId?: string): Promise<Lecturer[]>;
@@ -135,13 +135,14 @@ export interface BcamsApi {
   // Biometric Enrollment
   getFingerEnrollments(personId: string): Promise<FingerEnrollment[]>;
   saveFingerEnrollment(personId: string, enrollment: Partial<FingerEnrollment>): Promise<FingerEnrollment>;
+  deletePersonBiometrics(personId: string): Promise<{ success: boolean; message: string; purgedCount: number; biometricStatus: string }>;
 
   // Sync
   getSyncState(): Promise<SyncState>;
   syncEvents(batch: SyncBatchRequest): Promise<SyncBatchResponse>;
 
   // Account Management (Admin Users)
-  getAdminUsers(): Promise<any[]>;
+  getAdminUsers(query?: { page?: number; limit?: number; role?: string; status?: string; search?: string }): Promise<AdminUsersResponse>;
   inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }): Promise<{ id: string; username: string; email: string; activationCode: string; expiresAt: string }>;
   updateAdminUserStatus(accountId: string, status: string): Promise<any>;
   updateAdminUserRole(accountId: string, role: string): Promise<any>;
@@ -156,7 +157,7 @@ export interface BcamsApi {
 
   // Device Console
   getAdminDevices(): Promise<any[]>;
-  createDeviceEnrollmentCode(payload: { role: string; assignedLocation?: string; scannerSerial?: string }): Promise<{ enrollmentCode: string; expiresAt: string }>;
+  createDeviceEnrollmentCode(payload: CreateDeviceEnrollmentCodePayload): Promise<DeviceEnrollmentCodeResult>;
   approveDevice(deviceId: string, body?: { exitPin?: string }): Promise<any>;
   suspendDevice(deviceId: string, reason?: string): Promise<any>;
   revokeDevice(deviceId: string, reason?: string): Promise<any>;
@@ -196,15 +197,83 @@ export interface BcamsApi {
     search?: string;
     page?: number;
     limit?: number;
-  }): Promise<{ entries: ClearancePass[]; total: number }>;
+  }): Promise<PaginatedClearancePasses>;
   approveClearanceBatch(payload: { passIds: string[] }): Promise<{ approvedCount: number }>;
   printClearanceBatch(payload: { passIds: string[] }): Promise<Blob>;
+}
+
+export interface PaginatedClearancePasses {
+  items: ClearancePass[];
+  total: number;
+  page?: number;
+  limit?: number;
+  totalPages?: number;
+}
+
+// Session Capturer Capability
+export interface BackendCapturerCapabilityResponse {
+  id: string;
+  matricNumber: string;
+  fullName: string;
+  captureCapability: boolean;
+  code?: string | null;
+  expiresAt?: string | null;
+  accountStatus?: string;
+  sessionsRevoked?: number;
+}
+
+export interface SessionCapturerResult {
+  student: {
+    id: string;
+    fullName: string;
+    matricNumber: string;
+    captureCapability: 'session_capture' | null;
+  };
+  activationCode?: string | null;
+  expiresAt?: string | null;
+  accountStatus?: string;
+  sessionsRevoked?: number;
+}
+
+// Account Management (Admin Users)
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  username?: string;
+  fullName: string;
+  role: string;
+  status: 'ACTIVE' | 'PENDING' | 'DEACTIVATED' | 'SUSPENDED' | string;
+  isActive?: boolean;
+  departmentId?: string;
+  departmentName?: string;
+  createdAt?: string;
+  lastLoginAt?: string;
+  person?: {
+    id?: string;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+  };
+}
+
+export interface SuperAdminCap {
+  max: number;
+  current: number;
+  remaining: number;
+}
+
+export interface AdminUsersResponse {
+  items: AdminUserItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  superAdminCap?: SuperAdminCap;
 }
 
 export interface ClearancePass {
   id: string;
   serialNumber: string;
-  verificationCode: string;
   studentId: string;
   studentName: string;
   matricNumber: string;
@@ -223,6 +292,101 @@ export interface ClearancePass {
   revocationReason?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BackendClearancePassItem {
+  id: string;
+  serial: string;
+  serialNumber?: string;
+  courseOfferingId: string;
+  studentId: string;
+  sessionsAttended?: number;
+  totalSessions?: number;
+  percentage?: number;
+  attendanceRate?: number;
+  threshold: number;
+  policyVersion?: number;
+  snapshotTime?: string;
+  status: 'DRAFT' | 'APPROVED' | 'REVOKED';
+  approvedById?: string | null;
+  approvedAt?: string | null;
+  signatureVersion?: number | null;
+  revokedAt?: string | null;
+  revokedById?: string | null;
+  revocationReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  student?: {
+    id: string;
+    matricNumber: string;
+    departmentId?: string;
+    person?: {
+      firstName?: string;
+      lastName?: string;
+      middleName?: string;
+    } | null;
+    department?: {
+      id: string;
+      name: string;
+      code: string;
+    } | null;
+  } | null;
+  studentName?: string;
+  matricNumber?: string;
+  courseOffering?: {
+    id: string;
+    course?: {
+      id: string;
+      code: string;
+      title: string;
+      department?: {
+        id: string;
+        name: string;
+      } | null;
+    } | null;
+  } | null;
+  courseCode?: string;
+  courseTitle?: string;
+  departmentId?: string;
+  departmentName?: string;
+  approvedBy?: {
+    id: string;
+    person?: {
+      firstName?: string;
+      lastName?: string;
+    } | null;
+  } | string | null;
+}
+
+export interface BackendClearancePassesResponse {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  items: BackendClearancePassItem[];
+}
+
+export interface CreateDeviceEnrollmentCodePayload {
+  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL';
+  locationLabel: string;
+  scannerSerial?: string;
+  departmentId?: string;
+}
+
+export interface BackendDeviceEnrollmentCodeResponse {
+  id: string;
+  rawCode: string;
+  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL';
+  locationLabel: string;
+  expiresAt: string;
+}
+
+export interface DeviceEnrollmentCodeResult {
+  enrollmentCode: string;
+  expiresAt: string;
+  rawCode?: string;
+  deviceRole?: 'WORKSTATION' | 'GATE_TERMINAL';
+  locationLabel?: string;
 }
 
 export interface SyncEventItem {

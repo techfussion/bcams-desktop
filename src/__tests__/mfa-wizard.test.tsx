@@ -59,8 +59,8 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
 
     // ─── STEP 1: Connect Authenticator ───────────────────────────────────────
     await waitFor(() => {
-      expect(screen.getByText('Step 1 of 3')).toBeTruthy();
-      expect(screen.getByText('Step 1: Connect Authenticator Application')).toBeTruthy();
+      expect(screen.getByText(/Step 1 of 3/i)).toBeTruthy();
+      expect(screen.getByText(/Connect your authenticator/i)).toBeTruthy();
       expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
     });
 
@@ -81,8 +81,8 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
 
     // ─── STEP 2: Save Emergency Recovery Codes ───────────────────────────────
     await waitFor(() => {
-      expect(screen.getByText('Step 2 of 3')).toBeTruthy();
-      expect(screen.getByText('Step 2: Save Emergency Recovery Codes')).toBeTruthy();
+      expect(screen.getByText(/Step 2 of 3/i)).toBeTruthy();
+      expect(screen.getByText(/Save your recovery codes/i)).toBeTruthy();
       expect(screen.getByText('REC-001')).toBeTruthy();
       expect(screen.getByText('REC-010')).toBeTruthy();
     });
@@ -102,7 +102,7 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
     fireEvent.click(backToStep1Btn);
 
     await waitFor(() => {
-      expect(screen.getByText('Step 1 of 3')).toBeTruthy();
+      expect(screen.getByText(/Step 1 of 3/i)).toBeTruthy();
       expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
     });
     // Ensure setupMfa was NOT called again during back navigation
@@ -110,7 +110,7 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
 
     // Return to Step 2
     fireEvent.click(screen.getByRole('button', { name: /Continue to Recovery Codes/i }));
-    expect(screen.getByText('Step 2 of 3')).toBeTruthy();
+    expect(screen.getByText(/Step 2 of 3/i)).toBeTruthy();
 
     // Verify Continue to Step 3 is disabled until acknowledgement checkbox is checked
     const continueToStep3Btn = screen.getByRole('button', { name: /Continue to Verification/i });
@@ -125,8 +125,8 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
 
     // ─── STEP 3: Verify Authenticator Code ───────────────────────────────────
     await waitFor(() => {
-      expect(screen.getByText('Step 3 of 3')).toBeTruthy();
-      expect(screen.getByText('Step 3: Confirm 6-Digit Code')).toBeTruthy();
+      expect(screen.getByText(/Step 3 of 3/i)).toBeTruthy();
+      expect(screen.getByText(/Confirm the 6-digit code/i)).toBeTruthy();
     });
 
     // Test Back button from Step 3 to Step 2
@@ -134,7 +134,7 @@ describe('Three-Step MFA Enrollment Wizard (Requirement B, C, E)', () => {
     fireEvent.click(backToStep2Btn);
 
     await waitFor(() => {
-      expect(screen.getByText('Step 2 of 3')).toBeTruthy();
+      expect(screen.getByText(/Step 2 of 3/i)).toBeTruthy();
       // Acknowledgement must still be checked
       const checkbox = screen.getByLabelText(/I have saved/i) as HTMLInputElement;
       expect(checkbox.checked).toBe(true);

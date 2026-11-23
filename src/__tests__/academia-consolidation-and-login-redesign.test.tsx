@@ -131,8 +131,10 @@ describe('BCAMS — Academia Consolidation, Institutional Policies, Geofence Cal
       };
 
       const created = await api.createDepartment(newDept);
-      expect(created.id).toBe('dept-eng');
+      expect(created.id).toBeTruthy();
       expect(created.name).toBe('Electrical Engineering');
+      expect(created.code).toBe('EEE');
+      expect(created.faculty).toBe('Engineering');
 
       const allDepts = await api.getDepartments();
       expect(allDepts.some((d) => d.code === 'EEE')).toBe(true);
@@ -316,18 +318,31 @@ describe('BCAMS — Academia Consolidation, Institutional Policies, Geofence Cal
       expect(eligibleStudent).toBeDefined();
 
       if (eligibleStudent) {
-        const { student: updatedStudent } = await api.assignSessionCapturer(eligibleStudent.id, true);
-        expect(updatedStudent.captureCapability).toBe('session_capture');
+        const res = await api.assignSessionCapturer(eligibleStudent.id, true);
+        expect(res.student.captureCapability).toBe('session_capture');
+        expect(res.student.matricNumber).toBe(eligibleStudent.matricNumber);
+        expect(res.student.fullName).toBe(eligibleStudent.fullName);
 
-        // Preserves academic identity, department, level, and enrollment records
-        expect(updatedStudent.matricNumber).toBe(eligibleStudent.matricNumber);
-        expect(updatedStudent.departmentId).toBe(eligibleStudent.departmentId);
-        expect(updatedStudent.level).toBe(eligibleStudent.level);
-        expect(updatedStudent.status).toBe('active');
+        // Verify activation credentials returned for capturer provisioning
+        expect(res.activationCode).toBeTruthy();
+        expect(res.expiresAt).toBeTruthy();
+
+        // Preserves academic identity, department, level, and enrollment records in registry
+        const studentsAfter = await api.getStudents();
+        const updatedInRegistry = studentsAfter.find((s) => s.id === eligibleStudent.id);
+        expect(updatedInRegistry?.captureCapability).toBe('session_capture');
+        expect(updatedInRegistry?.departmentId).toBe(eligibleStudent.departmentId);
+        expect(updatedInRegistry?.level).toBe(eligibleStudent.level);
+        expect(updatedInRegistry?.status).toBe('active');
 
         // Revokes capability cleanly
-        const { student: revokedStudent } = await api.assignSessionCapturer(eligibleStudent.id, false);
-        expect(revokedStudent.captureCapability).toBeNull();
+        const revokeRes = await api.assignSessionCapturer(eligibleStudent.id, false);
+        expect(revokeRes.student.captureCapability).toBeNull();
+        expect(revokeRes.sessionsRevoked).toBeDefined();
+
+        const studentsRevoked = await api.getStudents();
+        const revokedInRegistry = studentsRevoked.find((s) => s.id === eligibleStudent.id);
+        expect(revokedInRegistry?.captureCapability).toBeFalsy();
       }
     });
   });

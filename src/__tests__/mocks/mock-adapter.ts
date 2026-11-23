@@ -5,7 +5,12 @@
  * Supports scoped queries, academic enrollments, student eligibility,
  * same-lecturer session closure, and trusted physical endpoint lifecycles.
  */
-import type { BcamsApi, SyncBatchRequest, SyncBatchResponse } from '@/api/types';
+import type {
+  BcamsApi, SyncBatchRequest, SyncBatchResponse,
+  AdminUsersResponse, AdminUserItem,
+  SessionCapturerResult, PaginatedClearancePasses, ClearancePass,
+  CreateDeviceEnrollmentCodePayload, DeviceEnrollmentCodeResult,
+} from '@/api/types';
 import type {
   FingerEnrollment, Student, AcademicEnrollment, Lecturer, Staff,
   Session, Device, Policy, Department, Course, CourseOffering,
@@ -262,7 +267,7 @@ export const mockApi: BcamsApi = {
     return departmentsStore[idx];
   },
 
-  async getCourses(departmentId?: string, lecturerId?: string) {
+  async getCourses(departmentId?: string, lecturerId?: string, academicSession?: string) {
     await delay(100);
     let results = [...coursesStore];
 
@@ -291,6 +296,19 @@ export const mockApi: BcamsApi = {
 
     if (departmentId) {
       results = results.filter(c => c.departmentId === departmentId || c.isGeneral);
+    }
+
+    if (academicSession && academicSession !== 'all') {
+      results = results.map(c => {
+        const offering = mockCourseOfferings.find(co => (co.courseId === c.id || co.courseCode === c.code) && co.academicSession === academicSession);
+        return {
+          ...c,
+          academicSession,
+          isOfferedInSession: Boolean(offering),
+          level: offering ? (offering.level !== undefined ? offering.level : null) : null,
+          semester: offering ? (offering.semester !== undefined ? offering.semester : null) : null,
+        };
+      });
     }
 
     return results;
@@ -686,7 +704,7 @@ export const mockApi: BcamsApi = {
     return { importedCount, updatedEnrollments, errors };
   },
 
-  async assignSessionCapturer(studentId: string, assign: boolean): Promise<{ student: Student; user?: User }> {
+  async assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult> {
     await delay(150);
     const sIdx = studentsStore.findIndex(s => s.id === studentId || s.matricNumber === studentId);
     if (sIdx === -1) throw new Error(`Student ${studentId} not found`);
@@ -697,16 +715,25 @@ export const mockApi: BcamsApi = {
     student.updatedAt = new Date().toISOString();
 
     // Sync with linked User record in mockUsers if exists
-    let updatedUser: User | undefined;
     for (const key of Object.keys(mockUsers)) {
       const u = mockUsers[key];
       if (u.studentId === student.id || u.matricNumber === student.matricNumber) {
         u.captureCapability = newCap;
-        updatedUser = u;
       }
     }
 
-    return { student, user: updatedUser };
+    return {
+      student: {
+        id: student.id,
+        fullName: student.fullName,
+        matricNumber: student.matricNumber,
+        captureCapability: newCap,
+      },
+      activationCode: assign ? 'K7MN-4PQR-2XYZ' : null,
+      expiresAt: assign ? new Date(Date.now() + 72 * 3600 * 1000).toISOString() : null,
+      accountStatus: assign ? 'INVITED' : undefined,
+      sessionsRevoked: assign ? undefined : 1,
+    };
   },
 
   // ─── Academic Enrollments ───────────────────────────────────────────────────
@@ -868,46 +895,56 @@ export const mockApi: BcamsApi = {
     return academicSessionsStore[idx];
   },
 
-  async previewBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionPreview> {
+  async previewBulkProgression(fromSessionId: string, toSessionId?: string | number, departmentId?: string): Promise<BulkProgressionPreview> {
     await delay(200);
-    const cleanSession = targetSession.trim();
+    const isLegacy = typeof toSessionId === 'number';
+    const cleanSession = isLegacy ? fromSessionId.trim() : (toSessionId ? String(toSessionId).trim() : fromSessionId.trim());
+    const targetSemester = isLegacy ? (toSessionId as number) : 1;
+
+    const resolvedFrom = academicSessionsStore.find(s => s.id === fromSessionId || s.name === fromSessionId) || academicSessionsStore.find(s => s.isCurrent) || academicSessionsStore[0];
+    const resolvedTo = academicSessionsStore.find(s => s.id === cleanSession || s.name === cleanSession) || { id: cleanSession, name: cleanSession };
+
     const students: BulkProgressionStudentPreview[] = [];
     let eligibleCount = 0;
+    let advancingCount = 0;
+    let graduatingCount = 0;
     let alreadyProgressedCount = 0;
     let excludedCount = 0;
 
     for (const s of studentsStore) {
+      if (departmentId && s.departmentId !== departmentId) continue;
+
       const status = s.lifecycleStatus || s.status || 'active';
       const isExcluded = status === 'graduated' || status === 'withdrawn' || status === 'suspended';
 
-      // Duplicate prevention: check if student already has an enrollment for targetSession AND targetSemester
+      // Check if already enrolled in targetSession
       const alreadyHasEnrollment = academicEnrollmentsStore.some(
-        ae => ae.studentId === s.id && ae.academicSession === cleanSession && ae.semester === targetSemester
+        ae => ae.studentId === s.id && (ae.academicSession === resolvedTo.name || ae.academicSession === resolvedTo.id)
       );
 
       const currentLvl = s.currentLevel || s.level || 100;
-      const currentSess = s.currentSession || s.academicSession || '2026/2027';
-
-      let targetLvl = currentLvl;
-      if (targetSemester === 1 && cleanSession !== currentSess) {
-        targetLvl = Math.min(currentLvl + 100, 500);
-      }
+      const currentSess = s.currentSession || s.academicSession || resolvedFrom.name;
+      const finalLevel = 400;
+      const isGraduating = currentLvl >= finalLevel;
+      const targetLvl = isGraduating ? currentLvl : currentLvl + 100;
 
       if (isExcluded) {
         excludedCount++;
         students.push({
           studentId: s.id,
           studentName: s.fullName,
+          fullName: s.fullName,
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
-          targetSession: cleanSession,
+          targetSession: resolvedTo.name,
           targetSemester,
           eligible: false,
           status: 'excluded_status',
+          action: 'SKIPPED_INACTIVE',
           reason: `Student status is ${status}`,
         });
       } else if (alreadyHasEnrollment) {
@@ -915,54 +952,73 @@ export const mockApi: BcamsApi = {
         students.push({
           studentId: s.id,
           studentName: s.fullName,
+          fullName: s.fullName,
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
-          targetSession: cleanSession,
+          targetSession: resolvedTo.name,
           targetSemester,
           eligible: false,
           status: 'already_progressed',
-          reason: `Already enrolled in ${cleanSession} Semester ${targetSemester}`,
+          action: 'SKIPPED_ALREADY_ENROLLED',
+          reason: `Already enrolled in ${resolvedTo.name}`,
         });
       } else {
         eligibleCount++;
+        if (isGraduating) graduatingCount++; else advancingCount++;
         students.push({
           studentId: s.id,
           studentName: s.fullName,
+          fullName: s.fullName,
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
-          targetSession: cleanSession,
+          targetSession: resolvedTo.name,
           targetSemester,
           eligible: true,
           status: 'eligible',
+          action: isGraduating ? 'GRADUATED' : 'PROGRESSED',
         });
       }
     }
 
     return {
-      targetSession: cleanSession,
+      fromSessionId: resolvedFrom.id,
+      fromSessionName: resolvedFrom.name,
+      toSessionId: resolvedTo.id,
+      toSessionName: resolvedTo.name,
+      targetSession: resolvedTo.name,
       targetSemester,
-      totalStudents: studentsStore.length,
+      totalStudents: students.length,
+      totalEvaluated: students.length,
       eligibleCount,
+      advancingCount,
+      graduatingCount,
       alreadyProgressedCount,
+      alreadyEnrolledCount: alreadyProgressedCount,
       excludedCount,
       students,
     };
   },
 
-  async executeBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionResult> {
+  async executeBulkProgression(fromSessionId: string, toSessionId?: string | number, idempotencyKey?: string, departmentId?: string): Promise<BulkProgressionResult> {
     await delay(300);
-    const cleanSession = targetSession.trim();
-    const preview = await this.previewBulkProgression(cleanSession, targetSemester);
+    const preview = await this.previewBulkProgression(fromSessionId, toSessionId, departmentId);
+    const resolvedToName = preview.toSessionName || preview.targetSession || '2026/2027';
+    const resolvedToId = preview.toSessionId || resolvedToName;
+    const resolvedFromId = preview.fromSessionId || fromSessionId;
+    const resolvedFromName = preview.fromSessionName || fromSessionId;
+
     const details: BulkProgressionResult['details'] = [];
     let successfulCount = 0;
+    let progressedCount = 0;
+    let graduatedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
 
@@ -971,7 +1027,7 @@ export const mockApi: BcamsApi = {
         skippedCount++;
         details.push({
           studentId: item.studentId,
-          studentName: item.studentName,
+          studentName: item.studentName || item.fullName || '',
           matricNumber: item.matricNumber,
           status: 'skipped',
           reason: item.reason,
@@ -985,7 +1041,7 @@ export const mockApi: BcamsApi = {
           failedCount++;
           details.push({
             studentId: item.studentId,
-            studentName: item.studentName,
+            studentName: item.studentName || item.fullName || '',
             matricNumber: item.matricNumber,
             status: 'failed',
             reason: 'Student record not found in registry',
@@ -994,6 +1050,8 @@ export const mockApi: BcamsApi = {
         }
 
         const student = studentsStore[studentIndex];
+        const isGraduating = item.action === 'GRADUATED';
+        if (isGraduating) graduatedCount++; else progressedCount++;
 
         // 1. Complete prior active enrollment
         for (const ae of academicEnrollmentsStore) {
@@ -1003,32 +1061,33 @@ export const mockApi: BcamsApi = {
           }
         }
 
-        // 2. Append new enrollment for target session and semester
+        // 2. Append new enrollment for target session
         const newEnrollment: AcademicEnrollment = {
           id: `ae-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           studentId: student.id,
           studentName: student.fullName,
           matricNumber: student.matricNumber,
-          academicSession: cleanSession,
+          academicSession: resolvedToName,
           departmentId: student.departmentId,
           departmentName: student.departmentName,
           programme: student.currentProgramme || student.programme || 'Undergraduate',
           level: item.targetLevel,
-          semester: targetSemester,
-          status: 'active',
+          semester: 1,
+          status: isGraduating ? 'completed' : 'active',
           enrolledCourses: student.courseEnrollments || [],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
         academicEnrollmentsStore.unshift(newEnrollment);
 
-        // 3. Update student's denormalized fields consistently
+        // 3. Update student's core record
         studentsStore[studentIndex] = {
           ...student,
           currentLevel: item.targetLevel,
           level: item.targetLevel,
-          currentSession: cleanSession,
-          academicSession: cleanSession,
+          status: isGraduating ? 'graduated' : 'active',
+          currentSession: resolvedToName,
+          academicSession: resolvedToName,
           updatedAt: new Date().toISOString(),
         };
 
@@ -1043,7 +1102,7 @@ export const mockApi: BcamsApi = {
         failedCount++;
         details.push({
           studentId: item.studentId,
-          studentName: item.studentName,
+          studentName: item.studentName || item.fullName || '',
           matricNumber: item.matricNumber,
           status: 'failed',
           reason: err?.message || 'Progression transaction error',
@@ -1052,13 +1111,23 @@ export const mockApi: BcamsApi = {
     }
 
     return {
-      targetSession: cleanSession,
-      targetSemester,
+      executionId: `exec-${Date.now().toString(36)}`,
+      idempotencyKey: idempotencyKey || `key-${Date.now()}`,
+      fromSessionId: resolvedFromId,
+      fromSessionName: resolvedFromName,
+      toSessionId: resolvedToId,
+      toSessionName: resolvedToName,
+      targetSession: resolvedToName,
+      targetSemester: preview.targetSemester || 1,
       totalProcessed: preview.students.length,
+      totalEvaluated: preview.students.length,
       successfulCount,
+      progressedCount,
+      graduatedCount,
       skippedCount,
       failedCount,
       details,
+      executedAt: new Date().toISOString(),
     };
   },
 
@@ -1466,6 +1535,18 @@ export const mockApi: BcamsApi = {
     const sIdx = staffStore.findIndex(s => s.id === staffId || s.staffId === staffId);
     if (sIdx >= 0) {
       if (updates.fullName) staffStore[sIdx].fullName = updates.fullName;
+      if (updates.firstName) staffStore[sIdx].firstName = updates.firstName;
+      if (updates.middleName !== undefined) staffStore[sIdx].middleName = updates.middleName;
+      if (updates.lastName) staffStore[sIdx].lastName = updates.lastName;
+      if (updates.email) {
+        staffStore[sIdx].email = updates.email;
+        staffStore[sIdx].contactEmail = updates.email;
+      }
+      if (updates.phone) {
+        staffStore[sIdx].phone = updates.phone;
+        staffStore[sIdx].contactPhone = updates.phone;
+      }
+      if (updates.departmentId) staffStore[sIdx].departmentId = updates.departmentId;
       if (updates.biometricStatus !== undefined) staffStore[sIdx].biometricStatus = updates.biometricStatus;
       if (updates.enrolledFingers !== undefined) staffStore[sIdx].enrolledFingers = updates.enrolledFingers;
     }
@@ -1882,6 +1963,17 @@ export const mockApi: BcamsApi = {
     return entry;
   },
 
+  async deletePersonBiometrics(personId: string) {
+    await delay(100);
+    delete mockFingerEnrollments[personId];
+    return {
+      success: true,
+      message: `Successfully purged biometric templates for person ${personId}`,
+      purgedCount: 4,
+      biometricStatus: 'not_enrolled',
+    };
+  },
+
   async getSyncState() {
     await delay(50);
     return mockSyncState;
@@ -1910,9 +2002,9 @@ export const mockApi: BcamsApi = {
 
   // ─── C2.8 ADMIN MOCKS ──────────────────────────────────────────────────
 
-  async getAdminUsers() {
+  async getAdminUsers(): Promise<AdminUsersResponse> {
     await delay(50);
-    return [
+    const items: AdminUserItem[] = [
       {
         id: 'usr-admin-1',
         email: 'superadmin@institution.edu',
@@ -1937,6 +2029,18 @@ export const mockApi: BcamsApi = {
         status: 'PENDING',
       },
     ];
+    return {
+      items,
+      total: items.length,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+      superAdminCap: {
+        max: 4,
+        current: 1,
+        remaining: 3,
+      },
+    };
   },
 
   async inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }) {
@@ -2123,10 +2227,14 @@ export const mockApi: BcamsApi = {
     ];
   },
 
-  async createDeviceEnrollmentCode(payload: any) {
+  async createDeviceEnrollmentCode(payload: CreateDeviceEnrollmentCodePayload): Promise<DeviceEnrollmentCodeResult> {
     await delay(50);
+    const code = 'DEV-9876-TEST';
     return {
-      enrollmentCode: 'DEV-9876-TEST',
+      enrollmentCode: code,
+      rawCode: code,
+      deviceRole: payload.deviceRole,
+      locationLabel: payload.locationLabel,
       expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
     };
   },
@@ -2254,7 +2362,6 @@ export const mockApi: BcamsApi = {
         {
           id: 'cl-draft-1',
           serialNumber: 'CLR-2026-001',
-          verificationCode: 'a1b2c3d4e5f60123456789abcdef0123',
           studentId: 'stu-1',
           studentName: 'Adebayo Adeleke',
           matricNumber: 'RUN/CMP/20/0001',
@@ -2272,31 +2379,34 @@ export const mockApi: BcamsApi = {
     };
   },
 
-  async getClearancePasses(query?: any) {
+  async getClearancePasses(query?: any): Promise<PaginatedClearancePasses> {
     await delay(50);
+    const items: ClearancePass[] = [
+      {
+        id: 'cl-pass-1',
+        serialNumber: 'CLR-2026-001',
+        studentId: 'stu-1',
+        studentName: 'Adebayo Adeleke',
+        matricNumber: 'RUN/CMP/20/0001',
+        courseOfferingId: 'off-1',
+        courseCode: 'CSC 201',
+        courseTitle: 'Computer Programming I',
+        departmentId: 'dept-csc-01',
+        attendanceRate: 85,
+        threshold: 75,
+        status: 'APPROVED' as const,
+        approvedAt: new Date().toISOString(),
+        approvedBy: 'HOD Computer Science',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
     return {
-      entries: [
-        {
-          id: 'cl-pass-1',
-          serialNumber: 'CLR-2026-001',
-          verificationCode: 'a1b2c3d4e5f60123456789abcdef0123',
-          studentId: 'stu-1',
-          studentName: 'Adebayo Adeleke',
-          matricNumber: 'RUN/CMP/20/0001',
-          courseOfferingId: 'off-1',
-          courseCode: 'CSC 201',
-          courseTitle: 'Computer Programming I',
-          departmentId: 'dept-csc-01',
-          attendanceRate: 85,
-          threshold: 75,
-          status: 'APPROVED' as const,
-          approvedAt: new Date().toISOString(),
-          approvedBy: 'HOD Computer Science',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      ],
-      total: 1,
+      items,
+      total: items.length,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
     };
   },
 

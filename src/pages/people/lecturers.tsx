@@ -4,7 +4,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Header } from '@/components/layout/header';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
-import { PersonFormDialog } from '@/components/people';
+import { PersonFormDialog, parseNameTokens, stripTitlePrefix } from '@/components/people';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,7 @@ import {
   Download, Edit2, Upload,
 } from 'lucide-react';
 
-const SAMPLE_LECTURER_CSV = "staffId,fullName,designation,departmentCode,contactEmail,contactPhone\n" +
+const SAMPLE_LECTURER_CSV = "Staff ID,Full Name,Designation,Department Code,Email Address,Phone Number\n" +
   "STF/CS/003,Dr. Funke Adeyemi,Senior Lecturer,CSC,funke.adeyemi@institution.edu.ng,08012345678\n" +
   "STF/CS/044,Prof. Emeka Nwosu,Professor,CSC,emeka.nwosu@institution.edu.ng,08098765432\n" +
   "STF/CS/059,Dr. Aisha Bello,Senior Lecturer,CSC,aisha.bello@institution.edu.ng,08087654321";
@@ -180,11 +180,10 @@ export function LecturersPage() {
     setIsExporting(true);
     try {
       const csv = generateCSV(exportMatchingLecturers, [
-        { header: 'Staff ID', accessor: l => l.staffId },
+        { header: 'Staff ID', accessor: l => l.staffNumber || l.staffId },
         { header: 'Full Name', accessor: l => l.fullName },
-        { header: 'Designation', accessor: l => l.designation || 'Lecturer' },
+        { header: 'Designation', accessor: l => l.title || l.designation || 'Lecturer' },
         { header: 'Department', accessor: l => l.departmentName },
-        { header: 'Linked Staff ID', accessor: l => l.staffPersonId || 'STF-DIRECT' },
         { header: 'Assigned Courses', accessor: l => (l.assignedCourses || []).map(c => c.courseCode).join(', ') },
         { header: 'Biometric Status', accessor: l => l.biometricStatus },
         { header: 'Contact Email', accessor: l => l.email || l.contactEmail || '—' },
@@ -203,8 +202,9 @@ export function LecturersPage() {
   // Open Edit Modal
   const handleOpenEdit = (l: Lecturer) => {
     setLecturerToEdit(l);
-    setEditFullName(l.fullName);
-    setEditDesignation(l.designation || 'Lecturer');
+    const cleanPersonName = [l.firstName, l.middleName, l.lastName].filter(Boolean).join(' ') || stripTitlePrefix(l.fullName).cleanName;
+    setEditFullName(cleanPersonName);
+    setEditDesignation(l.designation || l.title || 'Lecturer');
     setEditEmail(l.email || l.contactEmail || '');
     setEditPhone(l.phone || l.contactPhone || '');
     setIsEditModalOpen(true);
@@ -215,8 +215,12 @@ export function LecturersPage() {
     if (!lecturerToEdit) return;
     setIsSavingEdit(true);
     try {
+      const parsed = parseNameTokens(editFullName);
       const updated = await api.updateLecturer(lecturerToEdit.id, {
         fullName: editFullName,
+        firstName: parsed.firstName,
+        middleName: parsed.middleName,
+        lastName: parsed.lastName,
         title: editDesignation,
         designation: editDesignation,
         email: editEmail,
@@ -301,8 +305,8 @@ export function LecturersPage() {
               )}
             </div>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-xs text-muted-foreground font-mono truncate" title={l.staffId}>
-                {l.staffId}
+              <span className="text-xs text-muted-foreground font-mono truncate" title={l.staffNumber || l.staffId}>
+                {l.staffNumber || l.staffId}
               </span>
             </div>
           </div>

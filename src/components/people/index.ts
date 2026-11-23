@@ -1,1 +1,1 @@
-export { PersonFormDialog } from './person-form-dialog';
+export { PersonFormDialog, parseNameTokens, stripTitlePrefix, TITLE_PREFIX_REGEX } from './person-form-dialog';

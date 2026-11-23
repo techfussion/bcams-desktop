@@ -5,7 +5,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/header';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
-import { PersonFormDialog } from '@/components/people';
+import { PersonFormDialog, parseNameTokens } from '@/components/people';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +19,7 @@ import { useToast } from '@/hooks';
 import { canManageStudents } from '@/lib/permissions';
 import { generateCSV, downloadCSV } from '@/domain';
 import { BulkImportDialog } from '@/components/common/bulk-import-dialog';
-import type { Student, Department, AcademicEnrollment, Course, CourseEnrollment } from '@/types';
+import type { Student, Department, AcademicEnrollment, AcademicSession, Course, CourseEnrollment } from '@/types';
 import {
   Plus, Upload, Download, Search, Building2, Edit2, History
 } from 'lucide-react';
@@ -32,7 +32,7 @@ const statusVariants: Record<string, 'success' | 'warning' | 'muted' | 'destruct
   suspended: 'destructive',
 };
 
-const SAMPLE_STUDENT_CSV = "matricNumber,fullName,level,departmentCode,programme,academicSession\n" +
+const SAMPLE_STUDENT_CSV = "Matriculation Number,Full Name,Level,Department Code,Programme,Academic Session\n" +
   "CSC/2026/0101,Chinedu Joseph Okafor,200,CSC,B.Sc. Computer Science,2026/2027\n" +
   "CSC/2026/0102,Zainab Aliyu,300,CSC,B.Sc. Computer Science,2026/2027\n" +
   "CSC/2026/0045,Amina Ibrahim,200,CSC,B.Sc. Computer Science,2026/2027";
@@ -71,6 +71,7 @@ export function StudentsPage() {
   const [studentForProgression, setStudentForProgression] = useState<Student | null>(null);
   const [studentEnrollments, setStudentEnrollments] = useState<AcademicEnrollment[]>([]);
   const [isLoadingEnrollments, setIsLoadingEnrollments] = useState(false);
+  const [academicSessions, setAcademicSessions] = useState<AcademicSession[]>([]);
   const [newProgSession, setNewProgSession] = useState('2026/2027');
   const [newProgLevel, setNewProgLevel] = useState('300');
   const [newProgSemester, setNewProgSemester] = useState('1');
@@ -93,16 +94,23 @@ export function StudentsPage() {
     setIsLoading(true);
     try {
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
-      const [studs, depts, crs, enrolls] = await Promise.all([
+      const [studs, depts, crs, enrolls, sess] = await Promise.all([
         api.getStudents(scopeDeptId).catch(() => []),
         api.getDepartments().catch(() => []),
         api.getCourses().catch(() => []),
         api.getAcademicEnrollments().catch(() => []),
+        api.getAcademicSessions().catch(() => []),
       ]);
       setStudents(studs || []);
       setDepartments(depts || []);
       setAvailableCourses(crs || []);
       setAllAcademicEnrollments(enrolls || []);
+      setAcademicSessions(sess || []);
+      if (sess && sess.length > 0) {
+        const curr = sess.find((s: any) => s.isCurrent) || sess[0];
+        setNewProgSession(curr.id || curr.name);
+        setExportAcademicSession(curr.name || curr.id);
+      }
       if (crs && crs.length > 0) setSelectedCourseToEnroll(crs[0].code);
     } catch (err) {
       console.error('Failed to load students:', err);
@@ -143,7 +151,8 @@ export function StudentsPage() {
   // Open Edit Modal
   const handleOpenEdit = (student: Student) => {
     setStudentToEdit(student);
-    setEditFullName(student.fullName);
+    const cleanPersonName = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ') || student.fullName;
+    setEditFullName(cleanPersonName);
     setEditEmail(student.email || student.contactEmail || '');
     setEditPhone(student.phone || student.contactPhone || '');
     setEditProgramme(student.currentProgramme || student.programme || '');
@@ -156,8 +165,12 @@ export function StudentsPage() {
     if (!studentToEdit) return;
     setIsUpdatingStudent(true);
     try {
+      const parsed = parseNameTokens(editFullName);
       const updated = await api.updateStudent(studentToEdit.id, {
         fullName: editFullName,
+        firstName: parsed.firstName,
+        middleName: parsed.middleName,
+        lastName: parsed.lastName,
         contactEmail: editEmail,
         email: editEmail,
         contactPhone: editPhone,
@@ -201,6 +214,7 @@ export function StudentsPage() {
     if (!studentForProgression) return;
     setIsAddingProgression(true);
     try {
+      const targetSession = academicSessions.find(s => s.name === newProgSession || s.id === newProgSession);
       const created = await api.createAcademicEnrollment({
         studentId: studentForProgression.id,
         studentName: studentForProgression.fullName,
@@ -208,7 +222,8 @@ export function StudentsPage() {
         departmentId: studentForProgression.departmentId,
         departmentName: studentForProgression.departmentName,
         programme: studentForProgression.currentProgramme || studentForProgression.programme,
-        academicSession: newProgSession,
+        academicSession: targetSession?.name || newProgSession,
+        academicSessionId: targetSession?.id || newProgSession,
         level: Number(newProgLevel),
         semester: Number(newProgSemester),
         status: 'active',
@@ -761,7 +776,11 @@ export function StudentsPage() {
                     <div key={ae.id} className="p-3 flex items-center justify-between">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-bold font-mono text-foreground text-xs">{ae.academicSession}</span>
+                          <span className="font-bold font-mono text-foreground text-xs">
+                            {typeof ae.academicSession === 'object' && ae.academicSession !== null
+                              ? (ae.academicSession as any).name
+                              : (ae.academicSession ?? (ae as any).academicSessionName ?? 'Unknown Session')}
+                          </span>
                           <Badge variant="secondary" className="font-mono text-[10px]">{ae.level}L</Badge>
                           <span className="text-[11px] text-muted-foreground">Semester {ae.semester}</span>
                         </div>
@@ -797,9 +816,19 @@ export function StudentsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                      <SelectItem value="2027/2028" className="text-xs">2027/2028</SelectItem>
-                      <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
+                      {academicSessions.length > 0 ? (
+                        academicSessions.map((s) => (
+                          <SelectItem key={s.id} value={s.id} className="text-xs">
+                            {s.name} {s.isCurrent ? '(Current)' : ''}
+                          </SelectItem>
+                        ))
+                      ) : (
+                        <>
+                          <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
+                          <SelectItem value="2027/2028" className="text-xs">2027/2028</SelectItem>
+                          <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
@@ -927,9 +956,19 @@ export function StudentsPage() {
                     <SelectValue placeholder="Academic Session" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                    <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
                     <SelectItem value="all">All Sessions</SelectItem>
+                    {academicSessions.length > 0 ? (
+                      academicSessions.map((s) => (
+                        <SelectItem key={s.id} value={s.name}>
+                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
+                        <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>

@@ -69,6 +69,15 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       startDate: '2026-09-01',
       endDate: '2027-07-31',
     },
+    {
+      id: 'sess-2027',
+      name: '2027/2028',
+      isCurrent: false,
+      currentSemester: 1,
+      status: 'active',
+      startDate: '2027-09-01',
+      endDate: '2028-07-31',
+    },
   ];
 
   const mockOffering: CourseOffering = {
@@ -402,7 +411,6 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       {
         id: 'cl-1',
         serialNumber: 'CLR-2026-0001',
-        verificationCode: 'a1b2c3d4e5f60123456789abcdef0123',
         studentId: 'stu-1',
         studentName: 'Adebayo Adeleke',
         matricNumber: 'RUN/CMP/20/0001',
@@ -419,7 +427,6 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       {
         id: 'cl-2',
         serialNumber: 'CLR-2026-0002',
-        verificationCode: 'b2c3d4e5f6a10123456789abcdef0123',
         studentId: 'stu-2',
         studentName: 'Chiamaka Nwosu',
         matricNumber: 'RUN/CMP/20/0002',
@@ -504,7 +511,7 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
 
     it('ClearancePassesDialog allows generating drafts, approving drafts with step-up, and batch printing PDF', async () => {
       vi.spyOn(api, 'getClearancePasses').mockResolvedValue({
-        entries: mockClearancePasses,
+        items: mockClearancePasses,
         total: 2,
       });
       const generateSpy = vi.spyOn(api, 'generateClearanceDrafts').mockResolvedValue({

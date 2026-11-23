@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import { User } from '@/types';
+import { copyToClipboard } from '@/lib/clipboard';
 
 export interface TargetAccountInfo {
   accountId?: string;
@@ -334,15 +335,10 @@ export function IssueCodeDialog({
               }
               payload.personId = match.personId;
             } else {
-              interface AdminUserRecord {
-                id?: string;
-                username?: string;
-                email?: string;
-                personId?: string;
-              }
-              let admins: AdminUserRecord[] = [];
+              let admins: Array<{ id?: string; username?: string; email?: string; personId?: string }> = [];
               try {
-                admins = await api.getAdminUsers();
+                const res = await api.getAdminUsers();
+                admins = Array.isArray(res) ? res : (res?.items || []);
               } catch {
                 admins = [];
               }
@@ -412,12 +408,10 @@ export function IssueCodeDialog({
 
   const handleCopyCode = async () => {
     if (!issuedResult?.code) return;
-    try {
-      await navigator.clipboard.writeText(issuedResult.code);
+    const ok = await copyToClipboard(issuedResult.code);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback
     }
   };
 

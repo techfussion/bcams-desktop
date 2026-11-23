@@ -255,6 +255,18 @@ export const DeviceEnrollmentPage: React.FC = () => {
               </Button>
             </form>
           )}
+
+          <div className="pt-4 text-center border-t mt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => navigate('/login')}
+            >
+              Back to Sign In
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

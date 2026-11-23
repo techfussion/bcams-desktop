@@ -88,6 +88,7 @@
   "build": {
     "appId": "com.bcams.desktop",
     "productName": "BCAMS Desktop",
+    "icon": "public/icons/icon.png",
     "beforePack": "scripts/before-pack.js",
     "afterPack": "scripts/set-fuses.js",
     "directories": {
@@ -112,8 +113,15 @@
         ]
       }
     ],
+    "mac": {
+      "icon": "public/icons/icon.icns"
+    },
     "win": {
+      "icon": "public/icons/icon.ico",
       "target": "nsis"
+    },
+    "linux": {
+      "icon": "public/icons/icon.png"
     },
     "nsis": {
       "oneClick": false,

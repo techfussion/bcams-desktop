@@ -136,13 +136,16 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       );
 
       const idInput = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i);
+
+      // Attempt invalid code (Step 1 -> Step 2)
+      fireEvent.change(idInput, { target: { value: 'invalid-id' } });
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
       const codeInput = screen.getByPlaceholderText('XXXX-XXXX-XXXX');
       const passInput = screen.getByLabelText(/^new password$/i);
       const confirmInput = screen.getByLabelText(/^confirm new password$/i);
       const submitBtn = screen.getByRole('button', { name: /Activate Account/i });
 
-      // Attempt invalid code
-      fireEvent.change(idInput, { target: { value: 'invalid-id' } });
       fireEvent.change(codeInput, { target: { value: 'INVALID12345' } });
       fireEvent.change(passInput, { target: { value: 'ComplexPassword123!' } });
       fireEvent.change(confirmInput, { target: { value: 'ComplexPassword123!' } });
@@ -152,10 +155,21 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
         expect(screen.getByText(/Invalid or expired code or identifier/i)).toBeTruthy();
       });
 
-      // Submit valid code
-      fireEvent.change(idInput, { target: { value: 'STF/2026/042' } });
-      fireEvent.change(codeInput, { target: { value: '2345-6789-ABCD' } });
-      fireEvent.click(submitBtn);
+      // Navigate back to Step 1 and submit valid code
+      fireEvent.click(screen.getByRole('button', { name: /Back/i }));
+      const idInputValid = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i);
+      fireEvent.change(idInputValid, { target: { value: 'STF/2026/042' } });
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+      const codeInputValid = screen.getByPlaceholderText('XXXX-XXXX-XXXX');
+      const passInputValid = screen.getByLabelText(/^new password$/i);
+      const confirmInputValid = screen.getByLabelText(/^confirm new password$/i);
+      const submitBtnValid = screen.getByRole('button', { name: /Activate Account/i });
+
+      fireEvent.change(codeInputValid, { target: { value: '2345-6789-ABCD' } });
+      fireEvent.change(passInputValid, { target: { value: 'ComplexPassword123!' } });
+      fireEvent.change(confirmInputValid, { target: { value: 'ComplexPassword123!' } });
+      fireEvent.click(submitBtnValid);
 
       await waitFor(() => {
         expect(screen.getByText(/Account Activated Successfully/i)).toBeTruthy();
@@ -175,12 +189,14 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       ).toBeTruthy();
 
       const idInput = screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i);
+      fireEvent.change(idInput, { target: { value: 'LEC/2026/001' } });
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
       const codeInput = screen.getByPlaceholderText('XXXX-XXXX-XXXX');
       const passInput = screen.getByLabelText(/^new password$/i);
       const confirmInput = screen.getByLabelText(/^confirm new password$/i);
       const submitBtn = screen.getByRole('button', { name: /Reset Password/i });
 
-      fireEvent.change(idInput, { target: { value: 'LEC/2026/001' } });
       fireEvent.change(codeInput, { target: { value: '2345-6789-ABCD' } });
       fireEvent.change(passInput, { target: { value: 'BrandNewSecurePass123!' } });
       fireEvent.change(confirmInput, { target: { value: 'BrandNewSecurePass123!' } });
@@ -305,7 +321,7 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
       );
 
       // Initially unlocked: modal is not rendered
-      expect(screen.queryByText(/Session Locked/i)).toBeNull();
+      expect(screen.queryByRole('heading', { name: /Session locked/i })).toBeNull();
 
       // 2. Trigger idle lock timeout
       useAuthStore.getState().setIdleLocked(true);
@@ -315,7 +331,7 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
 
       // Modal is now visible
       await waitFor(() => {
-        expect(screen.getByText(/Session Locked/i)).toBeTruthy();
+        expect(screen.getByRole('heading', { name: /Session locked/i })).toBeTruthy();
         expect(screen.getByText('superadmin')).toBeTruthy();
       });
 
@@ -362,7 +378,7 @@ describe('MSW Authentication UI Flow Suite (Item 17 / L7 / L8)', () => {
         </MemoryRouter>
       );
 
-      expect(screen.getByText(/Session Locked/i)).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /Session locked/i })).toBeTruthy();
 
       const signOutBtn = screen.getByRole('button', { name: /Switch Account or Sign Out/i });
       fireEvent.click(signOutBtn);

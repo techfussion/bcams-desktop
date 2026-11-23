@@ -61,14 +61,17 @@ export function ClearancePassesDialog({
   const [isStepUpOpen, setIsStepUpOpen] = useState<boolean>(false);
 
   const loadPasses = useCallback(async () => {
-    if (!offering) return;
+    if (!offering) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const res = await api.getClearancePasses({
         courseOfferingId: offering.id,
         departmentId: departmentId !== 'all' ? departmentId : undefined,
       });
-      setPasses(res?.entries || []);
+      setPasses(res.items);
       setSelectedIds(new Set());
     } catch (err: any) {
       toast.error(err?.message || 'Failed to load clearance passes.');
@@ -311,7 +314,7 @@ export function ClearancePassesDialog({
                         className="rounded border-slate-300"
                       />
                     </th>
-                    <th className="p-3">Serial / Code</th>
+                    <th className="p-3">Serial Number</th>
                     <th className="p-3">Student Name</th>
                     <th className="p-3">Matric No.</th>
                     <th className="p-3">Attendance Rate</th>
@@ -339,9 +342,6 @@ export function ClearancePassesDialog({
                         </td>
                         <td className="p-3 font-mono text-[11px]">
                           <span className="font-semibold text-foreground">{pass.serialNumber}</span>
-                          <span className="block text-muted-foreground text-[10px]">
-                            {pass.verificationCode.slice(0, 12)}...
-                          </span>
                         </td>
                         <td className="p-3 font-semibold text-foreground">{pass.studentName}</td>
                         <td className="p-3 font-mono text-muted-foreground">{pass.matricNumber}</td>

@@ -16,18 +16,41 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { Loader2, Plus } from 'lucide-react';
 import type { Department, Student, Lecturer, Staff } from '@/types';
 
-function parseNameTokens(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: '', middleName: undefined, lastName: '' };
-  if (parts.length === 1) return { firstName: parts[0], middleName: undefined, lastName: parts[0] };
-  if (parts.length === 2) return { firstName: parts[0], middleName: undefined, lastName: parts[1] };
+export const TITLE_PREFIX_REGEX = /^(Prof\.?|Professor|Dr\.?|Doctor|Engr\.?|Engineer|Arch\.?|Architect|Barr\.?|Barrister|Pharm\.?|Pharmacist|Mr\.?|Mrs\.?|Ms\.?|Miss|Rev\.?|Reverend|Pastor|Chief)\s+/i;
+
+export function stripTitlePrefix(fullName?: string | null): { cleanName: string; extractedTitle?: string } {
+  if (!fullName || !fullName.trim()) return { cleanName: '' };
+  const trimmed = fullName.trim();
+  const match = trimmed.match(TITLE_PREFIX_REGEX);
+  if (match) {
+    return {
+      cleanName: trimmed.slice(match[0].length).trim(),
+      extractedTitle: match[1].trim(),
+    };
+  }
+  return { cleanName: trimmed };
+}
+
+export function parseNameTokens(name: string): {
+  firstName: string;
+  middleName?: string;
+  lastName: string;
+  title?: string;
+} {
+  const { cleanName, extractedTitle } = stripTitlePrefix(name);
+  const parts = cleanName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', middleName: undefined, lastName: '', title: extractedTitle };
+  if (parts.length === 1) return { firstName: parts[0], middleName: undefined, lastName: parts[0], title: extractedTitle };
+  if (parts.length === 2) return { firstName: parts[0], middleName: undefined, lastName: parts[1], title: extractedTitle };
   return {
     firstName: parts[0],
     middleName: parts.slice(1, -1).join(' '),
     lastName: parts[parts.length - 1],
+    title: extractedTitle,
   };
 }
 
@@ -185,6 +208,7 @@ export function PersonFormDialog({
         });
 
         const now = new Date().toISOString();
+        const activeSessionName = useAcademicSessionStore.getState().activeSession?.name || '2025/2026';
         const nameParts = parseNameTokens(validated.fullName);
         const newStudent: Student = {
           id: `stu-${Date.now().toString().slice(-4)}`,
@@ -204,12 +228,12 @@ export function PersonFormDialog({
           level: validated.level,
           currentLevel: validated.level,
           currentProgramme: validated.programme,
-          currentSession: '2026/2027',
+          currentSession: activeSessionName,
           lifecycleStatus: 'active',
           biometricStatus: 'not_enrolled',
           enrolledFingers: 0,
           status: 'active',
-          academicSession: '2026/2027',
+          academicSession: activeSessionName,
           courseEnrollments: [],
           createdAt: now,
           updatedAt: now,
@@ -241,7 +265,7 @@ export function PersonFormDialog({
           staffNumber: validated.staffNumber.toUpperCase(),
           staffPersonId: `stf-linked-${Date.now().toString().slice(-4)}`,
           designation: validated.designation,
-          title: validated.designation || 'Lecturer',
+          title: nameParts.title || validated.designation || 'Lecturer',
           email: validated.email || undefined,
           contactEmail: validated.email || undefined,
           phone: validated.phone || undefined,

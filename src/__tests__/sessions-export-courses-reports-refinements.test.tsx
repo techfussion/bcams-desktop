@@ -247,7 +247,7 @@ describe('BCAMS — Sessions Export, Registry Cleanup, Courses, Reports & Lectur
       expect(downloadSpy).toHaveBeenCalled();
       const [csvContent, filename] = downloadSpy.mock.calls[0];
       expect(filename).toContain('courses_catalog_');
-      expect(csvContent).toContain('Course Code,Course Title,Credit Units,Department,Level,Semester,General / GST,Primary Lecturer,Substitute Lecturer,Status');
+      expect(csvContent).toContain('Course Code,Course Title,Credit Units,Level,Semester,Department Code,General Course,Primary Lecturer,Substitute Lecturer,Status');
     });
 
     it('completes the entire bulk import workflow: guidance, file upload, validation, duplicate detection, persistence and summary', async () => {

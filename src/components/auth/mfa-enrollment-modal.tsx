@@ -20,6 +20,7 @@ import {
   ArrowLeft,
   Download,
 } from 'lucide-react';
+import { copyToClipboard } from '@/lib/clipboard';
 
 interface MfaEnrollmentModalProps {
   isOpen: boolean;
@@ -92,18 +93,22 @@ export function MfaEnrollmentModal({ isOpen, onCompleted, onCancel }: MfaEnrollm
 
   if (!isOpen) return null;
 
-  const handleCopySecret = () => {
+  const handleCopySecret = async () => {
     if (!setupData?.secret) return;
-    navigator.clipboard.writeText(setupData.secret);
-    setCopiedSecret(true);
-    setTimeout(() => setCopiedSecret(false), 2000);
+    const ok = await copyToClipboard(setupData.secret);
+    if (ok) {
+      setCopiedSecret(true);
+      setTimeout(() => setCopiedSecret(false), 2000);
+    }
   };
 
-  const handleCopyCodes = () => {
+  const handleCopyCodes = async () => {
     if (!setupData?.recoveryCodes) return;
-    navigator.clipboard.writeText(setupData.recoveryCodes.join('\n'));
-    setCopiedCodes(true);
-    setTimeout(() => setCopiedCodes(false), 2000);
+    const ok = await copyToClipboard(setupData.recoveryCodes.join('\n'));
+    if (ok) {
+      setCopiedCodes(true);
+      setTimeout(() => setCopiedCodes(false), 2000);
+    }
   };
 
   const handleDownloadCodes = () => {

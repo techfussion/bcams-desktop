@@ -55,26 +55,140 @@ export interface ImportSummaryData {
 
 export const COLUMN_GUIDANCE: Record<ImportEntityType, { required: string[]; optional: string[]; description: string }> = {
   course: {
-    required: ['code', 'title'],
-    optional: ['creditUnits (1-12)', 'level (100-900)', 'semester (1 or 2)', 'department', 'isGeneral (true/false)'],
+    required: ['Course Code', 'Course Title'],
+    optional: ['Credit Units (1-12)', 'Level (100-900)', 'Semester (1 or 2)', 'Department Code', 'General Course (true/false)'],
     description: 'Course codes must be unique across the curriculum. Department must exist in the institutional registry or course must be marked General.',
   },
   student: {
-    required: ['matricNumber', 'fullName'],
-    optional: ['middleName', 'level (100-900)', 'department', 'programme', 'academicSession', 'semester (1 or 2)', 'email', 'phone'],
+    required: ['Matriculation Number', 'Full Name (or First & Last Name)'],
+    optional: ['Middle Name', 'Level (100-900)', 'Department Code', 'Programme', 'Academic Session', 'Semester (1 or 2)', 'Email Address', 'Phone Number'],
     description: 'Matriculation numbers must be unique. Re-importing existing students with progression sessions records academic level advancement.',
   },
   staff: {
-    required: ['staffId', 'fullName'],
-    optional: ['middleName', 'designation', 'department', 'staffType (academic/non_academic)', 'email', 'phone'],
+    required: ['Staff ID', 'Full Name (or First & Last Name)'],
+    optional: ['Middle Name', 'Designation', 'Department Code', 'Staff Classification (academic/non_academic)', 'Email Address', 'Phone Number'],
     description: 'Staff IDs must be unique across institutional records. Biometric enrollment must be conducted at physical capture stations.',
   },
   lecturer: {
-    required: ['staffId', 'fullName'],
-    optional: ['middleName', 'designation', 'department', 'email', 'phone'],
+    required: ['Staff ID', 'Full Name (or First & Last Name)'],
+    optional: ['Middle Name', 'Designation', 'Department Code', 'Email Address', 'Phone Number'],
     description: 'Staff IDs must be unique. If the Staff ID matches an existing staff member, their institutional profile is linked to lecturer duties.',
   },
 };
+
+export const IMPORT_FIELD_DEFINITIONS: Record<string, { key: string; label: string; aliases: string[] }> = {
+  matricNumber: {
+    key: 'matricNumber',
+    label: 'Matriculation Number',
+    aliases: ['matriculation number', 'matric number', 'matricno', 'matric_number', 'matric', 'student id', 'student_id', 'studentid', 'student no', 'student_no'],
+  },
+  staffId: {
+    key: 'staffId',
+    label: 'Staff ID',
+    aliases: ['staff id', 'staffid', 'staff_id', 'staff number', 'staffnumber', 'staff_number', 'lecturer id', 'lecturer_id'],
+  },
+  fullName: {
+    key: 'fullName',
+    label: 'Full Name',
+    aliases: ['full name', 'fullname', 'full_name', 'name', 'student name', 'student_name', 'staff name', 'staff_name', 'lecturer name', 'lecturer_name'],
+  },
+  firstName: {
+    key: 'firstName',
+    label: 'First Name',
+    aliases: ['first name', 'firstname', 'first_name'],
+  },
+  middleName: {
+    key: 'middleName',
+    label: 'Middle Name',
+    aliases: ['middle name', 'middlename', 'middle_name'],
+  },
+  lastName: {
+    key: 'lastName',
+    label: 'Last Name',
+    aliases: ['last name', 'lastname', 'last_name', 'surname'],
+  },
+  level: {
+    key: 'level',
+    label: 'Level',
+    aliases: ['level', 'lvl', 'class level', 'student level', 'course level'],
+  },
+  department: {
+    key: 'department',
+    label: 'Department Code',
+    aliases: ['department code', 'departmentcode', 'dept_code', 'department', 'dept', 'dept code', 'department_id', 'departmentid'],
+  },
+  programme: {
+    key: 'programme',
+    label: 'Programme',
+    aliases: ['programme', 'program', 'degree', 'course of study'],
+  },
+  academicSession: {
+    key: 'academicSession',
+    label: 'Academic Session',
+    aliases: ['academic session', 'academicsession', 'academic_session', 'session'],
+  },
+  semester: {
+    key: 'semester',
+    label: 'Semester',
+    aliases: ['semester', 'sem', 'term'],
+  },
+  email: {
+    key: 'email',
+    label: 'Email Address',
+    aliases: ['email address', 'emailaddress', 'email_address', 'email', 'contact email', 'contactemail', 'contact_email', 'e-mail'],
+  },
+  phone: {
+    key: 'phone',
+    label: 'Phone Number',
+    aliases: ['phone number', 'phonenumber', 'phone_number', 'phone', 'contact phone', 'contactphone', 'contact_phone', 'mobile', 'telephone'],
+  },
+  designation: {
+    key: 'designation',
+    label: 'Designation',
+    aliases: ['designation', 'job title', 'job_title', 'academic rank', 'rank'],
+  },
+  staffType: {
+    key: 'staffType',
+    label: 'Staff Classification',
+    aliases: ['staff classification', 'staff classification (academic/non_academic)', 'staff type', 'stafftype', 'staff_type', 'classification'],
+  },
+  code: {
+    key: 'code',
+    label: 'Course Code',
+    aliases: ['course code', 'coursecode', 'course_code', 'code'],
+  },
+  title: {
+    key: 'title',
+    label: 'Course Title',
+    aliases: ['course title', 'coursetitle', 'course_title', 'title'],
+  },
+  creditUnits: {
+    key: 'creditUnits',
+    label: 'Credit Units',
+    aliases: ['credit units', 'creditunits', 'credit_units', 'units', 'cu'],
+  },
+  isGeneral: {
+    key: 'isGeneral',
+    label: 'General Course',
+    aliases: ['general course', 'general', 'is general', 'isgeneral', 'is_general', 'gst'],
+  },
+};
+
+export function resolveCanonicalField(header: string): string | null {
+  const norm = header.toLowerCase().trim().replace(/['"]/g, '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ');
+  const normNoSpace = norm.replace(/\s+/g, '');
+
+  for (const [key, def] of Object.entries(IMPORT_FIELD_DEFINITIONS)) {
+    for (const alias of def.aliases) {
+      const aliasNorm = alias.toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ');
+      const aliasNoSpace = aliasNorm.replace(/\s+/g, '');
+      if (norm === aliasNorm || normNoSpace === aliasNoSpace) {
+        return key;
+      }
+    }
+  }
+  return null;
+}
 
 export interface BulkImportDialogProps {
   open: boolean;
@@ -251,7 +365,8 @@ export function BulkImportDialog({
     }
 
     const headerLine = rawLines[0];
-    const headers = parseCSVLine(headerLine).map(h => h.toLowerCase().replace(/['"]/g, ''));
+    const rawHeaders = parseCSVLine(headerLine);
+    const headers = rawHeaders.map(h => h.toLowerCase().replace(/['"]/g, ''));
 
     // Critical Security Rule: Reject any attempt to upload raw biometric templates in CSV (Section 15)
     const biometricHeaderPatterns = ['biometric', 'template', 'fingerprint', 'minutiae', 'fmd', 'iso_template'];
@@ -264,24 +379,56 @@ export function BulkImportDialog({
       return;
     }
 
-    // Header index lookups
-    const matricIdx = headers.findIndex(h => h.includes('matric') || h.includes('student_id') || h.includes('studentid'));
-    const staffIdIdx = headers.findIndex(h => h === 'staffid' || h === 'staff_id' || h.includes('staff'));
-    const nameIdx = headers.findIndex(h => h.includes('name') || h === 'fullname');
-    const middleNameIdx = headers.findIndex(h => h.includes('middle') || h === 'middlename' || h === 'middle_name');
-    const levelIdx = headers.findIndex(h => h.includes('level') || h === 'lvl');
-    const deptIdx = headers.findIndex(h => h.includes('dept') || h.includes('department'));
-    const progIdx = headers.findIndex(h => h.includes('prog') || h.includes('programme'));
-    const sessionIdx = headers.findIndex(h => h.includes('session'));
-    const semesterIdx = headers.findIndex(h => h.includes('semester'));
-    const designationIdx = headers.findIndex(h => h.includes('designation') || h.includes('title') || h.includes('rank'));
-    const staffTypeIdx = headers.findIndex(h => h.includes('type') || h.includes('classification'));
-    const emailIdx = headers.findIndex(h => h.includes('email') || h.includes('mail'));
-    const phoneIdx = headers.findIndex(h => h.includes('phone') || h.includes('tel') || h.includes('mobile'));
-    const codeIdx = headers.findIndex(h => h === 'code' || h === 'coursecode' || h === 'course_code');
-    const titleIdx = headers.findIndex(h => h === 'title' || h === 'coursetitle' || h === 'course_title' || h.includes('title'));
-    const unitsIdx = headers.findIndex(h => h === 'units' || h === 'creditunits' || h === 'credit_units' || h === 'cu');
-    const isGeneralIdx = headers.findIndex(h => h === 'isgeneral' || h === 'is_general' || h === 'general' || h === 'gst');
+    // Header index lookups with alias mapping and ambiguous column detection
+    const fieldColumnMap = new Map<string, { index: number; header: string }[]>();
+
+    headers.forEach((h, idx) => {
+      const matchedField = resolveCanonicalField(h);
+      if (matchedField) {
+        if (!fieldColumnMap.has(matchedField)) {
+          fieldColumnMap.set(matchedField, []);
+        }
+        fieldColumnMap.get(matchedField)!.push({ index: idx, header: rawHeaders[idx] });
+      }
+    });
+
+    // Check for ambiguous column mapping
+    for (const [fieldKey, matches] of fieldColumnMap.entries()) {
+      if (matches.length > 1) {
+        const fieldLabel = IMPORT_FIELD_DEFINITIONS[fieldKey]?.label || fieldKey;
+        const matchingHeaders = matches.map(m => `"${m.header}"`).join(', ');
+        const errorMsg = `Ambiguous columns detected: multiple headers map to '${fieldLabel}' (${matchingHeaders}). Please remove duplicate column definitions.`;
+        setFileError(errorMsg);
+        toast.error(errorMsg);
+        setPreviewRows([]);
+        return;
+      }
+    }
+
+    const getIndex = (fieldKey: string): number => {
+      const matches = fieldColumnMap.get(fieldKey);
+      return matches && matches.length > 0 ? matches[0].index : -1;
+    };
+
+    const matricIdx = getIndex('matricNumber');
+    const staffIdIdx = getIndex('staffId');
+    const nameIdx = getIndex('fullName');
+    const firstNameIdx = getIndex('firstName');
+    const middleNameIdx = getIndex('middleName');
+    const lastNameIdx = getIndex('lastName');
+    const levelIdx = getIndex('level');
+    const deptIdx = getIndex('department');
+    const progIdx = getIndex('programme');
+    const sessionIdx = getIndex('academicSession');
+    const semesterIdx = getIndex('semester');
+    const designationIdx = getIndex('designation');
+    const staffTypeIdx = getIndex('staffType');
+    const emailIdx = getIndex('email');
+    const phoneIdx = getIndex('phone');
+    const codeIdx = getIndex('code');
+    const titleIdx = getIndex('title');
+    const unitsIdx = getIndex('creditUnits');
+    const isGeneralIdx = getIndex('isGeneral');
 
     const rows: ParsedImportRow[] = [];
     const seenIdentifiersInFile = new Map<string, number>();
@@ -303,8 +450,31 @@ export function BulkImportDialog({
 
       if (entityType === 'student') {
         const matric = matricIdx >= 0 ? cols[matricIdx] : cols[0] || '';
-        const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
-        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        let name = nameIdx >= 0 ? cols[nameIdx] : '';
+        let firstName = firstNameIdx >= 0 ? cols[firstNameIdx].trim() : '';
+        let lastName = lastNameIdx >= 0 ? cols[lastNameIdx].trim() : '';
+        let middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        if (!name && (firstName || lastName)) {
+          name = [firstName, middleName, lastName].filter(Boolean).join(' ');
+        }
+        if (!name && nameIdx < 0 && firstNameIdx < 0 && cols[1]) {
+          name = cols[1];
+        }
+
+        if (name && (!firstName || !lastName)) {
+          const parts = name.trim().split(/\s+/);
+          if (!firstName) firstName = parts[0] || '';
+          if (!lastName) {
+            if (parts.length === 2) {
+              lastName = parts[1];
+            } else if (parts.length >= 3) {
+              if (!middleName) middleName = parts.slice(1, -1).join(' ');
+              lastName = parts[parts.length - 1];
+            } else {
+              lastName = parts[0] || '';
+            }
+          }
+        }
         const lvl = levelIdx >= 0 ? Number(cols[levelIdx]) : 100;
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const prog = progIdx >= 0 ? cols[progIdx] : 'B.Sc. Computer Science';
@@ -418,6 +588,8 @@ export function BulkImportDialog({
             payload: {
               matricNumber: cleanMatric,
               fullName: cleanName,
+              firstName: firstName || cleanName.split(/\s+/)[0] || '',
+              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               level: lvl,
               departmentId: existingStudent.departmentId,
               departmentName: existingStudent.departmentName,
@@ -443,6 +615,8 @@ export function BulkImportDialog({
             payload: {
               matricNumber: cleanMatric,
               fullName: cleanName,
+              firstName: firstName || cleanName.split(/\s+/)[0] || '',
+              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               level: lvl,
               departmentId: resolvedDeptId,
               departmentCode: resolvedDeptCode,
@@ -460,8 +634,31 @@ export function BulkImportDialog({
         }
       } else if (entityType === 'staff') {
         const staffId = staffIdIdx >= 0 ? cols[staffIdIdx] : cols[0] || '';
-        const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
-        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        let name = nameIdx >= 0 ? cols[nameIdx] : '';
+        let firstName = firstNameIdx >= 0 ? cols[firstNameIdx].trim() : '';
+        let lastName = lastNameIdx >= 0 ? cols[lastNameIdx].trim() : '';
+        let middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        if (!name && (firstName || lastName)) {
+          name = [firstName, middleName, lastName].filter(Boolean).join(' ');
+        }
+        if (!name && nameIdx < 0 && firstNameIdx < 0 && cols[1]) {
+          name = cols[1];
+        }
+
+        if (name && (!firstName || !lastName)) {
+          const parts = name.trim().split(/\s+/);
+          if (!firstName) firstName = parts[0] || '';
+          if (!lastName) {
+            if (parts.length === 2) {
+              lastName = parts[1];
+            } else if (parts.length >= 3) {
+              if (!middleName) middleName = parts.slice(1, -1).join(' ');
+              lastName = parts[parts.length - 1];
+            } else {
+              lastName = parts[0] || '';
+            }
+          }
+        }
         const designation = designationIdx >= 0 ? cols[designationIdx] : 'Staff Member';
         const staffTypeVal = staffTypeIdx >= 0 ? cols[staffTypeIdx].toLowerCase() : 'non_academic';
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
@@ -601,6 +798,8 @@ export function BulkImportDialog({
               staffId: cleanStaffId,
               staffNumber: cleanStaffId,
               fullName: cleanName,
+              firstName: firstName || cleanName.split(/\s+/)[0] || '',
+              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               designation,
               staffType: isAcademic ? 'academic' : 'non_academic',
               isLecturer: isAcademic,
@@ -617,8 +816,31 @@ export function BulkImportDialog({
         }
       } else if (entityType === 'lecturer') {
         const staffId = staffIdIdx >= 0 ? cols[staffIdIdx] : cols[0] || '';
-        const name = nameIdx >= 0 ? cols[nameIdx] : cols[1] || '';
-        const middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        let name = nameIdx >= 0 ? cols[nameIdx] : '';
+        let firstName = firstNameIdx >= 0 ? cols[firstNameIdx].trim() : '';
+        let lastName = lastNameIdx >= 0 ? cols[lastNameIdx].trim() : '';
+        let middleName = middleNameIdx >= 0 ? cols[middleNameIdx].trim() : '';
+        if (!name && (firstName || lastName)) {
+          name = [firstName, middleName, lastName].filter(Boolean).join(' ');
+        }
+        if (!name && nameIdx < 0 && firstNameIdx < 0 && cols[1]) {
+          name = cols[1];
+        }
+
+        if (name && (!firstName || !lastName)) {
+          const parts = name.trim().split(/\s+/);
+          if (!firstName) firstName = parts[0] || '';
+          if (!lastName) {
+            if (parts.length === 2) {
+              lastName = parts[1];
+            } else if (parts.length >= 3) {
+              if (!middleName) middleName = parts.slice(1, -1).join(' ');
+              lastName = parts[parts.length - 1];
+            } else {
+              lastName = parts[0] || '';
+            }
+          }
+        }
         const designation = designationIdx >= 0 ? cols[designationIdx] : 'Lecturer';
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const email = emailIdx >= 0 ? cols[emailIdx].trim() : '';
@@ -764,6 +986,8 @@ export function BulkImportDialog({
               staffId: cleanStaffId,
               staffNumber: cleanStaffId,
               fullName: cleanName || existingStaffMember.fullName,
+              firstName: firstName || cleanName.split(/\s+/)[0] || '',
+              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               designation: designation || existingStaffMember.designation,
               departmentId: existingStaffMember.departmentId,
               departmentCode: (existingStaffMember as any).departmentCode || resolvedDeptCode,
@@ -788,6 +1012,8 @@ export function BulkImportDialog({
               staffId: cleanStaffId,
               staffNumber: cleanStaffId,
               fullName: cleanName,
+              firstName: firstName || cleanName.split(/\s+/)[0] || '',
+              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               designation,
               departmentId: resolvedDeptId,
               departmentCode: resolvedDeptCode,
@@ -1286,7 +1512,7 @@ export function BulkImportDialog({
                   ) : (
                     <FileText className="h-4 w-4" />
                   )}
-                  {fileName}
+                  Loaded File: {fileName}
                 </div>
               )}
 
@@ -1295,7 +1521,7 @@ export function BulkImportDialog({
                 <div className="border border-slate-200 rounded-lg p-4 space-y-2 text-xs leading-relaxed">
                   <div className="flex items-center gap-1.5 text-slate-800 font-semibold text-xs">
                     <Info className="h-3.5 w-3.5 text-primary" />
-                    <span>Expected columns</span>
+                    <span>Expected Column Structure & Template Guidance</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-emerald-800 mr-1">Required</span>

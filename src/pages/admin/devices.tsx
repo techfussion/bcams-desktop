@@ -32,6 +32,7 @@ import { api } from '@/api';
 import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatDateTime } from '@/lib/utils';
+import { copyToClipboard } from '@/lib/clipboard';
 import {
   Laptop, Monitor, Plus, RefreshCw, Search,
   CheckCircle2, AlertTriangle, PowerOff, Copy, Check,
@@ -41,7 +42,7 @@ import {
 interface DeviceRecord {
   id: string;
   humanDeviceId: string;
-  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE';
+  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL';
   assignedLocation?: string;
   scannerSerial?: string;
   appVersion?: string;
@@ -65,7 +66,7 @@ export function DeviceConsolePage() {
 
   // Enrollment Code Generation Modal
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
-  const [enrollRole, setEnrollRole] = useState<'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE'>('WORKSTATION');
+  const [enrollRole, setEnrollRole] = useState<'WORKSTATION' | 'GATE_TERMINAL'>('WORKSTATION');
   const [enrollLocation, setEnrollLocation] = useState('');
   const [enrollScannerSerial, setEnrollScannerSerial] = useState('');
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
@@ -109,8 +110,8 @@ export function DeviceConsolePage() {
     setIsGeneratingCode(true);
     try {
       const res = await api.createDeviceEnrollmentCode({
-        role: enrollRole,
-        assignedLocation: enrollLocation.trim() || undefined,
+        deviceRole: enrollRole,
+        locationLabel: enrollLocation.trim() || 'General Campus',
         scannerSerial: enrollScannerSerial.trim() || undefined,
       });
       setGeneratedCode({
@@ -133,11 +134,13 @@ export function DeviceConsolePage() {
     }
   };
 
-  const copyCodeToClipboard = () => {
+  const copyCodeToClipboard = async () => {
     if (!generatedCode) return;
-    navigator.clipboard.writeText(generatedCode.code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
+    const ok = await copyToClipboard(generatedCode.code);
+    if (ok) {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    }
   };
 
   // Device Lifecycle Actions
@@ -511,7 +514,6 @@ export function DeviceConsolePage() {
                   <SelectContent>
                     <SelectItem value="WORKSTATION">Workstation (Class Sessions & Admin)</SelectItem>
                     <SelectItem value="GATE_TERMINAL">Gate Terminal (Kiosk Clock-In)</SelectItem>
-                    <SelectItem value="MOBILE_CAPTURE">Mobile Capture (Android Terminal)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

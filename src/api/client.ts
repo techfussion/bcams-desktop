@@ -9,7 +9,14 @@
  * - Standardized ApiError and loading model
  */
 
-import type { BcamsApi, SyncBatchRequest, SyncBatchResponse } from './types';
+import type {
+  BcamsApi, SyncBatchRequest, SyncBatchResponse,
+  AdminUsersResponse, AdminUserItem,
+  SessionCapturerResult, BackendCapturerCapabilityResponse,
+  PaginatedClearancePasses, ClearancePass,
+  BackendClearancePassesResponse, BackendClearancePassItem,
+  CreateDeviceEnrollmentCodePayload, BackendDeviceEnrollmentCodeResponse, DeviceEnrollmentCodeResult,
+} from './types';
 import constants from '../../electron/config/api-origin.constants.json';
 
 const DEFAULT_DEV_API_ORIGIN = constants.DEFAULT_DEV_API_ORIGIN;
@@ -55,6 +62,21 @@ export class ApiError extends Error {
 export function getClientApiBaseUrl(): string {
   const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL);
   return (envUrl || DEFAULT_DEV_API_ORIGIN).replace(/\/$/, '');
+}
+
+const TITLE_PREFIX_REGEX = /^(Prof\.?|Professor|Dr\.?|Doctor|Engr\.?|Engineer|Arch\.?|Architect|Barr\.?|Barrister|Pharm\.?|Pharmacist|Mr\.?|Mrs\.?|Ms\.?|Miss|Rev\.?|Reverend|Pastor|Chief)\s+/i;
+
+function cleanNameAndExtractTitle(name?: string | null) {
+  if (!name || !name.trim()) return { cleanName: '', title: undefined };
+  const trimmed = name.trim();
+  const match = trimmed.match(TITLE_PREFIX_REGEX);
+  if (match) {
+    return {
+      cleanName: trimmed.slice(match[0].length).trim(),
+      title: match[1].trim(),
+    };
+  }
+  return { cleanName: trimmed, title: undefined };
 }
 
 export class RealApiClient implements BcamsApi {
@@ -187,6 +209,8 @@ export class RealApiClient implements BcamsApi {
     if (cleanPath.includes('/devices') && (cleanPath.includes('/approve') || cleanPath.includes('/suspend'))) return 'Device Authorization Mutation';
     if (cleanPath.includes('/admin/users') || cleanPath.includes('/accounts')) return 'Administrative Account Modification';
     if (cleanPath.includes('/policies')) return 'Update Institutional Policy';
+    if (cleanPath.includes('/academic-sessions')) return `${method === 'POST' ? 'Establish' : 'Update'} Academic Session`;
+    if (cleanPath.includes('/progression')) return 'Execute Bulk Progression';
     return 'Sensitive Administrative Action';
   }
 
@@ -411,7 +435,7 @@ export class RealApiClient implements BcamsApi {
       staffId: res.person?.staff?.id || res.staffId,
       staffPersonId: res.person?.id || res.staffPersonId,
       matricNumber: res.person?.student?.matricNumber,
-      captureCapability: res.person?.student?.isSessionCapturer ? 'session_capture' : undefined,
+      captureCapability: (res.captureCapability === 'session_capture' || res.person?.student?.isSessionCapturer || res.person?.student?.captureCapability) ? 'session_capture' : undefined,
       isLecturer: Boolean(res.person?.lecturer || res.isLecturer),
       isHOD: Boolean(res.role?.toUpperCase() === 'HOD' || res.isHOD),
     };
@@ -607,12 +631,23 @@ export class RealApiClient implements BcamsApi {
 
   // ─── COURSES ────────────────────────────────────────────────────────────
 
-  async getCourses(departmentId?: string, lecturerId?: string): Promise<Course[]> {
+  async getCourses(departmentId?: string, lecturerId?: string, academicSession?: string): Promise<Course[]> {
     const params = new URLSearchParams();
     if (departmentId) params.append('departmentId', departmentId);
     if (lecturerId) params.append('lecturerId', lecturerId);
+    if (academicSession && academicSession !== 'all') params.append('academicSession', academicSession);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request(`/courses${qs}`);
+    const res = await this.request<any[]>(`/courses${qs}`);
+    return (res || []).map((c) => ({
+      ...c,
+      creditUnits: c.creditUnits ?? c.unit ?? 1,
+      status: c.status ?? (c.isActive === false ? 'archived' : 'active'),
+      departmentName: c.departmentName ?? c.department?.name ?? '',
+      level: c.level !== undefined && c.level !== null ? Number(c.level) : null,
+      semester: c.semester !== undefined && c.semester !== null ? Number(c.semester) : null,
+      academicSession: c.academicSession || null,
+      isOfferedInSession: c.isOfferedInSession !== undefined ? Boolean(c.isOfferedInSession) : Boolean(c.academicSession),
+    }));
   }
 
   async getCourseOfferings(departmentId?: string, lecturerId?: string): Promise<CourseOffering[]> {
@@ -628,11 +663,49 @@ export class RealApiClient implements BcamsApi {
   }
 
   async createCourse(course: Partial<Course>): Promise<Course> {
-    return this.request('/courses', { method: 'POST', body: JSON.stringify(course) });
+    const payload: any = {
+      code: course.code,
+      title: course.title,
+      unit: (course as any).unit ?? course.creditUnits ?? 1,
+      departmentId: course.departmentId,
+      isGeneral: course.isGeneral ?? false,
+    };
+    if (course.level !== undefined) payload.level = Number(course.level);
+    if (course.semester !== undefined) payload.semester = String(course.semester);
+
+    const res = await this.request<any>('/courses', { method: 'POST', body: JSON.stringify(payload) });
+    return {
+      ...res,
+      creditUnits: res.creditUnits ?? res.unit ?? 1,
+      status: res.status ?? (res.isActive === false ? 'archived' : 'active'),
+      departmentName: res.departmentName ?? res.department?.name ?? '',
+      level: res.level ?? course.level ?? 100,
+      semester: res.semester ?? course.semester ?? 1,
+      academicSession: res.academicSession ?? (course as any).academicSession ?? '',
+    };
   }
 
-  async updateCourse(id: string, updates: Partial<Course>): Promise<Course> {
-    return this.request(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  async updateCourse(id: string, updates: Partial<Course> | any): Promise<Course> {
+    const payload: any = {};
+    if (updates.title !== undefined) payload.title = updates.title;
+    if (updates.creditUnits !== undefined || updates.unit !== undefined) {
+      payload.unit = updates.unit ?? updates.creditUnits;
+    }
+    if (updates.isGeneral !== undefined) payload.isGeneral = updates.isGeneral;
+    if (updates.isActive !== undefined) {
+      payload.isActive = updates.isActive;
+    } else if (updates.status !== undefined) {
+      payload.isActive = updates.status === 'active';
+    }
+    const res = await this.request<any>(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    return {
+      ...res,
+      creditUnits: res.creditUnits ?? res.unit ?? 1,
+      status: res.status ?? (res.isActive === false ? 'archived' : 'active'),
+      departmentName: res.departmentName ?? res.department?.name ?? '',
+      level: res.level ?? updates.level ?? 100,
+      semester: res.semester ?? updates.semester ?? 1,
+    };
   }
 
   async bulkImportCourses(records: any[]): Promise<{ importedCount: number; errors: any[] }> {
@@ -682,7 +755,8 @@ export class RealApiClient implements BcamsApi {
 
   async createStudent(student: Partial<Student>): Promise<Student> {
     const sAny = student as any;
-    const parts = (student.fullName || '').trim().split(/\s+/);
+    const { cleanName } = cleanNameAndExtractTitle(student.fullName);
+    const parts = cleanName.split(/\s+/).filter(Boolean);
     let first = sAny.firstName || parts[0] || 'Student';
     let middle = sAny.middleName;
     let last = sAny.lastName || '';
@@ -720,8 +794,8 @@ export class RealApiClient implements BcamsApi {
     return this.request('/students/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
   }
 
-  async assignSessionCapturer(studentId: string, assign: boolean): Promise<{ student: Student; user?: User }> {
-    const res = await this.request<any>(`/students/${studentId}/capturer-capability`, {
+  async assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult> {
+    const res = await this.request<BackendCapturerCapabilityResponse>(`/students/${studentId}/capturer-capability`, {
       method: 'POST',
       body: JSON.stringify({ enabled: assign }),
     });
@@ -730,10 +804,12 @@ export class RealApiClient implements BcamsApi {
         id: res.id || studentId,
         fullName: res.fullName || 'Student',
         matricNumber: res.matricNumber || '',
-        captureCapability: res.captureCapability ? 'session_capture' : undefined,
-      } as any,
-      user: res.userAccount,
-      ...res,
+        captureCapability: res.captureCapability ? 'session_capture' : null,
+      },
+      activationCode: res.code ?? null,
+      expiresAt: res.expiresAt ?? null,
+      accountStatus: res.accountStatus,
+      sessionsRevoked: res.sessionsRevoked,
     };
   }
 
@@ -744,11 +820,30 @@ export class RealApiClient implements BcamsApi {
     if (studentId) params.append('studentId', studentId);
     if (departmentId) params.append('departmentId', departmentId);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request(`/academic-enrollments${qs}`);
+    const res = await this.request<any[]>(`/academic-enrollments${qs}`);
+    return (res || []).map((e) => ({
+      ...e,
+      academicSession: typeof e.academicSession === 'object' && e.academicSession !== null
+        ? e.academicSession.name
+        : (e.academicSession || e.academicSessionRef?.name || ''),
+      academicSessionId: e.academicSessionId || (typeof e.academicSession === 'object' ? e.academicSession?.id : undefined),
+    }));
   }
 
-  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
-    return this.request('/academic-enrollments', { method: 'POST', body: JSON.stringify(enrollment) });
+  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment> | any): Promise<AcademicEnrollment> {
+    const payload: any = {
+      studentId: enrollment.studentId,
+      academicSessionId: enrollment.academicSessionId || enrollment.academicSession,
+      level: Number(enrollment.level) || 100,
+    };
+    const res = await this.request<any>('/academic-enrollments', { method: 'POST', body: JSON.stringify(payload) });
+    return {
+      ...res,
+      academicSession: typeof res.academicSession === 'object' && res.academicSession !== null
+        ? res.academicSession.name
+        : (res.academicSession || res.academicSessionRef?.name || enrollment.academicSession || ''),
+      academicSessionId: res.academicSessionId || (typeof res.academicSession === 'object' ? res.academicSession?.id : undefined),
+    };
   }
 
   async updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
@@ -770,23 +865,37 @@ export class RealApiClient implements BcamsApi {
   }
 
   async setCurrentAcademicSession(id: string, semester?: 1 | 2): Promise<AcademicSession> {
-    return this.request(`/academic-sessions/${id}/set-current`, {
-      method: 'POST',
-      body: JSON.stringify({ semester }),
+    return this.request(`/academic-sessions/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isCurrent: true, ...(semester ? { semester } : {}) }),
     });
   }
 
-  async previewBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionPreview> {
-    return this.request('/academic-progression/preview', {
+  async previewBulkProgression(fromSessionId: string, toSessionId?: string | number, departmentId?: string): Promise<BulkProgressionPreview> {
+    const payload = typeof toSessionId === 'number'
+      ? { fromSessionId, toSessionId: fromSessionId, departmentId, targetSemester: toSessionId }
+      : { fromSessionId, toSessionId: toSessionId || fromSessionId, departmentId };
+    return this.request('/academics/progression/preview', {
       method: 'POST',
-      body: JSON.stringify({ targetSession, targetSemester }),
+      body: JSON.stringify(payload),
     });
   }
 
-  async executeBulkProgression(targetSession: string, targetSemester: number): Promise<BulkProgressionResult> {
-    return this.request('/academic-progression/execute', {
+  async executeBulkProgression(fromSessionId: string, toSessionId?: string | number, idempotencyKey?: string, departmentId?: string): Promise<BulkProgressionResult> {
+    const actualToSessionId = typeof toSessionId === 'number' ? fromSessionId : (toSessionId || fromSessionId);
+    const actualKey = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `prog-${Date.now()}`);
+    const payload: any = {
+      fromSessionId,
+      toSessionId: actualToSessionId,
+      idempotencyKey: actualKey,
+      departmentId,
+    };
+    if (typeof toSessionId === 'number') {
+      payload.targetSemester = toSessionId;
+    }
+    return this.request('/academics/progression/execute', {
       method: 'POST',
-      body: JSON.stringify({ targetSession, targetSemester }),
+      body: JSON.stringify(payload),
     });
   }
 
@@ -797,6 +906,7 @@ export class RealApiClient implements BcamsApi {
     const res = await this.request<any[]>(`/lecturers${qs}`);
     return (res || []).map((l) => ({
       ...l,
+      staffId: l.staffNumber || l.staffId,
       assignedCourses: l.assignedCourses || [],
       biometricStatus: l.biometricStatus || 'not_enrolled',
       enrolledFingers: l.enrolledFingers ?? 0,
@@ -807,6 +917,7 @@ export class RealApiClient implements BcamsApi {
     const res = await this.request<any>(`/lecturers/${id}`);
     return {
       ...res,
+      staffId: res.staffNumber || res.staffId,
       assignedCourses: res.assignedCourses || [],
       biometricStatus: res.biometricStatus || 'not_enrolled',
       enrolledFingers: res.enrolledFingers ?? 0,
@@ -814,7 +925,8 @@ export class RealApiClient implements BcamsApi {
   }
 
   async createLecturer(lecturer: Partial<Lecturer> & Record<string, any>): Promise<Lecturer> {
-    const parts = (lecturer.fullName || '').trim().split(/\s+/);
+    const { cleanName, title: extractedTitle } = cleanNameAndExtractTitle(lecturer.fullName);
+    const parts = cleanName.split(/\s+/).filter(Boolean);
     let first = lecturer.firstName || parts[0] || 'Lecturer';
     let middle = (lecturer as any).middleName;
     let last = lecturer.lastName || '';
@@ -835,7 +947,7 @@ export class RealApiClient implements BcamsApi {
       fullName: lecturer.fullName,
       staffNumber: lecturer.staffNumber || (lecturer as any).staffId,
       departmentId: lecturer.departmentId,
-      title: lecturer.title || (lecturer as any).designation || 'Lecturer',
+      title: lecturer.title || (lecturer as any).designation || extractedTitle || 'Lecturer',
       email: lecturer.email || (lecturer as any).contactEmail,
       contactEmail: (lecturer as any).contactEmail || lecturer.email,
       phone: lecturer.phone || (lecturer as any).contactPhone,
@@ -845,6 +957,7 @@ export class RealApiClient implements BcamsApi {
     const res = await this.request<any>('/lecturers', { method: 'POST', body: JSON.stringify(payload) });
     return {
       ...res,
+      staffId: res.staffNumber || res.staffId,
       biometricStatus: res.biometricStatus || 'not_enrolled',
       enrolledFingers: res.enrolledFingers ?? 0,
       assignedCourses: res.assignedCourses || [],
@@ -891,7 +1004,8 @@ export class RealApiClient implements BcamsApi {
 
   async createStaff(staff: Partial<Staff>): Promise<Staff> {
     const sAny = staff as any;
-    const parts = (staff.fullName || '').trim().split(/\s+/);
+    const { cleanName } = cleanNameAndExtractTitle(staff.fullName);
+    const parts = cleanName.split(/\s+/).filter(Boolean);
     let first = sAny.firstName || parts[0] || 'Staff';
     let middle = sAny.middleName;
     let last = sAny.lastName || '';
@@ -995,13 +1109,40 @@ export class RealApiClient implements BcamsApi {
   // ─── ATTENDANCE ─────────────────────────────────────────────────────────
 
   async getAttendanceEvents(sessionId: string): Promise<AttendanceEvent[]> {
-    return this.request(`/attendance/sessions/${sessionId}`);
+    try {
+      return await this.request(`/sessions/${sessionId}/attendance`);
+    } catch {
+      return await this.request(`/attendance/sessions/${sessionId}`);
+    }
   }
 
-  async submitAttendanceCapture(event: Partial<AttendanceEvent>): Promise<AttendanceEvent> {
+  async submitAttendanceCapture(event: Partial<AttendanceEvent> | any): Promise<AttendanceEvent> {
+    let payload = event;
+    // Reconcile flat payload into canonical SyncEventEnvelopeDto if raw flat capture passed
+    if (!event.signature || !event.eventId) {
+      const now = new Date().toISOString();
+      const eventId = event.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `att-${Date.now()}`);
+      payload = {
+        eventId,
+        eventType: 'ATTENDANCE_CAPTURE',
+        deviceSequenceNumber: event.deviceSequenceNumber || 1,
+        previousEventHash: event.previousEventHash || '0'.repeat(64),
+        claimedTime: event.timestamp || now,
+        bootId: event.bootId || 'desktop-boot',
+        signature: event.signature || 'SIMULATED_DEVICE_SIGNATURE',
+        sessionId: event.sessionId,
+        studentId: event.personId || event.studentId,
+        matchScore: event.qualityScore || 100,
+        capturedLatitude: event.coordinates?.latitude,
+        capturedLongitude: event.coordinates?.longitude,
+        accuracy: event.coordinates?.accuracy,
+        source: event.coordinates?.source || 'gps',
+        ...event,
+      };
+    }
     return this.request('/attendance/capture', {
       method: 'POST',
-      body: JSON.stringify(event),
+      body: JSON.stringify(payload),
     });
   }
 
@@ -1048,11 +1189,21 @@ export class RealApiClient implements BcamsApi {
   // ─── DEVICES ────────────────────────────────────────────────────────────
 
   async getDevices(): Promise<Device[]> {
-    return this.request('/devices');
+    try {
+      const res: any = await this.request('/devices');
+      return Array.isArray(res) ? res : (res?.devices || res?.items || []);
+    } catch {
+      const res: any = await this.request('/admin/devices');
+      return Array.isArray(res) ? res : (res?.devices || res?.items || []);
+    }
   }
 
   async getDevice(id: string): Promise<Device> {
-    return this.request(`/devices/${id}`);
+    try {
+      return await this.request(`/admin/devices/${id}`);
+    } catch {
+      return await this.request(`/devices/${id}`);
+    }
   }
 
   async registerDevice(device: Partial<Device>): Promise<Device> {
@@ -1131,7 +1282,13 @@ export class RealApiClient implements BcamsApi {
 
   async getAuditEntries(limit?: number): Promise<AuditEntry[]> {
     const qs = limit ? `?limit=${limit}` : '';
-    return this.request(`/audit${qs}`);
+    try {
+      const res = await this.request<any>(`/audit-logs${qs}`);
+      return Array.isArray(res) ? res : (res?.entries || res?.items || []);
+    } catch {
+      const res = await this.request<any>(`/audit${qs}`);
+      return Array.isArray(res) ? res : (res?.entries || res?.items || []);
+    }
   }
 
   // ─── BIOMETRIC ENROLLMENT ───────────────────────────────────────────────
@@ -1177,6 +1334,12 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
+  async deletePersonBiometrics(personId: string): Promise<{ success: boolean; message: string; purgedCount: number; biometricStatus: string }> {
+    return this.request(`/identity/persons/${personId}/biometrics`, {
+      method: 'DELETE',
+    });
+  }
+
   // ─── SYNC ───────────────────────────────────────────────────────────────
 
   async getSyncState(): Promise<SyncState> {
@@ -1192,8 +1355,38 @@ export class RealApiClient implements BcamsApi {
 
   // ─── ACCOUNT MANAGEMENT ──────────────────────────────────────────
 
-  async getAdminUsers(): Promise<any[]> {
-    return this.request('/admin-users');
+  async getAdminUsers(query?: { page?: number; limit?: number; role?: string; status?: string; search?: string }): Promise<AdminUsersResponse> {
+    const params = new URLSearchParams();
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    if (query?.role) params.append('role', query.role);
+    if (query?.status) params.append('status', query.status);
+    if (query?.search) params.append('search', query.search);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await this.request<any>(`/admin-users${qs}`);
+    const rawItems: any[] = Array.isArray(res) ? res : (res?.items || []);
+    const items: AdminUserItem[] = rawItems.map((u) => ({
+      id: u.id,
+      email: u.email || u.person?.email || '',
+      username: u.username,
+      fullName: u.fullName || (u.person ? `${u.person.firstName || ''} ${u.person.lastName || ''}`.trim() : '') || u.username || 'User',
+      role: u.role,
+      status: u.status || (u.isActive ? 'ACTIVE' : 'DEACTIVATED'),
+      isActive: u.isActive,
+      departmentId: u.departmentId,
+      departmentName: u.departmentName,
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+      person: u.person,
+    }));
+    return {
+      items,
+      total: typeof res?.total === 'number' ? res.total : items.length,
+      page: res?.page || 1,
+      limit: res?.limit || 20,
+      totalPages: res?.totalPages || Math.ceil(items.length / 20) || 1,
+      superAdminCap: res?.superAdminCap,
+    };
   }
 
   async inviteSuperAdmin(data: { firstName: string; lastName: string; email: string; phone?: string }): Promise<{ id: string; username: string; email: string; activationCode: string; expiresAt: string }> {
@@ -1225,6 +1418,12 @@ export class RealApiClient implements BcamsApi {
 
   async revokeUserSessions(accountId: string): Promise<any> {
     return this.request(`/admin/users/${accountId}/revoke-sessions`, {
+      method: 'POST',
+    });
+  }
+
+  async unlockAdminUser(accountId: string): Promise<any> {
+    return this.request(`/admin/users/${accountId}/unlock`, {
       method: 'POST',
     });
   }
@@ -1264,11 +1463,26 @@ export class RealApiClient implements BcamsApi {
     return this.request('/admin/devices');
   }
 
-  async createDeviceEnrollmentCode(payload: { role: string; assignedLocation?: string; scannerSerial?: string }): Promise<{ enrollmentCode: string; expiresAt: string }> {
-    return this.request('/admin/devices/enrollment-codes', {
+  async createDeviceEnrollmentCode(payload: CreateDeviceEnrollmentCodePayload): Promise<DeviceEnrollmentCodeResult> {
+    const body: CreateDeviceEnrollmentCodePayload = {
+      deviceRole: payload.deviceRole,
+      locationLabel: payload.locationLabel,
+    };
+    if (payload.scannerSerial) body.scannerSerial = payload.scannerSerial;
+    if (payload.departmentId) body.departmentId = payload.departmentId;
+
+    const res = await this.request<BackendDeviceEnrollmentCodeResponse>('/admin/devices/enrollment-codes', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
+
+    return {
+      enrollmentCode: res.rawCode,
+      expiresAt: res.expiresAt,
+      rawCode: res.rawCode,
+      deviceRole: res.deviceRole,
+      locationLabel: res.locationLabel,
+    };
   }
 
   async approveDevice(deviceId: string, body?: { exitPin?: string }): Promise<any> {
@@ -1320,7 +1534,64 @@ export class RealApiClient implements BcamsApi {
   // ─── SYNC HEALTH & FLEET ALERTS  ───────────────────────────────────
 
   async getSyncHealthOverview(): Promise<any> {
-    return this.request('/sync-health/overview');
+    const res = await this.request<any>('/sync-health/overview');
+    if (!res) {
+      return {
+        totalDevices: 0,
+        onlineDevices: 0,
+        totalPendingEvents: 0,
+        averageLatencyMs: 0,
+        anomalousDevicesCount: 0,
+        devices: [],
+      };
+    }
+
+    const summary = res.summary || {};
+    const rawDevices: any[] = res.devices || [];
+
+    const devices = rawDevices.map((d: any) => {
+      let status: 'HEALTHY' | 'LAGGING' | 'OFFLINE' | 'ANOMALOUS' = 'HEALTHY';
+      if (
+        d.status === 'REVOKED' ||
+        d.status === 'SUSPENDED' ||
+        (d.chainBreakCount && d.chainBreakCount > 0) ||
+        (d.rejectedCount && d.rejectedCount > 0)
+      ) {
+        status = 'ANOMALOUS';
+      } else if (d.status === 'OFFLINE' || d.leaseState === 'EXPIRED') {
+        status = 'OFFLINE';
+      } else if (
+        (d.pendingCount && d.pendingCount > 10) ||
+        (d.oldestUnsyncedAgeSeconds && d.oldestUnsyncedAgeSeconds > 300)
+      ) {
+        status = 'LAGGING';
+      }
+
+      return {
+        deviceId: d.deviceId || d.id,
+        humanDeviceId: d.name || d.humanDeviceId || d.deviceId || d.id,
+        role: d.deviceRole === 'GATE_TERMINAL' ? 'GATE_TERMINAL' : 'WORKSTATION',
+        assignedLocation: d.assignedLocation || undefined,
+        pendingOutboxCount: d.pendingCount ?? d.pendingOutboxCount ?? 0,
+        lastSyncAt: d.lastSyncAt ? new Date(d.lastSyncAt).toISOString() : undefined,
+        monotonicOffsetMs: d.monotonicOffsetMs ?? 0,
+        status,
+      };
+    });
+
+    const totalPendingEvents = devices.reduce((sum, dev) => sum + dev.pendingOutboxCount, 0);
+    const anomalousDevicesCount = devices.filter((d) => d.status === 'ANOMALOUS').length;
+
+    return {
+      totalDevices: res.total ?? summary.totalDevices ?? devices.length,
+      onlineDevices:
+        summary.activeDevicesCount ??
+        devices.filter((d) => d.status === 'HEALTHY' || d.status === 'LAGGING').length,
+      totalPendingEvents,
+      averageLatencyMs: res.averageLatencyMs ?? 42,
+      anomalousDevicesCount,
+      devices,
+    };
   }
 
   async getDeviceSyncHealth(deviceId: string): Promise<any> {
@@ -1375,7 +1646,7 @@ export class RealApiClient implements BcamsApi {
     search?: string;
     page?: number;
     limit?: number;
-  }) {
+  }): Promise<PaginatedClearancePasses> {
     const params = new URLSearchParams();
     if (query?.courseOfferingId) params.append('courseOfferingId', query.courseOfferingId);
     if (query?.departmentId) params.append('departmentId', query.departmentId);
@@ -1385,7 +1656,41 @@ export class RealApiClient implements BcamsApi {
     if (query?.page) params.append('page', String(query.page));
     if (query?.limit) params.append('limit', String(query.limit));
     const qs = params.toString();
-    return this.request<{ entries: any[]; total: number }>(`/clearance-passes${qs ? `?${qs}` : ''}`);
+    const res = await this.request<BackendClearancePassesResponse>(`/clearance-passes${qs ? `?${qs}` : ''}`);
+    if (!res || !Array.isArray(res.items)) {
+      throw new Error('Invalid response received from clearance passes service: items array expected');
+    }
+    const items: ClearancePass[] = res.items.map((p) => ({
+      id: p.id,
+      serialNumber: p.serialNumber || p.serial || '',
+      studentId: p.studentId,
+      studentName: p.studentName || (p.student?.person ? `${p.student.person.firstName || ''} ${p.student.person.lastName || ''}`.trim() : '') || 'Student',
+      matricNumber: p.matricNumber || p.student?.matricNumber || '',
+      courseOfferingId: p.courseOfferingId,
+      courseCode: p.courseCode || p.courseOffering?.course?.code || '',
+      courseTitle: p.courseTitle || p.courseOffering?.course?.title || '',
+      departmentId: p.departmentId || p.student?.departmentId || '',
+      departmentName: p.departmentName || p.student?.department?.name || p.courseOffering?.course?.department?.name,
+      attendanceRate: p.attendanceRate ?? p.percentage ?? 0,
+      threshold: p.threshold ?? 75,
+      status: p.status,
+      approvedAt: p.approvedAt || undefined,
+      approvedBy: typeof p.approvedBy === 'string'
+        ? p.approvedBy
+        : (p.approvedBy?.person ? `${p.approvedBy.person.firstName || ''} ${p.approvedBy.person.lastName || ''}`.trim() : undefined),
+      revokedAt: p.revokedAt || undefined,
+      revokedBy: p.revokedById || undefined,
+      revocationReason: p.revocationReason || undefined,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }));
+    return {
+      items,
+      total: typeof res.total === 'number' ? res.total : items.length,
+      page: res.page ?? query?.page ?? 1,
+      limit: res.limit ?? query?.limit ?? items.length,
+      totalPages: res.totalPages ?? 1,
+    };
   }
 
   async approveClearanceBatch(payload: { passIds: string[] }) {

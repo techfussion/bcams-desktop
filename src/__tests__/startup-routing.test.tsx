@@ -12,7 +12,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { App } from '@/App';
 import { useDeviceStore } from '@/stores/device-store';
 import { useAuthStore } from '@/stores/auth-store';
@@ -156,6 +156,11 @@ describe('Startup Routing & Device Gate Decoupling (R2a)', () => {
     window.location.hash = '#/activate';
     const { unmount: unmountActivate } = render(<App />);
     expect(screen.getByRole('heading', { name: /Activate Account/i })).toBeTruthy();
+    expect(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
+      target: { value: 'CSC/2023/001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     expect(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i)).toBeTruthy();
     unmountActivate();
 
@@ -165,6 +170,11 @@ describe('Startup Routing & Device Gate Decoupling (R2a)', () => {
     window.location.hash = '#/activate?mode=reset';
     render(<App />);
     expect(screen.getByRole('heading', { name: /Reset Password/i })).toBeTruthy();
+    expect(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
+      target: { value: 'CSC/2023/001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     expect(screen.getByRole('button', { name: /Reset Password/i })).toBeTruthy();
   });
 

@@ -103,7 +103,7 @@ describe('D1 — Desktop Authentication Integration Suite', () => {
           requiresEnrollment: true,
         });
         // Enrollment dialog is rendered
-        expect(screen.getByText(/Multi-Factor Authentication \(MFA\)/i)).toBeTruthy();
+        expect(screen.getByRole('heading', { name: /Multi-Factor Authentication/i })).toBeTruthy();
       });
     });
 
@@ -164,7 +164,7 @@ describe('D1 — Desktop Authentication Integration Suite', () => {
 
       // Lock modal is visible
       await waitFor(() => {
-        expect(screen.getByText(/Session Locked/i)).toBeTruthy();
+        expect(screen.getByRole('heading', { name: /Session locked/i })).toBeTruthy();
       });
 
       // Enter password to unlock
@@ -265,10 +265,10 @@ describe('D1 — Desktop Authentication Integration Suite', () => {
       render(<LeaseWarningBanner />);
 
       await waitFor(() => {
-        expect(screen.getByText(/Offline Operating Lease Expiring/i)).toBeTruthy();
-        expect(screen.getByText(/24h remaining/i)).toBeTruthy();
+        expect(screen.getByText(/Offline lease expires in/i)).toBeTruthy();
+        expect(screen.getByText(/24 hours/i)).toBeTruthy();
         expect(
-          screen.getByText(/Connect this device to the campus network/i)
+          screen.getByText(/Connect to the campus network to renew/i)
         ).toBeTruthy();
       });
     });

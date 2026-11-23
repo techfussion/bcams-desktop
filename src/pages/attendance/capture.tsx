@@ -207,10 +207,8 @@ export function AttendanceCapturePage() {
   };
 
   const handleCapture = useCallback(async (isSelfAttendance: boolean = false) => {
-    if (scannerState === 'disconnected') return;
-
-    if (connection === 'offline') {
-      toast.error('Desktop class attendance capture is online only. Please connect to campus network.');
+    const isConnOffline = connection === 'offline' || useSyncStore.getState().connection === 'offline';
+    if (isConnOffline) {
       setLastResult({
         type: 'error',
         message: 'Desktop class attendance capture is online only. Please connect to campus network.',
@@ -220,6 +218,8 @@ export function AttendanceCapturePage() {
       setTimeout(() => setCapturePhase('ready'), 3500);
       return;
     }
+
+    if (scannerState === 'disconnected') return;
 
     if (geofenceStatus === 'outside') {
       setLastResult({
@@ -342,7 +342,7 @@ export function AttendanceCapturePage() {
     } finally {
       setTimeout(() => setCapturePhase('ready'), 3000);
     }
-  }, [scannerState, geofenceStatus, session, user]);
+  }, [scannerState, geofenceStatus, session, user, connection]);
 
   // Execute Same-Lecturer Session Closure (Section 21 & 32)
   const handleVerifyLecturerForClosure = async (simulateMatching: boolean) => {
@@ -667,7 +667,7 @@ export function AttendanceCapturePage() {
       />
 
       <div className="flex-1 px-8 py-6 space-y-5 max-w-[1120px] mx-auto w-full">
-        {connection === 'offline' && offlineBanner}
+        {connection === 'offline' && capturePhase !== 'result' && offlineBanner}
 
         {/* Workstation Hardware & Telemetry Bar (Section 22 & 23) */}
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
@@ -891,7 +891,7 @@ export function AttendanceCapturePage() {
           <DialogHeader className="px-7 pt-5 pb-4 text-left space-y-0">
             <DialogTitle className="flex items-center gap-2 text-xl text-slate-800 font-bold">
               <StopCircle className="h-5 w-5 text-rose-600" />
-              Close Session
+              Close Session — Lecturer Authorization
             </DialogTitle>
             <DialogDescription className="text-[13px] text-slate-600 mt-1">
               Closing this active session requires biometric verification by the <strong>same lecturer</strong> who authorized its start ({session.lecturerName}).

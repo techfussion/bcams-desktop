@@ -10,8 +10,8 @@ import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { BrandRings } from '@/components/common/brand-rings';
 import { LogOut, Loader2 } from 'lucide-react';
+import famsasLogoWhite from '@/assets/brand/famsas-logo-white.png';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -80,7 +80,12 @@ export function IdleLockModal() {
     <div className="fixed inset-0 z-50 flex bg-[#FAFBFC] animate-in fade-in duration-200">
       {/* Brand panel */}
       <div className="hidden md:flex w-[42%] max-w-xl relative overflow-hidden bg-slate-700 text-white p-14 flex-col justify-between">
-        <BrandRings tone="dark" className="right-0 bottom-0 -scale-y-100" />
+        <img
+          src={famsasLogoWhite}
+          alt=""
+          aria-hidden="true"
+          className="absolute -bottom-24 -right-24 w-[640px] max-w-none opacity-[0.09] pointer-events-none select-none z-0 object-contain aspect-auto"
+        />
         <span className="relative text-lg font-semibold tracking-[0.08em]">BCAMS</span>
         <div className="relative space-y-4">
           <h2 className="text-[44px] leading-[1.05] font-semibold tracking-tight">

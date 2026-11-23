@@ -13,6 +13,7 @@ import { CompactMetric } from '@/components/common/compact-metric';
 import { PageSkeleton } from '@/components/common/empty-error-states';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { useToast } from '@/hooks';
 import { generateCSV, downloadCSV, printTable, evaluateAttendanceQualification } from '@/domain';
 import { isSuperAdmin, isHOD, isLecturer } from '@/lib/permissions';
@@ -49,8 +50,11 @@ export function ReportsPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const { sessions: academicSessionsList, activeSession, fetchSessions } = useAcademicSessionStore();
+  const hasInitializedSession = React.useRef(false);
+
   // Filters
-  const [academicSessionFilter, setAcademicSessionFilter] = useState<string>('2026/2027');
+  const [academicSessionFilter, setAcademicSessionFilter] = useState<string>('all');
   const [selectedDept, setSelectedDept] = useState<string>(
     user?.role === 'hod' ? (user.departmentId || 'all') : 'all'
   );
@@ -63,12 +67,24 @@ export function ReportsPage() {
   // Configurable Export / Print Modal State
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'csv' | 'print'>('csv');
-  const [modalSession, setModalSession] = useState<string>('2026/2027');
+  const [modalSession, setModalSession] = useState<string>('all');
   const [modalDept, setModalDept] = useState<string>('all');
   const [modalSemester, setModalSemester] = useState<string>('all');
   const [modalOffering, setModalOffering] = useState<string>('all');
   const [modalLevel, setModalLevel] = useState<string>('all');
   const [modalStatus, setModalStatus] = useState<string>('all');
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  useEffect(() => {
+    if (activeSession && !hasInitializedSession.current) {
+      hasInitializedSession.current = true;
+      setAcademicSessionFilter(activeSession.name);
+      setModalSession(activeSession.name);
+    }
+  }, [activeSession]);
 
   // Clearance Passes & HOD Signature Modals (D4)
   const [isHodSigModalOpen, setIsHodSigModalOpen] = useState(false);
@@ -495,9 +511,19 @@ export function ReportsPage() {
                   <SelectValue placeholder="Academic Session" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                  <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
                   <SelectItem value="all">All Sessions</SelectItem>
+                  {academicSessionsList.length > 0 ? (
+                    academicSessionsList.map((s) => (
+                      <SelectItem key={s.id} value={s.name}>
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    <>
+                      <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
+                      <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
+                    </>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -624,9 +650,19 @@ export function ReportsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                    <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
                     <SelectItem value="all">All Sessions</SelectItem>
+                    {academicSessionsList.length > 0 ? (
+                      academicSessionsList.map((s) => (
+                        <SelectItem key={s.id} value={s.name}>
+                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
+                        <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>

@@ -5,7 +5,7 @@
  * BCAMS Desktop — Single Redeem Screen Test Suite (Chunk I1b / Decision B1a)
  *
  * Verifies:
- * 1. Single unified redeem form for both activation and reset modes.
+ * 1. Single unified redeem wizard for both activation and reset modes.
  * 2. 'Forgot password?' explains that an administrator or department head issues a reset code.
  * 3. Mismatched confirmation validation state.
  * 4. Generic invalid or expired code/identifier error state informing user about 5-attempt cancellation.
@@ -51,14 +51,37 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
       </MemoryRouter>
     );
 
+    // Step 1: Identity Confirmation
     expect(screen.getByRole('heading', { name: /activate account/i })).toBeTruthy();
-    expect(screen.getByText(/matric number, staff number, or username/i)).toBeTruthy();
+    expect(screen.getByText(/step 1 of 2/i)).toBeTruthy();
+    expect(screen.getByText(/confirm your identity/i)).toBeTruthy();
+    expect(screen.getAllByText(/matric number, staff number, or username/i).length).toBeGreaterThan(0);
     expect(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeTruthy();
+    expect(screen.getByText(/back to sign in/i)).toBeTruthy();
+
+    // Validation: Clicking continue without identifier shows error
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    expect(screen.getByText(/please enter your matric number, staff number, or username/i)).toBeTruthy();
+
+    // Enter identifier and advance to Step 2
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
+      target: { value: 'CSC/2023/001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+    // Step 2: Code and Password Form
+    expect(screen.getByText(/step 2 of 2/i)).toBeTruthy();
+    expect(screen.getByText(/code and new password/i)).toBeTruthy();
     expect(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i)).toBeTruthy();
     expect(screen.getByLabelText(/^new password$/i)).toBeTruthy();
     expect(screen.getByLabelText(/^confirm new password$/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /back/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /activate account/i })).toBeTruthy();
-    expect(screen.getByText(/back to login/i)).toBeTruthy();
+
+    // Back button returns to Step 1
+    fireEvent.click(screen.getByRole('button', { name: /back/i }));
+    expect(screen.getByText(/step 1 of 2/i)).toBeTruthy();
   });
 
   it('2. Renders reset mode when query param ?mode=reset is present with explanation', () => {
@@ -70,10 +93,19 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
       </MemoryRouter>
     );
 
+    // Step 1 in Reset Mode
     expect(screen.getByRole('heading', { name: /reset password/i })).toBeTruthy();
     expect(
       screen.getByText(/administrator or department head issues a one-time reset code/i)
     ).toBeTruthy();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeTruthy();
+
+    // Advance to Step 2 in Reset Mode
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
+      target: { value: 'STAFF123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     expect(screen.getByRole('button', { name: /reset password/i })).toBeTruthy();
   });
 
@@ -85,6 +117,11 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
         </Routes>
       </MemoryRouter>
     );
+
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
+      target: { value: 'CSC/2023/001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
     const codeInput = screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i) as HTMLInputElement;
     fireEvent.change(codeInput, { target: { value: '23456789abcd' } });
@@ -105,6 +142,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'CSC/2023/001' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: '2345-6789-ABCD' },
     });
@@ -133,6 +172,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'invalid-id' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: 'INVALID12345' },
     });
@@ -163,6 +204,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'rate-limited-user' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: '2345-6789-ABCD' },
     });
@@ -192,6 +235,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'CSC/2023/001' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: '2345-6789-ABCD' },
     });
@@ -224,6 +269,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'CSC/2023/001' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: '2345-6789-ABCD' },
     });
@@ -253,6 +300,8 @@ describe('Chunk I1b: Single Redeem Screen (Account Activation & Password Reset)'
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. csc\/2023\/001 or staff123/i), {
       target: { value: 'CSC/2023/001' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
     fireEvent.change(screen.getByPlaceholderText(/xxxx-xxxx-xxxx/i), {
       target: { value: '2345-6789-ABCD' },
     });

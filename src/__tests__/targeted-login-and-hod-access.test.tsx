@@ -4,7 +4,7 @@ import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LoginPage } from '@/pages/auth/login';
-import { DevTestAccess, TEST_ROLE_PROFILES } from './mocks/dev-test-access';
+import { DevTestAccess, TEST_ROLE_PROFILES, type DevTestProfile } from './mocks/dev-test-access';
 import { Sidebar } from '@/components/layout/sidebar';
 import { DashboardPage } from '@/pages/dashboard';
 import { GateAttendancePage } from '@/pages/gate';
@@ -105,10 +105,10 @@ describe('BCAMS Targeted Login and HOD Access Verification Suite', () => {
     });
 
     it('allows role selection via DevTestAccess component', () => {
-      let selectedUser: string | null = null;
+      let selectedProfile: DevTestProfile | null = null;
       render(
         <DevTestAccess
-          onSelectRole={(id) => { selectedUser = id; }}
+          onSelectRole={(profile) => { selectedProfile = profile; }}
           loadingRole={null}
         />
       );
@@ -118,7 +118,10 @@ describe('BCAMS Targeted Login and HOD Access Verification Suite', () => {
       if (hodButton) {
         fireEvent.click(hodButton);
       }
-      expect(selectedUser).toBe('user-hod');
+      expect(selectedProfile).not.toBeNull();
+      if (!selectedProfile) throw new Error('Profile was not selected');
+      expect((selectedProfile as DevTestProfile).userId).toBe('user-hod');
+      expect((selectedProfile as DevTestProfile).username).toBe('hod.cs@institution.edu.ng');
     });
   });
 

@@ -2,7 +2,7 @@
  * BCAMS Desktop — Electron Main Process
  */
 
-const { app, BrowserWindow, protocol, net, ipcMain, shell, session } = require('electron');
+const { app, BrowserWindow, protocol, net, ipcMain, shell, session, clipboard } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -950,6 +950,11 @@ registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
   };
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'clipboard:writeText', async (_, text) => {
+  clipboard.writeText(text);
+  return { success: true };
+}, logger);
+
 // 7. App Initialization & Security Setup
 app.whenReady().then(() => {
   // Protocol handler for app:// scheme (serving renderer assets securely)
@@ -986,10 +991,10 @@ app.whenReady().then(() => {
     });
   });
 
-  // Least-Privilege Permission Handler: only allow geolocation for trusted internal app origin
+  // Least-Privilege Permission Handler: allow geolocation and sanitized clipboard for trusted internal app origin
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL();
-    if (permission === 'geolocation' && isNavigationAllowed(url)) {
+    if ((permission === 'geolocation' || permission === 'clipboard-sanitized-write') && isNavigationAllowed(url)) {
       return callback(true);
     }
     logger.warn(`Permission request denied: '${permission}' by origin: ${url}`);
@@ -998,7 +1003,7 @@ app.whenReady().then(() => {
 
   session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
     const url = webContents ? webContents.getURL() : '';
-    return permission === 'geolocation' && isNavigationAllowed(url);
+    return (permission === 'geolocation' || permission === 'clipboard-sanitized-write') && isNavigationAllowed(url);
   });
 
   // Initialize Encrypted SQLite Database in Main Process

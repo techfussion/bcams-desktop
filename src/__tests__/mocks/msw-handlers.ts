@@ -11,6 +11,7 @@ import { mockApi } from './mock-adapter';
 import type {
   Session, Student, Lecturer, Staff, Course, Department, Policy, AcademicSession,
 } from '@/types';
+import type { BackendCapturerCapabilityResponse, CreateDeviceEnrollmentCodePayload } from '@/api/types';
 import type {
   LoginResponseContract,
   RefreshTokenResponseContract,
@@ -334,6 +335,18 @@ export const handlers = [
     return HttpResponse.json(updated);
   }),
 
+  http.post(`${BASE_URL}/departments/:id/hod`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { lecturerId?: string; staffId?: string };
+    const staffId = body.lecturerId || body.staffId || '';
+    const updated = await mockApi.assignHOD(staffId, params.id as string, false);
+    return HttpResponse.json(updated);
+  }),
+
+  http.delete(`${BASE_URL}/departments/:id/hod`, async ({ params }) => {
+    const updated = await mockApi.assignHOD('', params.id as string, true);
+    return HttpResponse.json(updated);
+  }),
+
   // ─── SESSIONS & ATTENDANCE ────────────────────────────────────────────────
   http.get(`${BASE_URL}/sessions`, async ({ request }) => {
     const url = new URL(request.url);
@@ -434,6 +447,32 @@ export const handlers = [
     return HttpResponse.json(result);
   }),
 
+  http.post(`${BASE_URL}/students/:id/capturer-capability`, async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { enabled?: boolean; assign?: boolean };
+    const enabled = body.enabled ?? body.assign ?? true;
+    const result = await mockApi.assignSessionCapturer(params.id as string, enabled);
+    const student = result.student;
+    if (enabled) {
+      return HttpResponse.json<BackendCapturerCapabilityResponse>({
+        id: student.id,
+        matricNumber: student.matricNumber,
+        fullName: student.fullName,
+        captureCapability: true,
+        code: result.activationCode || 'K7MN-4PQR-2XYZ',
+        expiresAt: result.expiresAt || new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+        accountStatus: 'INVITED',
+      });
+    } else {
+      return HttpResponse.json<BackendCapturerCapabilityResponse>({
+        id: student.id,
+        matricNumber: student.matricNumber,
+        fullName: student.fullName,
+        captureCapability: false,
+        sessionsRevoked: result.sessionsRevoked ?? 1,
+      });
+    }
+  }),
+
   // ─── ACADEMIC PROGRESSION & SESSIONS ──────────────────────────────────────
   http.get(`${BASE_URL}/academic-enrollments`, async ({ request }) => {
     const url = new URL(request.url);
@@ -467,7 +506,11 @@ export const handlers = [
   }),
 
   http.patch(`${BASE_URL}/academic-sessions/:id`, async ({ params, request }) => {
-    const body = (await request.json()) as Partial<AcademicSession>;
+    const body = (await request.json()) as any;
+    if (body.isCurrent) {
+      const updated = await mockApi.setCurrentAcademicSession(params.id as string, body.semester);
+      return HttpResponse.json(updated);
+    }
     const updated = await mockApi.updateAcademicSession(params.id as string, body);
     return HttpResponse.json(updated);
   }),
@@ -478,27 +521,43 @@ export const handlers = [
     return HttpResponse.json(updated);
   }),
 
+  http.post(`${BASE_URL}/academics/progression/preview`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const fromSession = body.fromSessionId || 'sess-2025-2026';
+    const toSession = body.targetSemester ? body.targetSemester : (body.toSessionId || body.targetSession);
+    const preview = await mockApi.previewBulkProgression(fromSession, toSession, body.departmentId);
+    return HttpResponse.json(preview);
+  }),
+
+  http.post(`${BASE_URL}/academics/progression/execute`, async ({ request }) => {
+    const body = (await request.json()) as any;
+    const fromSession = body.fromSessionId || 'sess-2025-2026';
+    const toSession = body.targetSemester ? body.targetSemester : (body.toSessionId || body.targetSession);
+    const result = await mockApi.executeBulkProgression(fromSession, toSession, body.idempotencyKey, body.departmentId);
+    return HttpResponse.json(result);
+  }),
+
   http.post(`${BASE_URL}/academic-progression/preview`, async ({ request }) => {
-    const body = (await request.json()) as { targetSession: string; targetSemester: number };
-    const preview = await mockApi.previewBulkProgression(body.targetSession, body.targetSemester);
+    const body = (await request.json()) as any;
+    const preview = await mockApi.previewBulkProgression(body.fromSessionId || body.targetSession, body.toSessionId || body.targetSemester);
     return HttpResponse.json(preview);
   }),
 
   http.post(`${BASE_URL}/academic-progression/execute`, async ({ request }) => {
-    const body = (await request.json()) as { targetSession: string; targetSemester: number };
-    const result = await mockApi.executeBulkProgression(body.targetSession, body.targetSemester);
+    const body = (await request.json()) as any;
+    const result = await mockApi.executeBulkProgression(body.fromSessionId || body.targetSession, body.toSessionId || body.targetSemester, body.idempotencyKey);
     return HttpResponse.json(result);
   }),
 
   http.post(`${BASE_URL}/academic-sessions/bulk-progression/preview`, async ({ request }) => {
-    const body = (await request.json()) as { targetSession: string; targetSemester: number };
-    const preview = await mockApi.previewBulkProgression(body.targetSession, body.targetSemester);
+    const body = (await request.json()) as any;
+    const preview = await mockApi.previewBulkProgression(body.fromSessionId || body.targetSession, body.toSessionId || body.targetSemester);
     return HttpResponse.json(preview);
   }),
 
   http.post(`${BASE_URL}/academic-sessions/bulk-progression/execute`, async ({ request }) => {
-    const body = (await request.json()) as { targetSession: string; targetSemester: number };
-    const result = await mockApi.executeBulkProgression(body.targetSession, body.targetSemester);
+    const body = (await request.json()) as any;
+    const result = await mockApi.executeBulkProgression(body.fromSessionId || body.targetSession, body.toSessionId || body.targetSemester, body.idempotencyKey);
     return HttpResponse.json(result);
   }),
 
@@ -576,7 +635,8 @@ export const handlers = [
     const url = new URL(request.url);
     const departmentId = url.searchParams.get('departmentId') || undefined;
     const lecturerId = url.searchParams.get('lecturerId') || undefined;
-    const courses = await mockApi.getCourses(departmentId, lecturerId);
+    const academicSession = url.searchParams.get('academicSession') || undefined;
+    const courses = await mockApi.getCourses(departmentId, lecturerId, academicSession);
     return HttpResponse.json(courses);
   }),
 
@@ -779,7 +839,7 @@ export const handlers = [
   }),
 
   http.post(`${BASE_URL}/admin/devices/enrollment-codes`, async ({ request }) => {
-    const body = (await request.json()) as any;
+    const body = (await request.json()) as CreateDeviceEnrollmentCodePayload;
     const result = await mockApi.createDeviceEnrollmentCode(body);
     return HttpResponse.json(result);
   }),

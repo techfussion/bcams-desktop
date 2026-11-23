@@ -141,7 +141,10 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
 
       await waitFor(() => {
         expect(screen.getByRole('alert')).toBeTruthy();
-        expect(screen.getByText(/Offline Mode Active/i)).toBeTruthy();
+        expect(screen.getByText(/^Offline$/i)).toBeTruthy();
+        expect(
+          screen.getByText(/Account provisioning, password resets, and deactivations require a live connection/i)
+        ).toBeTruthy();
       });
     });
   });
@@ -281,7 +284,7 @@ describe('BCAMS Admin Screens Integration Test Suite (C2.8)', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Statutory Attendance Immutability Policy \(Decision L12\)/i)).toBeTruthy();
+        expect(screen.getByText('Flagged-Event Review Queue')).toBeTruthy();
         expect(screen.getByText('Chinedu Obi')).toBeTruthy();
       });
 

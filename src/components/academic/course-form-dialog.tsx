@@ -22,19 +22,19 @@ const courseSchema = z.object({
   code: z
     .string()
     .min(3, 'Course code is required')
-    .regex(/^[A-Z]{3}\s?[0-9]{3}$/i, 'Course code format should be e.g. CSC 301'),
+    .regex(/^[A-Z]{3,4}\s?[0-9]{3,4}[A-Z]?$/i, 'Course code format should be e.g. CSC 301 or CSC 1305'),
   title: z.string().min(3, 'Course title must be at least 3 characters'),
   creditUnits: z.number().int().min(1).max(6),
   departmentId: z.string().min(1, 'Please select a department'),
   level: z.number().int().min(100).max(600),
-  semester: z.enum(['harmattan', 'rain']),
+  semester: z.union([z.literal('1'), z.literal('2'), z.literal('harmattan'), z.literal('rain')]),
 });
 
 interface CourseFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   departments: Department[];
-  onSubmit: (course: Course) => void;
+  onSubmit: (course: Course) => void | Promise<void>;
 }
 
 export function CourseFormDialog({
@@ -48,11 +48,17 @@ export function CourseFormDialog({
   const [creditUnits, setCreditUnits] = useState(3);
   const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
   const [level, setLevel] = useState(300);
-  const [semester, setSemester] = useState<'harmattan' | 'rain'>('harmattan');
+  const [semester, setSemester] = useState<'1' | '2'>('1');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  React.useEffect(() => {
+    if (!departmentId && departments.length > 0) {
+      setDepartmentId(departments[0].id);
+    }
+  }, [departments, departmentId]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
     setIsSubmitting(true);
@@ -77,15 +83,15 @@ export function CourseFormDialog({
         departmentId: validated.departmentId,
         departmentName: dept?.name || 'Computer Science',
         level: validated.level,
-        semester: validated.semester === 'harmattan' ? 1 : 2,
+        semester: validated.semester === '2' || validated.semester === 'rain' ? 2 : 1,
         isGeneral: false,
       };
 
-      onSubmit(newCourse);
+      await onSubmit(newCourse);
       setCode('');
       setTitle('');
       onOpenChange(false);
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof z.ZodError) {
         const fieldErrors: Record<string, string> = {};
         err.errors.forEach((e) => {
@@ -94,6 +100,8 @@ export function CourseFormDialog({
           }
         });
         setErrors(fieldErrors);
+      } else {
+        setErrors({ form: err.message || 'Failed to create course' });
       }
     } finally {
       setIsSubmitting(false);
@@ -219,14 +227,14 @@ export function CourseFormDialog({
                 </label>
                 <Select
                   value={semester}
-                  onValueChange={(v) => setSemester(v as 'harmattan' | 'rain')}
+                  onValueChange={(v) => setSemester(v as '1' | '2')}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="harmattan">Harmattan (1st)</SelectItem>
-                    <SelectItem value="rain">Rain (2nd)</SelectItem>
+                    <SelectItem value="1">First Semester</SelectItem>
+                    <SelectItem value="2">Second Semester</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

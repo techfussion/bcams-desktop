@@ -31,25 +31,15 @@ import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
 import { OfflineNotice } from '@/components/common/offline-notice';
 import { PageSkeleton, ErrorState, EmptyState } from '@/components/common/empty-error-states';
 import { api } from '@/api';
+import type { AdminUserItem as AdminUser } from '@/api/types';
 import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
+import { copyToClipboard } from '@/lib/clipboard';
 import {
   UserPlus, Mail, ShieldAlert, KeyRound, RefreshCw,
   Search, Lock, CheckCircle2, AlertTriangle, ShieldCheck,
   RotateCcw, PowerOff, Loader2, Copy, Check,
 } from 'lucide-react';
-
-interface AdminUser {
-  id: string;
-  email: string;
-  fullName: string;
-  role: string;
-  departmentId?: string;
-  departmentName?: string;
-  status: 'ACTIVE' | 'PENDING' | 'DEACTIVATED' | 'SUSPENDED';
-  createdAt?: string;
-  lastLoginAt?: string;
-}
 
 export function AccountManagementPage() {
   const { toast } = useToast();
@@ -61,6 +51,7 @@ export function AccountManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [superAdminCap, setSuperAdminCap] = useState<{ max: number; current: number; remaining: number } | null>(null);
 
   // Departments for dropdown
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
@@ -93,7 +84,26 @@ export function AccountManagementPage() {
   const [isCodeResultOpen, setIsCodeResultOpen] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
 
+  const isSuperAdminRole = (role?: string) => {
+    const r = (role || '').toUpperCase();
+    return r === 'SUPER_ADMINISTRATOR' || r === 'SUPER_ADMIN';
+  };
+
+  const superAdminCount = superAdminCap?.current ?? users.filter(
+    (u) => isSuperAdminRole(u.role) && u.status !== 'DEACTIVATED'
+  ).length;
+  const maxSuperAdmins = superAdminCap?.max ?? 4;
+  const isSuperAdminCapped = superAdminCap ? superAdminCap.remaining <= 0 : superAdminCount >= maxSuperAdmins;
+
   const handleOpenInviteDialog = () => {
+    if (isSuperAdminCapped) {
+      toast({
+        title: 'Super Administrator Limit Reached',
+        description: `Maximum ${maxSuperAdmins} Super Administrator accounts permitted. Deactivate or revoke an existing administrator before adding another.`,
+        variant: 'destructive',
+      });
+      return;
+    }
     setInviteForm({ firstName: '', lastName: '', email: '', phone: '' });
     setInviteError(null);
     setIsInviteSuperAdminOpen(true);
@@ -141,16 +151,14 @@ export function AccountManagementPage() {
 
   const handleCopyIssuedCode = async () => {
     if (!newlyIssuedAdminCode?.code) return;
-    try {
-      await navigator.clipboard.writeText(newlyIssuedAdminCode.code);
+    const ok = await copyToClipboard(newlyIssuedAdminCode.code);
+    if (ok) {
       setCodeCopied(true);
       setTimeout(() => setCodeCopied(false), 2000);
       toast({
         title: 'Activation Code Copied',
         description: 'Code copied to clipboard.',
       });
-    } catch {
-      // Fallback
     }
   };
 
@@ -158,11 +166,17 @@ export function AccountManagementPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [adminUsers, deptList] = await Promise.all([
+      const [adminUsersRes, deptList] = await Promise.all([
         api.getAdminUsers(),
         api.getDepartments().catch(() => []),
       ]);
-      setUsers(adminUsers || []);
+      const userItems = Array.isArray(adminUsersRes) ? adminUsersRes : (adminUsersRes.items || []);
+      setUsers(userItems);
+      if (!Array.isArray(adminUsersRes) && adminUsersRes.superAdminCap) {
+        setSuperAdminCap(adminUsersRes.superAdminCap);
+      } else {
+        setSuperAdminCap(null);
+      }
       setDepartments(deptList || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load user accounts from central server.');
@@ -278,6 +292,17 @@ export function AccountManagementPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <div className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
+              isSuperAdminCapped
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}>
+              <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Super Admin Seats: <strong className="font-semibold">{superAdminCount} / {maxSuperAdmins} Occupied</strong></span>
+              {isSuperAdminCapped && (
+                <Badge variant="destructive" className="text-[10px] h-4 px-1 py-0 ml-1">Capped</Badge>
+              )}
+            </div>
             <Button
               variant="outline"
               size="sm"
@@ -291,7 +316,8 @@ export function AccountManagementPage() {
             <Button
               size="sm"
               onClick={handleOpenInviteDialog}
-              disabled={isOffline || isSubmittingInvite}
+              disabled={isOffline || isSubmittingInvite || isSuperAdminCapped}
+              title={isSuperAdminCapped ? `Super Administrator limit reached (${superAdminCount}/${maxSuperAdmins} seats occupied). Revoke or deactivate an existing administrator before adding another.` : undefined}
               className="gap-1.5 h-9 text-xs bg-primary text-white"
             >
               <UserPlus className="h-3.5 w-3.5" />
@@ -312,6 +338,16 @@ export function AccountManagementPage() {
             </Button>
           </div>
         </div>
+
+        {/* Super Admin Seat Cap Warning Banner */}
+        {isSuperAdminCapped && (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+            <div>
+              <span className="font-semibold">Super Administrator limit reached ({superAdminCount}/{maxSuperAdmins} seats occupied).</span> Revoke or deactivate an existing administrator before adding another. Institutional security policy strictly limits the platform to a maximum of 4 concurrent Super Administrator accounts.
+            </div>
+          </div>
+        )}
 
         {/* Content Area */}
         {isLoading ? (
@@ -491,6 +527,13 @@ export function AccountManagementPage() {
           </DialogHeader>
 
           <form onSubmit={handleInviteSubmit} className="space-y-4 py-2">
+            {isSuperAdminCapped && (
+              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-xs flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>Super Administrator seat limit reached ({superAdminCount}/{maxSuperAdmins}). Deactivate an existing administrator before creating another.</span>
+              </div>
+            )}
+
             {inviteError && (
               <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-xs">
                 {inviteError}
@@ -556,6 +599,7 @@ export function AccountManagementPage() {
               <Button
                 type="submit"
                 size="sm"
+                disabled={isSuperAdminCapped}
                 className="text-xs bg-primary text-white"
               >
                 Continue to Re-Authenticate

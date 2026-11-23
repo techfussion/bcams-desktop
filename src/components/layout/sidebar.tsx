@@ -92,13 +92,13 @@ const sidebarItems: SidebarItem[] = [
     visible: user => canViewReports(user) && !isSessionCapturer(user),
   },
 
-  // Flagged-Event Review Queue (Super Admin, HOD, Lecturer)
+  // Flagged-Event Review Queue (Super Admin, HOD)
   {
     label: 'Review Queue',
     path: '/review-queue',
     icon: <ShieldAlert className="h-[18px] w-[18px]" />,
     group: 'Attendance',
-    visible: user => (isSuperAdmin(user) || isHOD(user) || isLecturer(user)) && !isSessionCapturer(user),
+    visible: user => (isSuperAdmin(user) || isHOD(user)) && !isSessionCapturer(user),
   },
 
   // Student Registry
@@ -209,9 +209,9 @@ export function Sidebar() {
     Overview: true,
     Attendance: true,
     People: true,
-    Academics: false,
-    Operations: false,
-    Administration: false,
+    Academics: true,
+    Operations: true,
+    Administration: true,
   });
 
   const visibleItems = sidebarItems.filter(item => item.visible(user));
@@ -245,8 +245,12 @@ export function Sidebar() {
       {/* Logo */}
       <div className="flex items-center h-14 px-4 border-b border-border flex-shrink-0">
         <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <Fingerprint className="h-4 w-4 text-white" />
+          <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-white border border-border flex items-center justify-center p-0.5 overflow-hidden shadow-xs">
+            <img
+              src="/brand/famsas-logo-color.png"
+              alt="FAMSAS Crest"
+              className="w-full h-full object-contain"
+            />
           </div>
           {!collapsed && (
             <div className="flex flex-col min-w-0">

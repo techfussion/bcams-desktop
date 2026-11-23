@@ -52,7 +52,7 @@ export function StepUpModal({ isOpen, actionTitle, onSuccess, onCancel }: StepUp
 
     try {
       // Step-up authentication requires password verification only (per approved decision)
-      const res = await api.stepUp(password);
+      const res = await api.stepUp(password, undefined);
       if (res?.stepUpToken) {
         if (res.expiresAt) {
           useAuthStore.getState().setStepUpWindow(res.expiresAt);

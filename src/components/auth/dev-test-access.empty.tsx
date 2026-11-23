@@ -6,10 +6,12 @@
  */
 
 import React from 'react';
+import type { DevTestProfile, DevTestAccessProps } from '@/types/dev-test';
 
-export function DevTestAccess(): React.ReactElement | null {
+export type { DevTestProfile, DevTestAccessProps };
+
+export function DevTestAccess(_props?: DevTestAccessProps): React.ReactElement | null {
   return null;
 }
 
-export const TEST_ROLE_PROFILES = [];
-
+export const TEST_ROLE_PROFILES: DevTestProfile[] = [];

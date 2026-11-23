@@ -336,15 +336,21 @@ describe('Super Admin Workflows & Access-Code Management', () => {
   });
 
   it('6. AccountManagementPage: renders Create Super Administrator button, collects details, requests step-up, and displays activation code', async () => {
-    vi.spyOn(api, 'getAdminUsers').mockResolvedValue([
-      {
-        id: 'usr-1',
-        email: 'superadmin@institution.edu',
-        fullName: 'Super Administrator',
-        role: 'SUPER_ADMINISTRATOR',
-        status: 'ACTIVE',
-      },
-    ]);
+    vi.spyOn(api, 'getAdminUsers').mockResolvedValue({
+      items: [
+        {
+          id: 'usr-1',
+          email: 'superadmin@institution.edu',
+          fullName: 'Super Administrator',
+          role: 'SUPER_ADMINISTRATOR',
+          status: 'ACTIVE',
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
 
     const inviteSpy = vi.spyOn(api, 'inviteSuperAdmin').mockResolvedValue({
       id: 'usr-sa-new',

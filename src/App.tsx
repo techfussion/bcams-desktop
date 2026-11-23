@@ -35,6 +35,7 @@ import { ActivatePage } from '@/pages/auth/activate';
 import { IdleLockModal } from '@/components/auth/idle-lock-modal';
 import { CentralizedStepUpModal } from '@/components/auth/step-up-modal';
 import { DatabaseLockedPage } from '@/pages/device/database-locked';
+import { DeviceEnrollmentPage } from '@/pages/device/enrollment';
 import { DeviceSuspendedBanner } from '@/components/device/suspended-banner';
 import { LeaseWarningBanner } from '@/components/auth/lease-warning-banner';
 import { UpdateRequiredModal } from '@/components/device/update-required-modal';
@@ -152,10 +153,13 @@ export function App() {
             deviceRole === 'GATE_TERMINAL' && (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED') ? (
               <GateAttendancePage />
             ) : (
-              <Navigate to="/" replace />
+              <Navigate to="/device/enrollment" replace />
             )
           }
         />
+
+        {/* Dedicated Device Enrollment Route */}
+        <Route path="/device/enrollment" element={<DeviceEnrollmentPage />} />
 
         {/* Protected Operational Shell */}
         <Route
@@ -236,7 +240,7 @@ export function App() {
           <Route
             path="/review-queue"
             element={
-              <RoleGuard roles={['super_admin', 'hod', 'lecturer']}>
+              <RoleGuard roles={['super_admin', 'hod']}>
                 <ReviewQueuePage />
               </RoleGuard>
             }

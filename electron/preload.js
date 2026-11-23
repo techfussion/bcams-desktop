@@ -113,4 +113,9 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     clock: (payload) => ipcRenderer.invoke('gate:clock', payload),
     getTerminalState: () => ipcRenderer.invoke('gate:getTerminalState'),
   },
+
+  // Clipboard Bridge
+  clipboard: {
+    writeText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  },
 });

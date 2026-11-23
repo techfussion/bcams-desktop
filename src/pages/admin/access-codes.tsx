@@ -38,6 +38,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { isSuperAdmin as checkIsSuperAdmin, isHOD as checkIsHod } from '@/lib/permissions';
+import { copyToClipboard } from '@/lib/clipboard';
 import { Department } from '@/types';
 
 export function AccessCodesPage() {
@@ -261,12 +262,10 @@ export function AccessCodesPage() {
   };
 
   const handleCopyCode = async (code: string, index: number) => {
-    try {
-      await navigator.clipboard.writeText(code);
+    const ok = await copyToClipboard(code);
+    if (ok) {
       setCopiedCodeIndex(index);
       setTimeout(() => setCopiedCodeIndex(null), 2000);
-    } catch {
-      // Fallback
     }
   };
 

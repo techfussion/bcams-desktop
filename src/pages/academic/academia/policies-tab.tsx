@@ -14,7 +14,7 @@ import type { Policy, PolicyGeofenceValue, PolicyPunctualityValue } from '@/type
 import {
   ShieldCheck, MapPin, Clock, Fingerprint, Award,
   AlertTriangle, CheckCircle2, Navigation, RefreshCw,
-  Info, Loader2, Save,
+  Info, Loader2, Save, Edit2,
 } from 'lucide-react';
 
 interface PoliciesTabProps {
@@ -37,6 +37,12 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
   // Geofence configuration state
   const [savedGeofence, setSavedGeofence] = useState<PolicyGeofenceValue | null>(null);
   const [geofenceRadius, setGeofenceRadius] = useState<number>(200);
+
+  // Manual Geofence entry state
+  const [isManualMode, setIsManualMode] = useState(false);
+  const [manualLatitude, setManualLatitude] = useState('');
+  const [manualLongitude, setManualLongitude] = useState('');
+  const [manualRadius, setManualRadius] = useState<number>(200);
 
   // Live Location Capture state
   const [isCapturingLocation, setIsCapturingLocation] = useState(false);
@@ -194,6 +200,104 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     setStepUpOpen(true);
   };
 
+  const handleOpenManualEntry = () => {
+    if (savedGeofence) {
+      setManualLatitude(savedGeofence.latitude !== undefined && savedGeofence.latitude !== null ? String(savedGeofence.latitude) : '');
+      setManualLongitude(savedGeofence.longitude !== undefined && savedGeofence.longitude !== null ? String(savedGeofence.longitude) : '');
+      setManualRadius(savedGeofence.radiusMeters || 200);
+    } else {
+      setManualRadius(geofenceRadius || 200);
+    }
+    setCaptureError(null);
+    setPendingCapture(null);
+    setIsManualMode(true);
+  };
+
+  const executeSaveManualGeofence = async (lat: number, lon: number, rad: number) => {
+    setIsSavingGeofence(true);
+    try {
+      const newGeofenceVal: PolicyGeofenceValue = {
+        latitude: lat,
+        longitude: lon,
+        radiusMeters: rad,
+        accuracy: undefined,
+        capturedAt: new Date().toISOString(),
+        capturedBy: 'Super Administrator (Manual Entry)',
+      };
+
+      await api.saveInstitutionalPolicies([
+        {
+          type: 'geofence_radius',
+          title: 'Classroom Geofence Perimeter Enforcement Policy',
+          description: 'Permitted spatial radius around approved teaching venues. Class sessions and student scans outside this perimeter are rejected.',
+          scope: 'institution',
+          value: newGeofenceVal,
+          isActive: true,
+        },
+      ]);
+
+      setSavedGeofence(newGeofenceVal);
+      setGeofenceRadius(rad);
+      setIsManualMode(false);
+
+      toast({
+        title: 'Geofence Configured',
+        description: `Campus perimeter manually set to (${lat.toFixed(6)}, ${lon.toFixed(6)}) with ${rad}m radius.`,
+        variant: 'success',
+      });
+      await onRefresh();
+    } catch (err: any) {
+      if (err?.code === 'STEP_UP_CANCELLED') {
+        return;
+      }
+      toast({
+        title: 'Save Failed',
+        description: err?.message || 'Failed to persist manual geofence configuration',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingGeofence(false);
+    }
+  };
+
+  const handleConfirmSaveManualGeofence = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const lat = parseFloat(manualLatitude);
+    const lon = parseFloat(manualLongitude);
+    const rad = Number(manualRadius);
+
+    if (isNaN(lat) || lat < -90 || lat > 90) {
+      toast({
+        title: 'Invalid Latitude',
+        description: 'Latitude must be a valid number between -90 and 90 degrees.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (isNaN(lon) || lon < -180 || lon > 180) {
+      toast({
+        title: 'Invalid Longitude',
+        description: 'Longitude must be a valid number between -180 and 180 degrees.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (isNaN(rad) || rad < 20 || rad > 1000) {
+      toast({
+        title: 'Invalid Radius',
+        description: 'Permitted radius must be between 20 and 1,000 metres.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setStepUpTitle('Update Institutional Geofence Boundary (Manual Entry)');
+    setPendingCriticalAction(() => () => executeSaveManualGeofence(lat, lon, rad));
+    setStepUpOpen(true);
+  };
+
   // Save all numerical institutional policies
   const executeSaveNumericalPolicies = async () => {
     setIsSavingPolicies(true);
@@ -277,40 +381,51 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                 </CardDescription>
               </div>
             </div>
-            <Button
-              size="sm"
-              onClick={handleCaptureLocation}
-              disabled={isCapturingLocation}
-              className="gap-1.5 shadow-sm text-xs bg-primary hover:bg-primary/90 text-white self-start sm:self-auto"
-            >
-              {isCapturingLocation ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spinner" />
-                  Acquiring Geolocation...
-                </>
-              ) : (
-                <>
-                  <Navigation className="h-3.5 w-3.5" />
-                  Capture Current Location
-                </>
-              )}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleOpenManualEntry}
+                className="gap-1.5 shadow-sm text-xs border-slate-300"
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                Enter Coordinates Manually
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleCaptureLocation}
+                disabled={isCapturingLocation}
+                className="gap-1.5 shadow-sm text-xs bg-primary hover:bg-primary/90 text-white"
+              >
+                {isCapturingLocation ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spinner" />
+                    Acquiring Geolocation...
+                  </>
+                ) : (
+                  <>
+                    <Navigation className="h-3.5 w-3.5" />
+                    Capture Current Location
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         </CardHeader>
 
         <CardContent className="p-5 space-y-4">
           {/* Current Saved Coordinates Status */}
           {savedGeofence ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-md bg-slate-50 border border-slate-200/80 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-md bg-slate-50 border border-slate-200/80 text-xs items-center">
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
                   Configured Coordinates
                 </span>
                 <span className="font-mono font-medium text-foreground text-xs block mt-0.5">
-                  Lat: {savedGeofence.latitude?.toFixed(6)}° N
+                  Lat: {savedGeofence.latitude !== undefined && savedGeofence.latitude !== null ? Number(savedGeofence.latitude).toFixed(6) : '0.000000'}° N
                 </span>
                 <span className="font-mono font-medium text-foreground text-xs block">
-                  Lon: {savedGeofence.longitude?.toFixed(6)}° E
+                  Lon: {savedGeofence.longitude !== undefined && savedGeofence.longitude !== null ? Number(savedGeofence.longitude).toFixed(6) : '0.000000'}° E
                 </span>
               </div>
               <div>
@@ -320,18 +435,16 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                 <span className="font-semibold text-foreground text-xs block mt-0.5">
                   {savedGeofence.radiusMeters} metres
                 </span>
-                {savedGeofence.accuracy && (
-                  <span className="text-[11px] text-muted-foreground block">
-                    Sensor Accuracy: ±{Math.round(savedGeofence.accuracy)}m
-                  </span>
-                )}
+                <span className="text-[11px] text-muted-foreground block">
+                  {savedGeofence.accuracy ? `Sensor Accuracy: ±${Math.round(savedGeofence.accuracy)}m` : 'Manual Survey Entry'}
+                </span>
               </div>
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
                   Capture Verification
                 </span>
                 <span className="text-emerald-700 font-medium text-xs flex items-center gap-1 mt-0.5">
-                  Verified Physical Location
+                  {savedGeofence.capturedBy?.includes('Manual') ? 'Manual Coordinate Entry' : 'Verified Hardware Location'}
                 </span>
                 {savedGeofence.capturedAt && (
                   <span className="text-[10px] text-muted-foreground block mt-0.5">
@@ -339,39 +452,170 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                   </span>
                 )}
               </div>
+              <div className="flex justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenManualEntry}
+                  className="h-8 text-xs gap-1.5 border-slate-300"
+                >
+                  <Edit2 className="h-3 w-3" />
+                  Edit Boundary
+                </Button>
+              </div>
             </div>
           ) : (
-            <div className="p-3.5 rounded-md bg-amber-50/50 border border-amber-200/70 flex items-start gap-3 text-xs text-amber-900">
+            <div className="p-3.5 rounded-md bg-amber-50/50 border border-amber-200/70 flex items-start justify-between gap-3 text-xs text-amber-900">
               <div>
                 <span className="font-semibold block">No Geofence Coordinates Configured</span>
                 <p className="text-[11px] text-amber-800/90 mt-0.5">
-                  BCAMS requires real coordinates explicitly acquired via device sensors.
-                  Click <strong>Capture Current Location</strong> while positioned on campus to calibrate the perimeter.
+                  BCAMS enforces physical campus boundaries. You can capture coordinates automatically via hardware sensors or enter surveyed GPS coordinates manually.
                 </p>
               </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleOpenManualEntry}
+                className="h-7 text-xs border-amber-300 text-amber-900 hover:bg-amber-100 flex-shrink-0"
+              >
+                Enter Manually
+              </Button>
             </div>
           )}
 
           {/* Location Capture Failure Banner */}
           {captureError && (
-            <div className="p-3.5 rounded-md bg-rose-50 border border-rose-200 flex items-start justify-between gap-3 text-xs text-rose-900">
+            <div className="p-3.5 rounded-md bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-900">
               <div className="flex items-start gap-2.5">
                 <div>
                   <span className="font-semibold block text-xs">
                     Location Capture Failed ({captureError.code.replace('_', ' ')})
                   </span>
-                  <p className="text-[11px] text-rose-800 mt-0.5">{captureError.message}</p>
+                  <p className="text-[11px] text-rose-800 mt-0.5">
+                    {captureError.message} You can enter coordinates manually if device sensors are unavailable or permission is denied.
+                  </p>
                 </div>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCaptureLocation}
-                className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100 flex-shrink-0"
-              >
-                <RefreshCw className="h-3 w-3 mr-1" /> Retry
-              </Button>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenManualEntry}
+                  className="h-7 text-xs border-rose-300 text-rose-900 hover:bg-rose-100"
+                >
+                  Enter Manually
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCaptureLocation}
+                  className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100"
+                >
+                  <RefreshCw className="h-3 w-3 mr-1" /> Retry
+                </Button>
+              </div>
             </div>
+          )}
+
+          {/* Manual Geofence Entry Card */}
+          {isManualMode && (
+            <form onSubmit={handleConfirmSaveManualGeofence} className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                  Manual Coordinate Entry
+                </div>
+                <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-[10px]">
+                  Manual Calibration
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label htmlFor="manual-lat" className="font-medium text-foreground block mb-1">
+                    Latitude (-90° to +90°) *
+                  </label>
+                  <Input
+                    id="manual-lat"
+                    type="number"
+                    step="any"
+                    placeholder="e.g. 6.524379"
+                    value={manualLatitude}
+                    onChange={(e) => setManualLatitude(e.target.value)}
+                    className="h-8 text-xs bg-white font-mono"
+                    required
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    Decimal degrees north (+) or south (-).
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="manual-lon" className="font-medium text-foreground block mb-1">
+                    Longitude (-180° to +180°) *
+                  </label>
+                  <Input
+                    id="manual-lon"
+                    type="number"
+                    step="any"
+                    placeholder="e.g. 3.379206"
+                    value={manualLongitude}
+                    onChange={(e) => setManualLongitude(e.target.value)}
+                    className="h-8 text-xs bg-white font-mono"
+                    required
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    Decimal degrees east (+) or west (-).
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="manual-radius" className="font-medium text-foreground block mb-1">
+                    Permitted Radius (metres) *
+                  </label>
+                  <Input
+                    id="manual-radius"
+                    type="number"
+                    min={20}
+                    max={1000}
+                    value={manualRadius}
+                    onChange={(e) => setManualRadius(Number(e.target.value))}
+                    className="h-8 text-xs bg-white"
+                    required
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    Permitted radius around venues (20m – 1,000m).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setIsManualMode(false)}
+                  className="h-8 text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  type="submit"
+                  disabled={isSavingGeofence || !manualLatitude || !manualLongitude}
+                  className="h-8 text-xs bg-primary hover:bg-primary/90 text-white gap-1.5"
+                >
+                  {isSavingGeofence ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spinner" /> Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-3.5 w-3.5" /> Confirm & Save Geofence
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
           )}
 
           {/* Pending Capture Review Card */}

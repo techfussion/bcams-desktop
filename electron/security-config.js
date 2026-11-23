@@ -152,6 +152,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'kiosk:exit',
   'gate:clock',
   'gate:getTerminalState',
+  'clipboard:writeText',
 ]);
 
 /**
@@ -183,6 +184,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'auth:getAccessToken': CHANNEL_CLASSES.PUBLIC,
   'auth:hasSession': CHANNEL_CLASSES.PUBLIC,
   'auth:getLeaseStatus': CHANNEL_CLASSES.PUBLIC,
+  'clipboard:writeText': CHANNEL_CLASSES.PUBLIC,
 
   // User channels (valid user session, no device required)
   'auth:setAccessToken': CHANNEL_CLASSES.USER,
@@ -560,6 +562,20 @@ const IPC_SCHEMAS = {
     },
   },
   'gate:getTerminalState': NO_PAYLOAD_SCHEMA,
+
+  // Clipboard
+  'clipboard:writeText': {
+    validate: (args) => {
+      const text = args && args[0];
+      if (typeof text !== 'string') {
+        return { valid: false, error: 'Invalid clipboard text: must be string.' };
+      }
+      if (text.length > 50000) {
+        return { valid: false, error: 'Clipboard text exceeds maximum allowable size (50,000 characters).' };
+      }
+      return { valid: true, data: text };
+    },
+  },
 };
 
 function validateIpcSender(senderUrl) {

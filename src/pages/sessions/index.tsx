@@ -29,6 +29,7 @@ import {
 import { PageSkeleton } from '@/components/common/empty-error-states';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { useToast } from '@/hooks';
 import { generateCSV, downloadCSV } from '@/domain';
 import { formatDate, formatTime, computeAttendancePercentage } from '@/lib/utils';
@@ -50,13 +51,16 @@ export function SessionsPage() {
     }
   }, [user, navigate]);
 
+  const { sessions: academicSessionsList, activeSession, fetchSessions } = useAcademicSessionStore();
+  const hasInitializedSession = React.useRef(false);
+
   const [sessions, setSessions] = useState<Session[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // Filters
-  const [academicSessionFilter, setAcademicSessionFilter] = useState<string>('2026/2027');
+  const [academicSessionFilter, setAcademicSessionFilter] = useState<string>('all');
   const [departmentFilter, setDepartmentFilter] = useState<string>(
     user?.role === 'hod' ? (user.departmentId || 'all') : 'all'
   );
@@ -69,13 +73,25 @@ export function SessionsPage() {
 
   // Export Modal state
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [exportAcademicSession, setExportAcademicSession] = useState('2026/2027');
+  const [exportAcademicSession, setExportAcademicSession] = useState('all');
   const [exportSemester, setExportSemester] = useState('all');
   const [exportDept, setExportDept] = useState('all');
   const [exportStatus, setExportStatus] = useState('all');
   const [exportStartDate, setExportStartDate] = useState('');
   const [exportEndDate, setExportEndDate] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  useEffect(() => {
+    if (activeSession && !hasInitializedSession.current) {
+      hasInitializedSession.current = true;
+      setAcademicSessionFilter(activeSession.name);
+      setExportAcademicSession(activeSession.name);
+    }
+  }, [activeSession]);
 
   const isAdmin = isSuperAdmin(user);
   const isHodUser = isHOD(user);
@@ -429,9 +445,19 @@ export function SessionsPage() {
                   <SelectValue placeholder="Academic Session" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                  <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
                   <SelectItem value="all">All Sessions</SelectItem>
+                  {academicSessionsList.length > 0 ? (
+                    academicSessionsList.map((s) => (
+                      <SelectItem key={s.id} value={s.name}>
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    <>
+                      <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
+                      <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
+                    </>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -546,9 +572,19 @@ export function SessionsPage() {
                     <SelectValue placeholder="Academic Session" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                    <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
                     <SelectItem value="all">All Sessions</SelectItem>
+                    {academicSessionsList.length > 0 ? (
+                      academicSessionsList.map((s) => (
+                        <SelectItem key={s.id} value={s.name}>
+                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
+                        <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>

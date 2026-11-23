@@ -6,6 +6,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { useDeviceStore } from '@/stores/device-store';
+import { isSessionCapturer } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MfaEnrollmentModal } from '@/components/auth/mfa-enrollment-modal';
@@ -13,10 +15,12 @@ import {
   Eye, EyeOff,
   DoorOpen, Loader2, ArrowRight,
 } from 'lucide-react';
+import { DevTestAccess, type DevTestProfile } from '@/dev-test-access';
 import famsasLogoWhite from '@/assets/brand/famsas-logo-white.png';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { status: deviceStatus, deviceRole, fetchStatus } = useDeviceStore();
   const {
     login,
     isAuthenticated,
@@ -40,7 +44,7 @@ export function LoginPage() {
   // Navigate once authenticated
   useEffect(() => {
     if (isAuthenticated && user) {
-      if (user.captureCapability === 'session_capture') {
+      if (user.captureCapability === 'session_capture' || isSessionCapturer(user)) {
         navigate('/attendance/capture', { replace: true });
       } else {
         navigate('/', { replace: true });
@@ -93,17 +97,17 @@ export function LoginPage() {
 
         <div className="relative z-10 flex flex-col gap-1">
           <span className="text-lg font-semibold tracking-tight">BCAMS</span>
-          <span className="text-xs text-slate-300 font-normal">
+          {/* <span className="text-xs text-slate-300 font-normal">
             FAMSAS College of Health Science &amp; Technology, Keffi
-          </span>
+          </span> */}
         </div>
 
         <div className="relative z-10 space-y-4 py-10">
           <h2 className="text-4xl sm:text-5xl lg:text-6xl font-semibold leading-[1.05] tracking-tight">
-            Attendance,<br />verified.
+            FAMSAS
           </h2>
           <p className="text-base text-slate-300 max-w-sm leading-relaxed">
-            Biometric Class Attendance Management System.
+            College of Health Science &amp; Technology, Keffi
           </p>
         </div>
 
@@ -137,7 +141,7 @@ export function LoginPage() {
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="text-xs font-medium text-foreground">
-                    Email Address or Username
+                    Email Address or Staff ID / Username
                   </label>
                   <Input
                     id="email"
@@ -276,7 +280,34 @@ export function LoginPage() {
               <Button
                 variant="outline"
                 className="w-full h-9 text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => navigate('/gate')}
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    if (typeof fetchStatus === 'function') {
+                      await fetchStatus();
+                    }
+                    const freshState = useDeviceStore.getState();
+                    if (!freshState.isEnrolled || freshState.status === 'UNENROLLED' || freshState.status === 'PENDING') {
+                      navigate('/device/enrollment');
+                      return;
+                    }
+                    if (freshState.status === 'SUSPENDED') {
+                      setError('Device is suspended. Gate access is disabled until reinstated by an administrator.');
+                      return;
+                    }
+                    if (freshState.status === 'REVOKED') {
+                      setError('Device has been cryptographically revoked. Gate access is permanently disabled.');
+                      return;
+                    }
+                    if (freshState.deviceRole !== 'GATE_TERMINAL') {
+                      setError('This device is registered as a Workstation. Gate Access requires a Gate Terminal.');
+                      return;
+                    }
+                    navigate('/gate');
+                  } catch {
+                    navigate('/device/enrollment');
+                  }
+                }}
               >
                 <DoorOpen className="w-3.5 h-3.5 mr-2" />
                 Gate Access
@@ -285,7 +316,13 @@ export function LoginPage() {
 
             {/* Development / Test Access (Available in dev/test mode, stripped via build-time alias in production) */}
             <div className="pt-2 border-t">
-              {/* <DevTestAccess /> */}
+              <DevTestAccess
+                onSelectRole={(roleProfile: DevTestProfile) => {
+                  setUsernameOrEmail(roleProfile.username);
+                  setPassword(roleProfile.password);
+                }}
+                disabled={isSubmitting}
+              />
             </div>
           </div>
         </div>
