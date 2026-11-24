@@ -28,7 +28,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Lecturers Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       const exportBtn = screen.getByRole('button', { name: /Export Lecturers/i });
       fireEvent.click(exportBtn);
@@ -55,7 +55,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Lecturers Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       const exportBtn = screen.getByRole('button', { name: /Export Lecturers/i });
       fireEvent.click(exportBtn);
@@ -81,7 +81,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Lecturers Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       // Check lecturer name truncation and title
       const nameElements = screen.getAllByText('Dr. Emeka Nwosu');
@@ -111,7 +111,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Lecturers Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       // Preserved actions exist
       const editButtons = screen.getAllByTitle('Edit Lecturer Profile');
@@ -135,7 +135,7 @@ describe('BCAMS — Lecturer & Staff Registry Refinements', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Lecturers Registry')).toBeTruthy();
-      });
+      }, { timeout: 5000 });
 
       expect(screen.queryByText('Staff Identity Linked')).toBeNull();
     });

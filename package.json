@@ -99,11 +99,13 @@
       "electron/**/*",
       "!electron/smoke-proof.js",
       "!electron/storage/crash-test-worker.js",
+      "packages/core/dist/**/*",
+      "packages/core/package.json",
+      "!packages/core/src/**",
       "!src/**",
       "!scripts/**",
       "!test/**",
-      "!docs/**",
-      "!packages/**"
+      "!docs/**"
     ],
     "protocols": [
       {

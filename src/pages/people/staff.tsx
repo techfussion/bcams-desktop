@@ -60,8 +60,8 @@ export function StaffPage() {
   const [editIsLecturer, setEditIsLecturer] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       // Scoping: HOD views own department, Super Admin views institution-wide (Section 25)
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
@@ -75,7 +75,7 @@ export function StaffPage() {
       console.error('Failed to load staff:', err);
       toast.error('Failed to load staff directory');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -315,7 +315,7 @@ export function StaffPage() {
     },
   ];
 
-  if (isLoading) {
+  if (isLoading && staff.length === 0) {
     return <PageSkeleton />;
   }
 
@@ -441,7 +441,7 @@ export function StaffPage() {
           return await api.bulkImportStaff(validRecords);
         }}
         onSuccess={() => {
-          loadData();
+          loadData(true);
         }}
         existingData={{
           staff,

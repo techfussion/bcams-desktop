@@ -1,5 +1,5 @@
 /**
- * BCAMS Desktop — Account Management Console (C2.8)
+ * BCAMS Desktop — Account Management Console
  *
  * Super Administrator workspace for administrative user accounts, invitations,
  * role assignment, session revocation, and step-up protected deactivation.
@@ -7,7 +7,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Header } from '@/components/layout/header';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -36,9 +35,9 @@ import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { copyToClipboard } from '@/lib/clipboard';
 import {
-  UserPlus, Mail, ShieldAlert, KeyRound, RefreshCw,
-  Search, Lock, CheckCircle2, AlertTriangle, ShieldCheck,
-  RotateCcw, PowerOff, Loader2, Copy, Check,
+  Mail, KeyRound, RefreshCw,
+  Search, CheckCircle2, AlertTriangle, ShieldCheck,
+  PowerOff, Copy, Check, UserPlus
 } from 'lucide-react';
 
 export function AccountManagementPage() {
@@ -292,11 +291,10 @@ export function AccountManagementPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
-              isSuperAdminCapped
-                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : 'bg-slate-50 text-slate-700 border-slate-200'
-            }`}>
+            <div className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${isSuperAdminCapped
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}>
               <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
               <span>Super Admin Seats: <strong className="font-semibold">{superAdminCount} / {maxSuperAdmins} Occupied</strong></span>
               {isSuperAdminCapped && (
@@ -342,7 +340,6 @@ export function AccountManagementPage() {
         {/* Super Admin Seat Cap Warning Banner */}
         {isSuperAdminCapped && (
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 flex items-start gap-2.5">
-            <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
             <div>
               <span className="font-semibold">Super Administrator limit reached ({superAdminCount}/{maxSuperAdmins} seats occupied).</span> Revoke or deactivate an existing administrator before adding another. Institutional security policy strictly limits the platform to a maximum of 4 concurrent Super Administrator accounts.
             </div>
@@ -398,13 +395,12 @@ export function AccountManagementPage() {
                         </td>
                         <td className="py-3.5 px-4">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              user.status === 'ACTIVE'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : user.status === 'PENDING'
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${user.status === 'ACTIVE'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : user.status === 'PENDING'
                                 ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                 : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
+                              }`}
                           >
                             {user.status === 'ACTIVE' && <CheckCircle2 className="w-3 h-3" />}
                             {user.status === 'PENDING' && <AlertTriangle className="w-3 h-3" />}
@@ -486,12 +482,12 @@ export function AccountManagementPage() {
         targetAccount={
           issueCodeTarget
             ? {
-                accountId: issueCodeTarget.id,
-                username: issueCodeTarget.email,
-                role: issueCodeTarget.role,
-                status: issueCodeTarget.status,
-                fullName: issueCodeTarget.fullName,
-              }
+              accountId: issueCodeTarget.id,
+              username: issueCodeTarget.email,
+              role: issueCodeTarget.role,
+              status: issueCodeTarget.status,
+              fullName: issueCodeTarget.fullName,
+            }
             : null
         }
         currentUser={{ role: 'SUPER_ADMINISTRATOR', isSuperAdmin: true } as any}
@@ -518,7 +514,6 @@ export function AccountManagementPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <UserPlus className="w-4 h-4 text-primary" />
               Create Super Administrator
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -529,7 +524,6 @@ export function AccountManagementPage() {
           <form onSubmit={handleInviteSubmit} className="space-y-4 py-2">
             {isSuperAdminCapped && (
               <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-xs flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>Super Administrator seat limit reached ({superAdminCount}/{maxSuperAdmins}). Deactivate an existing administrator before creating another.</span>
               </div>
             )}
@@ -621,12 +615,11 @@ export function AccountManagementPage() {
       <Dialog open={isCodeResultOpen} onOpenChange={setIsCodeResultOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-emerald-700">
-              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               Super Administrator Account Created
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              A single-use Crockford Base32 activation code has been generated. Provide this code securely to the invited Super Administrator.
+              Provide this code securely to the invited Super Administrator.
             </DialogDescription>
           </DialogHeader>
 
@@ -653,14 +646,9 @@ export function AccountManagementPage() {
                   <span className="text-muted-foreground">Email:</span>
                   <span className="font-semibold">{newlyIssuedAdminCode.email}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Activation URL:</span>
-                  <span className="font-semibold">/activate</span>
-                </div>
               </div>
 
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <p>
                   <strong>Single-Use Security Notice:</strong> This code is shown only once and will never be displayed again. The administrator can activate their account using their email or username and this code.
                 </p>

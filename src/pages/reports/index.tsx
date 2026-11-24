@@ -18,6 +18,7 @@ import { useToast } from '@/hooks';
 import { generateCSV, downloadCSV, printTable, evaluateAttendanceQualification } from '@/domain';
 import { isSuperAdmin, isHOD, isLecturer } from '@/lib/permissions';
 import type { CourseOffering, Department, Student, Session } from '@/types';
+import type { CourseOfferingRoster } from '@/api/types';
 import { HodSignatureModal } from './hod-signature-modal';
 import { ClearancePassesDialog } from './clearance-passes-dialog';
 import {
@@ -117,6 +118,20 @@ export function ReportsPage() {
         setAllOfferings(filteredOfferings);
         setStudents(studsData);
         setSessions(sessData);
+
+        if (filteredOfferings.length > 0) {
+          const firstOffering = filteredOfferings[0];
+          setSelectedOffering(firstOffering.id);
+          try {
+            const rosterData = await api.getCourseOfferingRoster(firstOffering.id);
+            if (isMounted) {
+              setCurrentRoster(rosterData);
+              setModalRoster(rosterData);
+            }
+          } catch (e) {
+            console.error('Failed to prefetch roster:', e);
+          }
+        }
       } catch (err) {
         console.error('Failed to load reports data:', err);
         toast.error('Failed to load analytics records');
@@ -170,48 +185,76 @@ export function ReportsPage() {
     return availableOfferings.find(o => o.id === selectedOffering) || availableOfferings[0] || null;
   }, [availableOfferings, selectedOffering]);
 
+  const [currentRoster, setCurrentRoster] = useState<CourseOfferingRoster | null>(null);
+  const [isLoadingRoster, setIsLoadingRoster] = useState(false);
+
+  useEffect(() => {
+    let isCurrent = true;
+    if (!currentOffering) {
+      setCurrentRoster(null);
+      return;
+    }
+    setIsLoadingRoster(true);
+    api.getCourseOfferingRoster(currentOffering.id)
+      .then((rosterData) => {
+        if (isCurrent) setCurrentRoster(rosterData);
+      })
+      .catch((err) => {
+        console.error('Failed to load offering roster:', err);
+        if (isCurrent) setCurrentRoster(null);
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingRoster(false);
+      });
+    return () => { isCurrent = false; };
+  }, [currentOffering?.id]);
+
   const requiredThreshold = useMemo(() => {
     return currentOffering?.departmentId === 'dept-cs' ? 80 : 70;
   }, [currentOffering]);
 
   const totalCourseSessions = useMemo(() => {
-    if (!currentOffering) return 10;
+    if (!currentOffering) return 0;
     const count = sessions.filter(s =>
       s.courseOfferingId === currentOffering.id || s.courseCode === currentOffering.courseCode
     ).length;
-    return count > 0 ? count : 10;
+    return count;
   }, [sessions, currentOffering]);
 
-  // Authoritative Attendance Qualification:
-  // attendance rate >= threshold -> Qualified, below -> Not Qualified (unrounded comparison)
+  // Authoritative Attendance Qualification derived strictly from backend roster rows:
   const allStudentReports = useMemo(() => {
-    if (!currentOffering && isLecturerUser) return [];
+    if (!currentOffering || !currentRoster || !currentRoster.roster) return [];
+    if (isLecturerUser && !currentOffering) return [];
 
-    const scopedStudents = selectedDept !== 'all'
-      ? students.filter(s => s.departmentId === selectedDept)
+    const scopedRoster = selectedDept !== 'all'
+      ? currentRoster.roster.filter(r => {
+          const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
+          return s ? s.departmentId === selectedDept : true;
+        })
       : isHodUser && user?.departmentId
-        ? students.filter(s => s.departmentId === user.departmentId)
-        : students;
+        ? currentRoster.roster.filter(r => {
+            const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
+            return s ? s.departmentId === user.departmentId : true;
+          })
+        : currentRoster.roster;
 
-    return scopedStudents.map((s, idx) => {
-      const attended = Math.max(0, Math.min(totalCourseSessions, totalCourseSessions - (idx % 5) * 2));
-      const qual = evaluateAttendanceQualification(attended, totalCourseSessions, requiredThreshold);
-
+    return scopedRoster.map((r) => {
+      const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
       return {
-        studentId: s.id,
-        matricNumber: s.matricNumber,
-        fullName: s.fullName,
-        programme: s.currentProgramme || s.programme || 'B.Sc. Degree',
-        level: s.currentLevel || s.level || 100,
-        sessionsAttended: attended,
-        totalSessions: totalCourseSessions,
-        attendanceRate: qual.roundedPercentage,
-        unroundedRate: qual.actualPercentage,
-        threshold: requiredThreshold,
-        status: qual.qualified ? 'qualified' : 'not_qualified',
+        studentId: r.studentId,
+        matricNumber: r.matricNumber,
+        fullName: r.fullName,
+        programme: s?.currentProgramme || s?.programme || 'B.Sc. Degree',
+        level: r.level || s?.currentLevel || s?.level || 100,
+        sessionsAttended: r.attendedSessions,
+        totalSessions: r.totalEligibleSessions,
+        attendanceRate: r.attendancePercentage,
+        unroundedRate: r.attendancePercentage,
+        threshold: r.requiredPercentage,
+        status: r.isEligible ? 'qualified' : 'not_qualified',
       } as StudentEligibilityReport;
     });
-  }, [students, selectedDept, isHodUser, user?.departmentId, totalCourseSessions, requiredThreshold, currentOffering, isLecturerUser]);
+  }, [currentOffering, currentRoster, selectedDept, isHodUser, user?.departmentId, students, isLecturerUser]);
 
   // Filtered reports
   const filteredReports = useMemo(() => {
@@ -266,36 +309,60 @@ export function ReportsPage() {
     return modalActiveOffering?.departmentId === 'dept-cs' ? 80 : 70;
   }, [modalActiveOffering]);
 
-  // Modal dataset computation
+  const [modalRoster, setModalRoster] = useState<CourseOfferingRoster | null>(null);
+
+  useEffect(() => {
+    let isCurrent = true;
+    if (!modalActiveOffering) {
+      setModalRoster(null);
+      return;
+    }
+    if (currentOffering && modalActiveOffering.id === currentOffering.id) {
+      setModalRoster(currentRoster);
+      return;
+    }
+    api.getCourseOfferingRoster(modalActiveOffering.id)
+      .then((data) => {
+        if (isCurrent) setModalRoster(data);
+      })
+      .catch(() => {
+        if (isCurrent) setModalRoster(null);
+      });
+    return () => { isCurrent = false; };
+  }, [modalActiveOffering?.id, currentOffering?.id, currentRoster]);
+
+  // Modal dataset computation from real roster data
   const modalExportData = useMemo(() => {
-    if (!modalActiveOffering && isLecturerUser) return [];
+    if (!modalActiveOffering || !modalRoster || !modalRoster.roster) return [];
+    if (isLecturerUser && !modalActiveOffering) return [];
 
-    const scopedStudents = modalDept !== 'all'
-      ? students.filter(s => s.departmentId === modalDept)
+    const scopedRoster = modalDept !== 'all'
+      ? modalRoster.roster.filter(r => {
+          const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
+          return s ? s.departmentId === modalDept : true;
+        })
       : isHodUser && user?.departmentId
-        ? students.filter(s => s.departmentId === user.departmentId)
-        : students;
+        ? modalRoster.roster.filter(r => {
+            const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
+            return s ? s.departmentId === user.departmentId : true;
+          })
+        : modalRoster.roster;
 
-    const courseSessionsCount = sessions.filter(s =>
-      modalActiveOffering && (s.courseOfferingId === modalActiveOffering.id || s.courseCode === modalActiveOffering.courseCode)
-    ).length || 10;
-
-    return scopedStudents
-      .map((s, idx) => {
-        const attended = Math.max(0, Math.min(courseSessionsCount, courseSessionsCount - (idx % 5) * 2));
-        const qual = evaluateAttendanceQualification(attended, courseSessionsCount, modalThreshold);
+    return scopedRoster
+      .map((r) => {
+        const s = students.find(st => st.id === r.studentId || st.matricNumber === r.matricNumber);
         return {
-          studentId: s.id,
-          matricNumber: s.matricNumber,
-          fullName: s.fullName,
-          programme: s.currentProgramme || s.programme || 'B.Sc. Degree',
-          level: s.currentLevel || s.level || 100,
-          sessionsAttended: attended,
-          totalSessions: courseSessionsCount,
-          attendanceRate: qual.roundedPercentage,
-          unroundedRate: qual.actualPercentage,
-          threshold: modalThreshold,
-          status: qual.qualified ? 'qualified' : 'not_qualified',
+          studentId: r.studentId,
+          matricNumber: r.matricNumber,
+          fullName: r.fullName,
+          programme: s?.currentProgramme || s?.programme || 'B.Sc. Degree',
+          level: r.level || s?.currentLevel || s?.level || 100,
+          sessionsAttended: r.attendedSessions,
+          totalSessions: r.totalEligibleSessions,
+          attendanceRate: r.attendancePercentage,
+          unroundedRate: r.attendancePercentage,
+          threshold: r.requiredPercentage,
+          status: r.isEligible ? 'qualified' : 'not_qualified',
         } as StudentEligibilityReport;
       })
       .filter(r => {
@@ -303,7 +370,7 @@ export function ReportsPage() {
         if (modalStatus !== 'all' && r.status !== modalStatus) return false;
         return true;
       });
-  }, [modalActiveOffering, isLecturerUser, modalDept, isHodUser, user?.departmentId, students, sessions, modalThreshold, modalLevel, modalStatus]);
+  }, [modalActiveOffering, modalRoster, isLecturerUser, modalDept, isHodUser, user?.departmentId, students, modalLevel, modalStatus]);
 
   // Execute export or print from configurable modal
   const handleExecuteModalAction = () => {
@@ -623,7 +690,8 @@ export function ReportsPage() {
             keyField="studentId"
             pageSize={25}
             pageSizeOptions={[10, 25, 50, 100]}
-            emptyMessage="No student records match the specified eligibility filter."
+            emptyTitle="No Attendance Records"
+            emptyDescription="No attendance sessions have been conducted for this course offering yet."
           />
         </div>
       </div>

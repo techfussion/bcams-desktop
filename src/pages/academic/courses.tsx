@@ -20,15 +20,15 @@ import { generateCSV, downloadCSV } from '@/domain';
 import { BulkImportDialog } from '@/components/common/bulk-import-dialog';
 import type { Course, Department, Lecturer } from '@/types';
 import {
-  Plus, BookOpen, Search, Filter, Building2,
-  Calendar, Edit2, Users, Archive, CheckCircle2, RotateCcw,
+  Plus, Search, Building2,
+  Edit2, Users, Archive, RotateCcw,
   Download, Upload,
 } from 'lucide-react';
 
 const SAMPLE_COURSE_CSV = "Course Code,Course Title,Credit Units,Level,Semester,Department Code,General Course\n" +
-  "CSC 205,Operating Systems & Concurrency,3,200,1,Computer Science,false\n" +
-  "CSC 307,Algorithms & Complexity Analysis,3,300,1,Computer Science,false\n" +
-  "GST 102,Philosophy and Logic,2,100,2,Computer Science,true";
+  "CSC 205,Operating Systems & Concurrency,3,200,1,CSC,false\n" +
+  "CSC 307,Algorithms & Complexity Analysis,3,300,1,CSC,false\n" +
+  "GST 102,Philosophy and Logic,2,100,2,CSC,true";
 
 export function CoursesPage() {
   const { user } = useAuthStore();
@@ -153,11 +153,11 @@ export function CoursesPage() {
         isGeneral: editIsGeneral,
       });
 
-      setCourses(prev => prev.map(c => c.id === updated.id ? updated : c));
+      setCourses(prev => prev.map(c => c.id === updated.id ? { ...c, ...updated } : c));
       toast.success(`Updated ${updated.code} — ${updated.title}`);
       setIsEditModalOpen(false);
-    } catch (err) {
-      toast.error('Failed to update course details');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update course details');
     } finally {
       setIsSavingEdit(false);
     }
@@ -184,11 +184,11 @@ export function CoursesPage() {
         updated = await api.assignLecturerToCourse(courseForAssign.id, selectedSubstituteLecturerId, false, true);
       }
 
-      setCourses(prev => prev.map(c => c.id === updated.id ? updated : c));
+      setCourses(prev => prev.map(c => c.id === updated.id ? { ...c, ...updated } : c));
       toast.success(`Lecturer assignments updated for ${courseForAssign.code}`);
       setIsAssignModalOpen(false);
-    } catch (err) {
-      toast.error('Failed to update course lecturer assignments');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update course lecturer assignments');
     } finally {
       setIsSavingAssign(false);
     }
@@ -200,10 +200,10 @@ export function CoursesPage() {
     const newStatus = (isArchived ? 'active' : 'archived') as 'active' | 'archived';
     try {
       const updated = await api.updateCourse(c.id, { isActive: isArchived, status: newStatus });
-      setCourses(prev => prev.map(item => item.id === updated.id ? updated : item));
+      setCourses(prev => prev.map(item => item.id === updated.id ? { ...item, ...updated } : item));
       toast.success(`Course ${c.code} marked as ${newStatus}`);
-    } catch (err) {
-      toast.error('Failed to update course status');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update course status');
     }
   };
 
@@ -310,7 +310,11 @@ export function CoursesPage() {
               </Badge>
             )}
             {academicSessionFilter !== 'all' && c.isOfferedInSession === false && (
-              <Badge variant="outline" className="text-[9px] bg-amber-50/60 text-amber-700 border-amber-200/80 font-normal">
+              <Badge
+                variant="outline"
+                className="text-[9px] bg-amber-50/60 text-amber-700 border-amber-200/80 font-normal"
+                title="This course has no offering established for the selected academic session. Edit course or create an offering to offer it."
+              >
                 Not Offered
               </Badge>
             )}
@@ -352,7 +356,14 @@ export function CoursesPage() {
         header: 'Teaching Assignment',
         render: (c) => {
           if (academicSessionFilter !== 'all' && c.isOfferedInSession === false) {
-            return <span className="text-[11px] text-muted-foreground italic">No session offering</span>;
+            return (
+              <span
+                className="text-[11px] text-muted-foreground italic"
+                title="No course offering exists for this session; teaching assignments require an active offering"
+              >
+                No session offering
+              </span>
+            );
           }
           return (
             <div className="space-y-0.5">
@@ -363,7 +374,12 @@ export function CoursesPage() {
                   <Badge variant="outline" className="text-[9px] py-0 px-1 font-mono">Primary</Badge>
                 </div>
               ) : (
-                <span className="text-[11px] text-amber-700 italic">No primary assigned</span>
+                <span
+                  className="text-[11px] text-amber-700 italic"
+                  title="Course offering exists for this session but no primary lecturer has been assigned"
+                >
+                  No primary assigned
+                </span>
               )}
               {c.substituteLecturerName && (
                 <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -443,7 +459,7 @@ export function CoursesPage() {
     return cols;
   }, [user, academicSessionFilter]);
 
-  if (isLoading) {
+  if (isLoading && courses.length === 0) {
     return <PageSkeleton />;
   }
 
@@ -989,7 +1005,6 @@ export function CoursesPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base text-rose-600">
-              <Archive className="h-5 w-5" />
               Archive Course Confirmation
             </DialogTitle>
             <DialogDescription className="text-xs pt-1">

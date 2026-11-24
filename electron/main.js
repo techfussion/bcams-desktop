@@ -48,7 +48,7 @@ const { GateWorkflow } = require('./workflows/gate-workflow');
 const { ClassCaptureWorkflow } = require('./workflows/class-capture-workflow');
 
 let SimulatedAdapter = null;
-if (!app.isPackaged && process.env.NODE_ENV !== 'production') {
+if (!app.isPackaged && process.env.NODE_ENV !== 'production' && process.env.BCAMS_DEV_SIMULATOR === '1') {
   try {
     ({ SimulatedAdapter } = require('./scanner/simulated-adapter'));
   } catch { }
@@ -89,7 +89,7 @@ const API_BASE_URL = resolvedApiOrigin || (app.isPackaged ? '' : DEFAULT_DEV_API
 function initScannerSubsystem() {
   if (app.isPackaged || process.env.NODE_ENV === 'production') {
     scannerPort = new ZkAdapter({ logger });
-  } else if (SimulatedAdapter && process.env.BCAMS_FORCE_ZK_HARDWARE !== '1') {
+  } else if (SimulatedAdapter && process.env.BCAMS_DEV_SIMULATOR === '1' && process.env.BCAMS_FORCE_ZK_HARDWARE !== '1') {
     scannerPort = new SimulatedAdapter();
   } else {
     scannerPort = new ZkAdapter({ logger });

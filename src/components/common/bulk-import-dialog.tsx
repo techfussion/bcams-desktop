@@ -55,24 +55,24 @@ export interface ImportSummaryData {
 
 export const COLUMN_GUIDANCE: Record<ImportEntityType, { required: string[]; optional: string[]; description: string }> = {
   course: {
-    required: ['Course Code', 'Course Title'],
-    optional: ['Credit Units (1-12)', 'Level (100-900)', 'Semester (1 or 2)', 'Department Code', 'General Course (true/false)'],
-    description: 'Course codes must be unique across the curriculum. Department must exist in the institutional registry or course must be marked General.',
+    required: ['Course Code', 'Course Title', 'Level (100-900)', 'Semester (1 or 2)'],
+    optional: ['Credit Units', 'Department Code', 'General Course (true/false)'],
+    description: 'Course codes must be unique across the curriculum. Level and semester are required to establish the course offering for the active academic session. Department must exist in the institutional registry or course must be marked General.',
   },
   student: {
-    required: ['Matriculation Number', 'Full Name (or First & Last Name)'],
-    optional: ['Middle Name', 'Level (100-900)', 'Department Code', 'Programme', 'Academic Session', 'Semester (1 or 2)', 'Email Address', 'Phone Number'],
-    description: 'Matriculation numbers must be unique. Re-importing existing students with progression sessions records academic level advancement.',
+    required: ['Matriculation Number', 'Full Name'],
+    optional: ['Level (100-900)', 'Department Code', 'Programme', 'Email', 'Phone'],
+    description: 'Matriculation numbers must be unique. Active academic session is resolved authoritatively by the backend.',
   },
   staff: {
-    required: ['Staff ID', 'Full Name (or First & Last Name)'],
-    optional: ['Middle Name', 'Designation', 'Department Code', 'Staff Classification (academic/non_academic)', 'Email Address', 'Phone Number'],
+    required: ['Staff ID', 'Full Name'],
+    optional: ['Designation', 'Staff Classification (academic/non_academic)', 'Department Code', 'Email Address', 'Phone Number'],
     description: 'Staff IDs must be unique across institutional records. Biometric enrollment must be conducted at physical capture stations.',
   },
   lecturer: {
-    required: ['Staff ID', 'Full Name (or First & Last Name)'],
-    optional: ['Middle Name', 'Designation', 'Department Code', 'Email Address', 'Phone Number'],
-    description: 'Staff IDs must be unique. If the Staff ID matches an existing staff member, their institutional profile is linked to lecturer duties.',
+    required: ['Staff ID', 'Full Name'],
+    optional: ['Designation', 'Department Code', 'Email Address', 'Phone Number'],
+    description: 'Staff IDs must be unique. If the Staff ID matches an existing staff member, their institutional profile is linked to lecturer duties in the specified department.',
   },
 };
 
@@ -475,7 +475,8 @@ export function BulkImportDialog({
             }
           }
         }
-        const lvl = levelIdx >= 0 ? Number(cols[levelIdx]) : 100;
+        const rawLevel = levelIdx >= 0 ? cols[levelIdx] : '';
+        let lvl = 100;
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const prog = progIdx >= 0 ? cols[progIdx] : 'B.Sc. Computer Science';
         const session = sessionIdx >= 0 ? cols[sessionIdx] : '2026/2027';
@@ -493,10 +494,44 @@ export function BulkImportDialog({
             rowNumber,
             identifier: cleanMatric || 'MISSING',
             name: cleanName || 'MISSING',
-            detail: `Level ${lvl} • ${prog}`,
+            detail: `Level ${rawLevel || lvl} • ${prog}`,
             status: 'error',
             statusLabel: 'Invalid Row',
             reason: 'Missing Matriculation Number or Full Name',
+            payload: null,
+          });
+          continue;
+        }
+
+        // 2. Validate Level (100-900)
+        if (rawLevel && rawLevel.trim()) {
+          const parsedLevel = Number(rawLevel.trim());
+          if (isNaN(parsedLevel) || parsedLevel < 100 || parsedLevel > 900) {
+            rows.push({
+              rowNumber,
+              identifier: cleanMatric,
+              name: cleanName,
+              detail: `Invalid Level: ${rawLevel} • ${prog}`,
+              status: 'error',
+              statusLabel: 'Invalid Level',
+              reason: `Academic level must be an integer between 100 and 900 (received: "${rawLevel}")`,
+              payload: null,
+            });
+            continue;
+          }
+          lvl = parsedLevel;
+        }
+
+        // 3. Email format validation (if provided)
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          rows.push({
+            rowNumber,
+            identifier: cleanMatric,
+            name: cleanName,
+            detail: `Level ${lvl} • ${email}`,
+            status: 'error',
+            statusLabel: 'Invalid Email',
+            reason: `Invalid email address format: "${email}"`,
             payload: null,
           });
           continue;
@@ -581,27 +616,11 @@ export function BulkImportDialog({
             rowNumber,
             identifier: cleanMatric,
             name: cleanName,
-            detail: `Level ${lvl} (Progression Update) • ${existingStudent.departmentName}`,
-            status: 'valid_update',
-            statusLabel: 'Level Progression',
-            reason: `Existing Student: Updates academic progression to Level ${lvl} without corrupting historical records`,
-            payload: {
-              matricNumber: cleanMatric,
-              fullName: cleanName,
-              firstName: firstName || cleanName.split(/\s+/)[0] || '',
-              lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
-              level: lvl,
-              departmentId: existingStudent.departmentId,
-              departmentName: existingStudent.departmentName,
-              programme: prog,
-              academicSession: session,
-              semester,
-              middleName: middleName || undefined,
-              email: email || undefined,
-              contactEmail: email || undefined,
-              phone: phone || undefined,
-              contactPhone: phone || undefined,
-            },
+            detail: `Level ${lvl} • ${existingStudent.departmentName}`,
+            status: 'duplicate_db',
+            statusLabel: 'Already Registered',
+            reason: `Student '${cleanMatric}' already exists in institutional registry. Use Academic Progression to update level or enrollments.`,
+            payload: null,
           });
         } else {
           rows.push({
@@ -622,9 +641,6 @@ export function BulkImportDialog({
               departmentCode: resolvedDeptCode,
               departmentName: resolvedDeptName,
               programme: prog,
-              academicSession: session,
-              semester,
-              middleName: middleName || undefined,
               email: email || undefined,
               contactEmail: email || undefined,
               phone: phone || undefined,
@@ -989,9 +1005,9 @@ export function BulkImportDialog({
               firstName: firstName || cleanName.split(/\s+/)[0] || '',
               lastName: lastName || cleanName.split(/\s+/).slice(-1)[0] || '',
               designation: designation || existingStaffMember.designation,
-              departmentId: existingStaffMember.departmentId,
-              departmentCode: (existingStaffMember as any).departmentCode || resolvedDeptCode,
-              departmentName: existingStaffMember.departmentName,
+              departmentId: deptVal ? resolvedDeptId : existingStaffMember.departmentId,
+              departmentCode: deptVal ? resolvedDeptCode : ((existingStaffMember as any).departmentCode || resolvedDeptCode),
+              departmentName: deptVal ? resolvedDeptName : existingStaffMember.departmentName,
               middleName: middleName || (existingStaffMember as any).middleName || undefined,
               email: email || (existingStaffMember as any).email || existingStaffMember.contactEmail,
               contactEmail: email || existingStaffMember.contactEmail || (existingStaffMember as any).email,
@@ -1030,16 +1046,14 @@ export function BulkImportDialog({
         const rawCode = codeIdx >= 0 ? cols[codeIdx] : cols[0] || '';
         const rawTitle = titleIdx >= 0 ? cols[titleIdx] : (nameIdx >= 0 ? cols[nameIdx] : cols[1] || '');
         const rawUnits = unitsIdx >= 0 ? cols[unitsIdx] : '3';
-        const rawLevel = levelIdx >= 0 ? cols[levelIdx] : '100';
-        const rawSemester = semesterIdx >= 0 ? cols[semesterIdx] : '1';
+        const rawLevel = levelIdx >= 0 ? cols[levelIdx] : '';
+        const rawSemester = semesterIdx >= 0 ? cols[semesterIdx] : '';
         const deptVal = deptIdx >= 0 ? cols[deptIdx] : '';
         const rawGeneral = isGeneralIdx >= 0 ? cols[isGeneralIdx] : 'false';
 
         const cleanCode = rawCode.trim().toUpperCase();
         const cleanTitle = rawTitle.trim();
         const creditUnits = Number(rawUnits) || 3;
-        const levelNum = Number(rawLevel) || 100;
-        const semesterNum = Number(rawSemester) || 1;
         const isGeneral = rawGeneral.toLowerCase() === 'true' || rawGeneral.toLowerCase() === 'yes' || rawGeneral === '1';
 
         // 1. Missing required fields check
@@ -1048,7 +1062,7 @@ export function BulkImportDialog({
             rowNumber,
             identifier: cleanCode || 'MISSING',
             name: cleanTitle || 'MISSING',
-            detail: `${rawUnits} CU • Level ${rawLevel}`,
+            detail: `${rawUnits} CU • Level ${rawLevel || '?'}`,
             status: 'error',
             statusLabel: 'Invalid Row',
             reason: 'Missing Course Code or Course Title',
@@ -1064,7 +1078,7 @@ export function BulkImportDialog({
             rowNumber,
             identifier: cleanCode,
             name: cleanTitle,
-            detail: `${rawUnits} CU • Level ${rawLevel}`,
+            detail: `${rawUnits} CU • Level ${rawLevel || '?'}`,
             status: 'error',
             statusLabel: 'Invalid Units',
             reason: `Credit units must be a valid number between 1 and 12 (received: "${rawUnits}")`,
@@ -1074,8 +1088,21 @@ export function BulkImportDialog({
         }
 
         // 3. Validate level
-        const parsedLevel = Number(rawLevel);
-        if (rawLevel && (isNaN(parsedLevel) || parsedLevel < 100 || parsedLevel > 900)) {
+        if (!rawLevel || !rawLevel.trim()) {
+          rows.push({
+            rowNumber,
+            identifier: cleanCode,
+            name: cleanTitle,
+            detail: `${creditUnits} CU • Missing Level`,
+            status: 'error',
+            statusLabel: 'Missing Level',
+            reason: 'Course Level is required and must be an integer between 100 and 900',
+            payload: null,
+          });
+          continue;
+        }
+        const parsedLevel = Number(rawLevel.trim());
+        if (isNaN(parsedLevel) || parsedLevel < 100 || parsedLevel > 900) {
           rows.push({
             rowNumber,
             identifier: cleanCode,
@@ -1088,9 +1115,24 @@ export function BulkImportDialog({
           });
           continue;
         }
+        const levelNum = parsedLevel;
 
         // 4. Validate semester
-        if (rawSemester && !['1', '2', 'first', 'second', 'semester 1', 'semester 2'].includes(rawSemester.toLowerCase().trim())) {
+        if (!rawSemester || !rawSemester.trim()) {
+          rows.push({
+            rowNumber,
+            identifier: cleanCode,
+            name: cleanTitle,
+            detail: `${creditUnits} CU • Level ${levelNum}`,
+            status: 'error',
+            statusLabel: 'Missing Semester',
+            reason: 'Semester is required and must be 1 or 2',
+            payload: null,
+          });
+          continue;
+        }
+        const cleanSem = rawSemester.toLowerCase().trim();
+        if (!['1', '2', 'first', 'second', 'semester 1', 'semester 2', 'harmattan', 'rain'].includes(cleanSem)) {
           rows.push({
             rowNumber,
             identifier: cleanCode,
@@ -1103,6 +1145,7 @@ export function BulkImportDialog({
           });
           continue;
         }
+        const semesterNum = (cleanSem === '2' || cleanSem === 'second' || cleanSem === 'semester 2' || cleanSem === 'rain') ? 2 : 1;
 
         // 5. Department scoping check (HOD scope enforcement)
         let resolvedDeptId = departments[0]?.id || 'dept-cs';
@@ -1157,22 +1200,23 @@ export function BulkImportDialog({
           }
         }
 
-        // 6. Duplicate within uploaded file check
-        if (seenIdentifiersInFile.has(cleanCode)) {
-          const firstRow = seenIdentifiersInFile.get(cleanCode);
+        // 6. Duplicate offering within uploaded file check
+        const offeringKey = `${cleanCode}_${semesterNum}`;
+        if (seenIdentifiersInFile.has(offeringKey)) {
+          const firstRow = seenIdentifiersInFile.get(offeringKey);
           rows.push({
             rowNumber,
             identifier: cleanCode,
             name: cleanTitle,
-            detail: `${creditUnits} CU • ${resolvedDeptName}`,
+            detail: `${creditUnits} CU • Level ${levelNum} • Sem ${semesterNum}`,
             status: 'duplicate_file',
             statusLabel: 'File Duplicate',
-            reason: `Course Code appears more than once in uploaded file (first seen on Row ${firstRow})`,
+            reason: `Course offering for ${cleanCode} in semester ${semesterNum} appears more than once in uploaded file (first seen on Row ${firstRow})`,
             payload: null,
           });
           continue;
         }
-        seenIdentifiersInFile.set(cleanCode, rowNumber);
+        seenIdentifiersInFile.set(offeringKey, rowNumber);
 
         // 7. Existing record in database check
         const existingCourse = existingCourses.find(
@@ -1180,20 +1224,50 @@ export function BulkImportDialog({
         );
 
         if (existingCourse) {
+          const hasIdenticalActiveOffering =
+            existingCourse.isOfferedInSession &&
+            Number(existingCourse.level) === levelNum &&
+            Number(existingCourse.semester) === semesterNum;
+
+          if (hasIdenticalActiveOffering) {
+            rows.push({
+              rowNumber,
+              identifier: cleanCode,
+              name: cleanTitle,
+              detail: `${existingCourse.creditUnits} CU • ${existingCourse.departmentName}`,
+              status: 'duplicate_db',
+              statusLabel: 'Already Registered',
+              reason: `Course Code "${cleanCode}" already exists in curriculum with active session offering`,
+              payload: null,
+            });
+            continue;
+          }
+
           rows.push({
             rowNumber,
             identifier: cleanCode,
             name: cleanTitle,
-            detail: `${existingCourse.creditUnits} CU • ${existingCourse.departmentName}`,
-            status: 'duplicate_db',
-            statusLabel: 'Already Registered',
-            reason: `Course Code "${cleanCode}" already exists in curriculum database`,
-            payload: null,
+            detail: `${creditUnits} CU • Level ${levelNum} • ${resolvedDeptName}`,
+            status: 'valid_update',
+            statusLabel: 'Catalogue Update',
+            reason: `Reuses catalogue course and establishes/updates active session offering (Level ${levelNum}, Sem ${semesterNum})`,
+            payload: {
+              rowNumber,
+              code: cleanCode,
+              title: cleanTitle,
+              creditUnits,
+              level: levelNum,
+              semester: semesterNum,
+              departmentId: resolvedDeptId,
+              departmentCode: resolvedDeptCode,
+              departmentName: resolvedDeptName,
+              isGeneral,
+            },
           });
           continue;
         }
 
-        // 8. Valid Course
+        // 8. Valid New Course
         rows.push({
           rowNumber,
           identifier: cleanCode,
@@ -1208,7 +1282,7 @@ export function BulkImportDialog({
             title: cleanTitle,
             creditUnits,
             level: levelNum,
-            semester: semesterNum === 2 ? 2 : 1,
+            semester: semesterNum,
             departmentId: resolvedDeptId,
             departmentCode: resolvedDeptCode,
             departmentName: resolvedDeptName,

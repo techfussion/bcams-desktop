@@ -57,6 +57,7 @@ export function LecturersPage() {
   const [lecturerToEdit, setLecturerToEdit] = useState<Lecturer | null>(null);
   const [editFullName, setEditFullName] = useState('');
   const [editDesignation, setEditDesignation] = useState('');
+  const [editDepartmentId, setEditDepartmentId] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -72,8 +73,8 @@ export function LecturersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
       const [lecs, stfs, depts, crs] = await Promise.all([
@@ -96,7 +97,7 @@ export function LecturersPage() {
       console.error('Failed to load lecturers:', err);
       toast.error('Failed to load lecturers');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -205,6 +206,7 @@ export function LecturersPage() {
     const cleanPersonName = [l.firstName, l.middleName, l.lastName].filter(Boolean).join(' ') || stripTitlePrefix(l.fullName).cleanName;
     setEditFullName(cleanPersonName);
     setEditDesignation(l.designation || l.title || 'Lecturer');
+    setEditDepartmentId(l.departmentId || departments[0]?.id || '');
     setEditEmail(l.email || l.contactEmail || '');
     setEditPhone(l.phone || l.contactPhone || '');
     setIsEditModalOpen(true);
@@ -227,13 +229,22 @@ export function LecturersPage() {
         contactEmail: editEmail,
         phone: editPhone,
         contactPhone: editPhone,
+        departmentId: editDepartmentId,
       });
 
-      setLecturers(prev => prev.map(l => l.id === updated.id ? updated : l));
+      const resolvedDept = departments.find(d => d.id === editDepartmentId);
+      const merged: Lecturer = {
+        ...lecturerToEdit,
+        ...updated,
+        departmentId: editDepartmentId,
+        departmentName: resolvedDept?.name || updated.departmentName || lecturerToEdit.departmentName,
+      };
+
+      setLecturers(prev => prev.map(l => l.id === updated.id ? merged : l));
       toast.success(`Updated lecturer profile for ${updated.fullName}`);
       setIsEditModalOpen(false);
-    } catch (err) {
-      toast.error('Failed to update lecturer profile');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update lecturer profile');
     } finally {
       setIsSavingEdit(false);
     }
@@ -278,8 +289,8 @@ export function LecturersPage() {
 
       toast.success(`Assigned ${crs?.code} to ${lecturerForAssign.fullName} as ${isPrimaryRole ? 'Primary Lecturer' : 'Approved Substitute'}`);
       setIsAssignModalOpen(false);
-    } catch (err) {
-      toast.error('Failed to assign course to lecturer');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to assign course to lecturer');
     } finally {
       setIsSavingAssign(false);
     }
@@ -397,7 +408,7 @@ export function LecturersPage() {
     },
   ];
 
-  if (isLoading) {
+  if (isLoading && lecturers.length === 0) {
     return <PageSkeleton />;
   }
 
@@ -516,7 +527,7 @@ export function LecturersPage() {
           return await api.bulkImportLecturers(validRecords);
         }}
         onSuccess={() => {
-          loadData();
+          loadData(true);
         }}
         existingData={{
           lecturers,
@@ -639,6 +650,29 @@ export function LecturersPage() {
                 placeholder="e.g. Senior Lecturer, Associate Professor..."
                 className="h-8 text-xs"
               />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-foreground">Department</label>
+              <Select
+                value={editDepartmentId}
+                onValueChange={setEditDepartmentId}
+                disabled={user?.role === 'hod'}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Select department" />
+                </SelectTrigger>
+                <SelectContent>
+                  {departments.map(d => (
+                    <SelectItem key={d.id} value={d.id} className="text-xs">
+                      {d.name} ({d.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {user?.role === 'hod' && (
+                <p className="text-[11px] text-muted-foreground">Department locked to authorized HOD scope.</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">

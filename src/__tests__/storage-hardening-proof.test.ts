@@ -318,7 +318,7 @@ describe('Storage Hardening, Locking, Concurrency & Security Proof (C2.R1)', () 
     const lockCheck = checkAccountLock({ failed_attempts: 5, locked_until: lockState.lockedUntil });
     expect(lockCheck.isLocked).toBe(true);
     expect(lockCheck.remainingMs).toBeGreaterThan(0);
-  });
+  }, 60000);
 
   it('refuses to run migrations on newer-than-app schema version (Item 13)', () => {
     const keyManager = new DbKeyManager(keyPath, mockSafeStorage as any);

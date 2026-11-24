@@ -16,6 +16,7 @@ import type {
   PaginatedClearancePasses, ClearancePass,
   BackendClearancePassesResponse, BackendClearancePassItem,
   CreateDeviceEnrollmentCodePayload, BackendDeviceEnrollmentCodeResponse, DeviceEnrollmentCodeResult,
+  CourseOfferingRoster,
 } from './types';
 import constants from '../../electron/config/api-origin.constants.json';
 
@@ -655,11 +656,70 @@ export class RealApiClient implements BcamsApi {
     if (departmentId) params.append('departmentId', departmentId);
     if (lecturerId) params.append('lecturerId', lecturerId);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request(`/course-offerings${qs}`);
+    const res = await this.request<any[]>(`/course-offerings${qs}`);
+    return (res || []).map((o: any) => ({
+      ...o,
+      id: o.id,
+      courseId: o.courseId || o.course?.id || '',
+      courseCode: o.courseCode || o.course?.code || '',
+      courseTitle: o.courseTitle || o.course?.title || '',
+      academicSession: o.academicSession || o.academicSessionRef?.name || '',
+      semester: o.semester ?? o.course?.semester ?? 1,
+      level: o.level ?? o.course?.level ?? null,
+      creditUnits: o.creditUnits ?? o.course?.unit ?? o.course?.creditUnits ?? 1,
+      departmentId: o.departmentId || o.course?.departmentId || '',
+      departmentName: o.departmentName || o.course?.department?.name || '',
+      enrolledStudents: o._count?.enrollments ?? o.enrolledStudents ?? 0,
+      primaryLecturerId: o.primaryLecturerId || '',
+      primaryLecturerName: o.primaryLecturerName || '',
+      assignedLecturers: o.assignedLecturers || [],
+      approvedVenue: o.approvedVenue || '',
+      geofenceRadius: o.geofenceRadius ?? 200,
+    }));
   }
 
   async getEligibleCoursesForStudent(studentId: string): Promise<CourseOffering[]> {
-    return this.request(`/students/${studentId}/eligible-courses`);
+    return this.getStudentCourseEnrollments(studentId);
+  }
+
+  async getStudentCourseEnrollments(studentId: string): Promise<CourseOffering[]> {
+    const res = await this.request<any[]>(`/students/${studentId}/eligible-courses`);
+    return (res || []).map((o: any) => ({
+      ...o,
+      id: o.id,
+      courseId: o.courseId || o.course?.id || '',
+      courseCode: o.courseCode || o.course?.code || '',
+      courseTitle: o.courseTitle || o.course?.title || '',
+      academicSession: o.academicSession || o.academicSessionRef?.name || '',
+      semester: o.semester ?? o.course?.semester ?? 1,
+      level: o.level ?? o.course?.level ?? null,
+      creditUnits: o.creditUnits ?? o.course?.unit ?? o.course?.creditUnits ?? 1,
+      departmentId: o.departmentId || o.course?.departmentId || '',
+      departmentName: o.departmentName || o.course?.department?.name || '',
+      enrolledStudents: o._count?.enrollments ?? o.enrolledStudents ?? 0,
+      primaryLecturerId: o.primaryLecturerId || '',
+      primaryLecturerName: o.primaryLecturerName || '',
+      assignedLecturers: o.assignedLecturers || [],
+      approvedVenue: o.approvedVenue || '',
+      geofenceRadius: o.geofenceRadius ?? 200,
+    }));
+  }
+
+  async getCourseOfferingRoster(offeringId: string): Promise<CourseOfferingRoster> {
+    return this.request<CourseOfferingRoster>(`/course-offerings/${offeringId}/roster`);
+  }
+
+  async enrollStudentInCourse(offeringId: string, studentId: string, type: 'CORE' | 'ELECTIVE' = 'CORE'): Promise<any> {
+    return this.request(`/course-offerings/${offeringId}/enrollments`, {
+      method: 'POST',
+      body: JSON.stringify({ studentIds: [studentId], type }),
+    });
+  }
+
+  async unenrollStudentFromCourse(offeringId: string, studentId: string): Promise<any> {
+    return this.request(`/course-offerings/${offeringId}/enrollments/${studentId}`, {
+      method: 'DELETE',
+    });
   }
 
   async createCourse(course: Partial<Course>): Promise<Course> {
@@ -670,8 +730,8 @@ export class RealApiClient implements BcamsApi {
       departmentId: course.departmentId,
       isGeneral: course.isGeneral ?? false,
     };
-    if (course.level !== undefined) payload.level = Number(course.level);
-    if (course.semester !== undefined) payload.semester = String(course.semester);
+    if (course.level !== undefined && course.level !== null) payload.level = Number(course.level);
+    if (course.semester !== undefined && course.semester !== null) payload.semester = String(course.semester);
 
     const res = await this.request<any>('/courses', { method: 'POST', body: JSON.stringify(payload) });
     return {
@@ -679,9 +739,10 @@ export class RealApiClient implements BcamsApi {
       creditUnits: res.creditUnits ?? res.unit ?? 1,
       status: res.status ?? (res.isActive === false ? 'archived' : 'active'),
       departmentName: res.departmentName ?? res.department?.name ?? '',
-      level: res.level ?? course.level ?? 100,
-      semester: res.semester ?? course.semester ?? 1,
-      academicSession: res.academicSession ?? (course as any).academicSession ?? '',
+      level: res.level !== undefined && res.level !== null ? Number(res.level) : (course.level !== undefined ? Number(course.level) : null),
+      semester: res.semester !== undefined && res.semester !== null ? Number(res.semester) : (course.semester !== undefined ? Number(course.semester) : null),
+      academicSession: res.academicSession ?? (course as any).academicSession ?? null,
+      isOfferedInSession: res.isOfferedInSession !== undefined ? Boolean(res.isOfferedInSession) : Boolean(res.level && res.semester),
     };
   }
 
@@ -697,14 +758,18 @@ export class RealApiClient implements BcamsApi {
     } else if (updates.status !== undefined) {
       payload.isActive = updates.status === 'active';
     }
+    if (updates.level !== undefined && updates.level !== null) payload.level = Number(updates.level);
+    if (updates.semester !== undefined && updates.semester !== null) payload.semester = String(updates.semester);
+
     const res = await this.request<any>(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
     return {
       ...res,
       creditUnits: res.creditUnits ?? res.unit ?? 1,
       status: res.status ?? (res.isActive === false ? 'archived' : 'active'),
       departmentName: res.departmentName ?? res.department?.name ?? '',
-      level: res.level ?? updates.level ?? 100,
-      semester: res.semester ?? updates.semester ?? 1,
+      level: res.level !== undefined && res.level !== null ? Number(res.level) : (updates.level !== undefined ? Number(updates.level) : null),
+      semester: res.semester !== undefined && res.semester !== null ? Number(res.semester) : (updates.semester !== undefined ? Number(updates.semester) : null),
+      isOfferedInSession: res.isOfferedInSession !== undefined ? Boolean(res.isOfferedInSession) : Boolean(res.offeringId),
     };
   }
 
@@ -833,9 +898,14 @@ export class RealApiClient implements BcamsApi {
   async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment> | any): Promise<AcademicEnrollment> {
     const payload: any = {
       studentId: enrollment.studentId,
-      academicSessionId: enrollment.academicSessionId || enrollment.academicSession,
-      level: Number(enrollment.level) || 100,
     };
+    if (enrollment.outcome) payload.outcome = enrollment.outcome;
+    if (enrollment.remarks) payload.remarks = enrollment.remarks;
+    if (enrollment.academicSessionId || enrollment.academicSession) {
+      payload.academicSessionId = enrollment.academicSessionId || enrollment.academicSession;
+    }
+    if (enrollment.level) payload.level = Number(enrollment.level);
+
     const res = await this.request<any>('/academic-enrollments', { method: 'POST', body: JSON.stringify(payload) });
     return {
       ...res,
@@ -843,7 +913,14 @@ export class RealApiClient implements BcamsApi {
         ? res.academicSession.name
         : (res.academicSession || res.academicSessionRef?.name || enrollment.academicSession || ''),
       academicSessionId: res.academicSessionId || (typeof res.academicSession === 'object' ? res.academicSession?.id : undefined),
+      sequence: res.sequence,
+      outcome: res.outcome,
+      remarks: res.remarks,
     };
+  }
+
+  async recordProgression(data: { studentId: string; outcome: string; remarks?: string }): Promise<AcademicEnrollment> {
+    return this.createAcademicEnrollment(data);
   }
 
   async updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
@@ -907,6 +984,8 @@ export class RealApiClient implements BcamsApi {
     return (res || []).map((l) => ({
       ...l,
       staffId: l.staffNumber || l.staffId,
+      departmentId: l.departmentId || l.staff?.departmentId || l.department?.id,
+      departmentName: l.departmentName || l.department?.name || l.staff?.department?.name || 'Department',
       assignedCourses: l.assignedCourses || [],
       biometricStatus: l.biometricStatus || 'not_enrolled',
       enrolledFingers: l.enrolledFingers ?? 0,
@@ -918,6 +997,8 @@ export class RealApiClient implements BcamsApi {
     return {
       ...res,
       staffId: res.staffNumber || res.staffId,
+      departmentId: res.departmentId || res.staff?.departmentId || res.department?.id,
+      departmentName: res.departmentName || res.department?.name || res.staff?.department?.name || 'Department',
       assignedCourses: res.assignedCourses || [],
       biometricStatus: res.biometricStatus || 'not_enrolled',
       enrolledFingers: res.enrolledFingers ?? 0,
@@ -965,7 +1046,16 @@ export class RealApiClient implements BcamsApi {
   }
 
   async updateLecturer(id: string, updates: Partial<Lecturer>): Promise<Lecturer> {
-    return this.request(`/lecturers/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+    const res = await this.request<any>(`/lecturers/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+    return {
+      ...res,
+      staffId: res.staffNumber || res.staffId,
+      departmentId: res.departmentId || updates.departmentId,
+      departmentName: res.departmentName || res.department?.name,
+      biometricStatus: res.biometricStatus || 'not_enrolled',
+      enrolledFingers: res.enrolledFingers ?? 0,
+      assignedCourses: res.assignedCourses || [],
+    };
   }
 
   async linkStaffToLecturer(staffId: string, lecturerData: Partial<Lecturer>): Promise<Lecturer> {

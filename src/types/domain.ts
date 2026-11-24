@@ -86,7 +86,7 @@ export interface Student extends Person {
 
 // ─── Academic Enrollment (Time / Context-Dependent Record) ──────────────────
 
-export type AcademicEnrollmentStatus = 'active' | 'completed' | 'deferred' | 'repeating';
+export type AcademicEnrollmentStatus = 'active' | 'completed' | 'deferred' | 'repeating' | 'graduated' | 'ACTIVE' | 'COMPLETED' | 'REPEATING' | 'GRADUATED';
 
 export interface AcademicEnrollment {
   id: string;
@@ -99,7 +99,10 @@ export interface AcademicEnrollment {
   departmentName: string;
   programme: string; // e.g. "B.Sc. Computer Science"
   level: number; // 100, 200, 300, 400, 500
-  semester: number; // 1 | 2
+  semester?: number; // Optional historical field; omitted in annual progression
+  sequence?: number; // 1, 2, 3... computed dynamically by backend
+  outcome?: string | null; // 'PROMOTED' | 'REPEATED' | 'GRADUATED'
+  remarks?: string | null;
   status: AcademicEnrollmentStatus;
   enrolledCourses: CourseEnrollment[];
   createdAt: string;
@@ -154,6 +157,7 @@ export interface Department {
   name: string;
   code: string;
   faculty?: string;
+  finalLevel?: number;
   hodId?: string;
   hodName?: string;
   hodStaffId?: string;
@@ -195,6 +199,7 @@ export interface CourseOffering {
   courseId: string;
   courseCode: string;
   courseTitle: string;
+  creditUnits?: number;
   academicSession: string;
   semester: number;
   level?: number | null;
@@ -357,6 +362,7 @@ export interface FingerEnrollment {
   fingerIndex?: number;
   template?: string;
   templateHash?: string;
+  algorithm?: string;
   consentGiven?: boolean;
 }
 

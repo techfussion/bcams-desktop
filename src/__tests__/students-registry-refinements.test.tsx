@@ -142,8 +142,11 @@ describe('Student Registry Refinements — Export, Truncation, SC Badge, and Act
       const editButtons = screen.getAllByTitle('Edit student details');
       expect(editButtons.length).toBeGreaterThan(0);
 
-      const progressionButtons = screen.getAllByTitle('Academic Progression & Course Enrollments');
+      const progressionButtons = screen.getAllByTitle(/Academic Progression/);
       expect(progressionButtons.length).toBeGreaterThan(0);
+
+      const courseEnrolButtons = screen.getAllByTitle('Course Enrolment');
+      expect(courseEnrolButtons.length).toBeGreaterThan(0);
 
       // Biometric Fingerprint Enrollment action button is removed
       expect(screen.queryByTitle('Biometric Fingerprint Enrollment')).toBeNull();

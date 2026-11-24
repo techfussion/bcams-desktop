@@ -51,7 +51,11 @@ export interface BcamsApi {
   // Courses
   getCourses(departmentId?: string, lecturerId?: string, academicSession?: string): Promise<Course[]>;
   getCourseOfferings(departmentId?: string, lecturerId?: string): Promise<CourseOffering[]>;
+  getCourseOfferingRoster(offeringId: string): Promise<CourseOfferingRoster>;
   getEligibleCoursesForStudent(studentId: string): Promise<CourseOffering[]>;
+  getStudentCourseEnrollments(studentId: string): Promise<CourseOffering[]>;
+  enrollStudentInCourse(offeringId: string, studentId: string, type?: 'CORE' | 'ELECTIVE'): Promise<any>;
+  unenrollStudentFromCourse(offeringId: string, studentId: string): Promise<any>;
   createCourse(course: Partial<Course>): Promise<Course>;
   updateCourse(id: string, updates: Partial<Course>): Promise<Course>;
   bulkImportCourses(records: any[]): Promise<{ importedCount: number; errors: any[] }>;
@@ -67,12 +71,13 @@ export interface BcamsApi {
   getStudent(id: string): Promise<Student>;
   createStudent(student: Partial<Student>): Promise<Student>;
   updateStudent(id: string, updates: Partial<Student>): Promise<Student>;
-  bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; errors: any[] }>;
+  bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; skippedCount?: number; skippedDuplicates?: number; errors: any[] }>;
   assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult>;
 
-  // Academic Enrollments
+  // Academic Enrollments & Progression
   getAcademicEnrollments(studentId?: string, departmentId?: string): Promise<AcademicEnrollment[]>;
   createAcademicEnrollment(enrollment: Partial<AcademicEnrollment>): Promise<AcademicEnrollment>;
+  recordProgression(data: { studentId: string; outcome: string; remarks?: string }): Promise<AcademicEnrollment>;
   updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment>;
 
   // Academic Sessions & Bulk Progression
@@ -371,6 +376,32 @@ export interface CreateDeviceEnrollmentCodePayload {
   locationLabel: string;
   scannerSerial?: string;
   departmentId?: string;
+}
+
+export interface CourseOfferingRosterItem {
+  studentId: string;
+  matricNumber: string;
+  fullName: string;
+  level: number;
+  attendedSessions: number;
+  totalEligibleSessions: number;
+  attendancePercentage: number;
+  attendanceRatio: number;
+  requiredPercentage: number;
+  isEligible: boolean;
+  deficitSessions: number;
+  statusTier: string;
+}
+
+export interface CourseOfferingRoster {
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  departmentName: string;
+  academicSession: string;
+  semester: number;
+  totalEnrolled: number;
+  roster: CourseOfferingRosterItem[];
 }
 
 export interface BackendDeviceEnrollmentCodeResponse {

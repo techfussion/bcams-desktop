@@ -103,16 +103,17 @@ describe('Biometric Enrollment and Management Tests (Batch 4)', () => {
     cleanup();
   });
 
-  it('renders Hardware Notice disclosing TemplateCacheManager software matching and macOS ARM block', async () => {
+  it('confirms inaccurate hardware notice is removed from enrollment interface', async () => {
     render(
       <MemoryRouter>
         <EnrollmentPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByText('darwin-arm64')).toBeDefined();
-    expect(screen.getByText('libzkfp')).toBeDefined();
-    expect(screen.getByText(/TemplateCacheManager/)).toBeDefined();
+    await waitFor(() => {
+      expect(screen.queryByText('darwin-arm64')).toBeNull();
+      expect(screen.queryByText('libzkfp')).toBeNull();
+    });
   });
 
   it('renders students and staff tables with correct personnel counts', async () => {
@@ -212,7 +213,7 @@ describe('Biometric Enrollment and Management Tests (Batch 4)', () => {
     });
   });
 
-  it('verifies explicit informed consent checkbox is rendered and required for saving biometric profile', async () => {
+  it('confirms consent banner and blocking checkbox are absent from enrollment modal', async () => {
     render(
       <MemoryRouter>
         <EnrollmentPage />
@@ -227,36 +228,22 @@ describe('Biometric Enrollment and Management Tests (Batch 4)', () => {
     fireEvent.click(manageButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText(/Explicit Biometric Informed Consent/i)).toBeDefined();
-      expect(screen.getByRole('checkbox', { name: /Explicit Biometric Informed Consent/i })).toBeDefined();
+      expect(screen.getByText(/Biometric Fingerprint Enrollment/i)).toBeDefined();
     });
 
-    const consentCheckbox = screen.getByRole('checkbox', { name: /Explicit Biometric Informed Consent/i });
-    // Initially unchecked for new enrollment
-    expect((consentCheckbox as HTMLInputElement).checked).toBe(false);
+    // Confirms consent banner was deliberately removed
+    expect(screen.queryByText(/Informed Consent/i)).toBeNull();
 
-    // Click Save without consent -> saveFingerEnrollment must NOT be called
-    const saveButton = screen.getByRole('button', { name: /Save Biometric Profile/i });
-    fireEvent.click(saveButton);
+    // Confirms no blocking checkbox is rendered
+    expect(screen.queryByRole('checkbox')).toBeNull();
 
-    expect(api.saveFingerEnrollment).not.toHaveBeenCalled();
-
-    // Now check consent
-    fireEvent.click(consentCheckbox);
-    expect((consentCheckbox as HTMLInputElement).checked).toBe(true);
-
-    // Now click Save -> saveFingerEnrollment should be called with consentGiven: true
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(api.saveFingerEnrollment).toHaveBeenCalledWith(
-        'per-stu-1',
-        expect.objectContaining({ consentGiven: true }),
-      );
-    });
+    // Verify finger capture button is enabled and ready without prior checkbox requirement
+    const rightMiddleBtn = screen.getByTitle(/Right Middle: Not enrolled. Click to capture./i);
+    expect(rightMiddleBtn).toBeDefined();
+    expect((rightMiddleBtn as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('enforces informed consent before scanner capture: finger buttons are disabled and capture cannot trigger without consent', async () => {
+  it('enforces enrollment-based consent: finger capture triggers directly on user selection and saves profile', async () => {
     const startCaptureSpy = vi.spyOn(scannerService, 'startCapture');
 
     render(
@@ -273,30 +260,27 @@ describe('Biometric Enrollment and Management Tests (Batch 4)', () => {
     fireEvent.click(manageButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText(/Explicit Biometric Informed Consent/i)).toBeDefined();
+      expect(screen.getByText(/Biometric Fingerprint Enrollment/i)).toBeDefined();
     });
 
-    const consentCheckbox = screen.getByRole('checkbox', { name: /Explicit Biometric Informed Consent/i });
-    expect((consentCheckbox as HTMLInputElement).checked).toBe(false);
-
-    // Verify finger capture button (Right Middle) is disabled while consent is unchecked
+    // Verify finger capture button (Right Middle) is immediately clickable
     const rightMiddleBtn = screen.getByTitle(/Right Middle: Not enrolled. Click to capture./i);
     expect(rightMiddleBtn).toBeDefined();
-    expect((rightMiddleBtn as HTMLButtonElement).disabled).toBe(true);
-
-    // Attempting to click finger button must NOT invoke scanner capture
-    fireEvent.click(rightMiddleBtn);
-    expect(startCaptureSpy).not.toHaveBeenCalled();
-
-    // Check consent agreement
-    fireEvent.click(consentCheckbox);
-    expect((consentCheckbox as HTMLInputElement).checked).toBe(true);
-
-    // Finger button is now enabled
     expect((rightMiddleBtn as HTMLButtonElement).disabled).toBe(false);
 
-    // Clicking finger button now triggers capture
+    // Clicking finger button directly triggers scanner capture
     fireEvent.click(rightMiddleBtn);
     expect(startCaptureSpy).toHaveBeenCalled();
+
+    // Click Save Biometric Profile
+    const saveButton = screen.getByRole('button', { name: /Save Biometric Profile/i });
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(api.saveFingerEnrollment).toHaveBeenCalledWith(
+        'per-stu-1',
+        expect.objectContaining({ consentGiven: true }),
+      );
+    });
   });
 });

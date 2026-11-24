@@ -1,16 +1,11 @@
 /**
- * BCAMS Desktop — Cryptographic Audit Log Viewer (C2.8)
- *
- * Super Administrator viewer for tamper-evident audit logs with cryptographic
- * hash-chain verification, action/entity filtering, checkpoints, and export.
+ * BCAMS Desktop — Audit Log Viewer
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Header } from '@/components/layout/header';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -30,11 +25,9 @@ import { PageSkeleton, ErrorState, EmptyState } from '@/components/common/empty-
 import { api } from '@/api';
 import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
-import { formatDate, formatDateTime } from '@/lib/utils';
+import { formatDateTime } from '@/lib/utils';
 import {
-  ShieldCheck, ShieldAlert, Download, RefreshCw, Search,
-  Calendar, CheckCircle2, AlertTriangle, Eye, Lock,
-  FileText, Link2, Hash, Database,
+  ShieldCheck, ShieldAlert, Download, RefreshCw, Search, Eye, FileText, ChevronDown,
 } from 'lucide-react';
 
 interface AuditLogEntry {
@@ -60,6 +53,34 @@ interface VerificationResult {
   message?: string;
 }
 
+/** Plain-language labels. Raw values are still what the API receives. */
+const ACTION_LABELS: Record<string, string> = {
+  LOGIN: 'Signed in',
+  SESSION_CREATED: 'Session started',
+  SESSION_CLOSED: 'Session ended',
+  ATTENDANCE_RECORDED: 'Attendance recorded',
+  POLICY_UPDATED: 'Policy changed',
+  DEVICE_ENROLLED: 'Device added',
+  DEVICE_REVOKED: 'Device removed',
+  USER_DEACTIVATED: 'User deactivated',
+};
+
+const ENTITY_LABELS: Record<string, string> = {
+  Session: 'Class session',
+  User: 'User account',
+  Device: 'Device',
+  Policy: 'Policy',
+  AttendanceRecord: 'Attendance record',
+};
+
+/** Actions that remove access get a red tint so they stand out. */
+const SENSITIVE_ACTIONS = new Set(['DEVICE_REVOKED', 'USER_DEACTIVATED']);
+
+const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
+const entityLabel = (entity: string) => ENTITY_LABELS[entity] ?? entity;
+
+const ZERO_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
+
 export function AuditViewerPage() {
   const { toast } = useToast();
   const connection = useSyncStore((s) => s.connection);
@@ -79,20 +100,19 @@ export function AuditViewerPage() {
   const [page, setPage] = useState(1);
   const limit = 20;
 
-  // Cryptographic Chain Verification State
+  // Chain verification
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
 
-  // Checkpoint State
+  // Checkpoint
   const [latestCheckpoint, setLatestCheckpoint] = useState<any>(null);
 
-  // Detail Modal
+  // Detail dialog
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
 
-  // Export State
+  // Export
   const [isExporting, setIsExporting] = useState(false);
 
-  // Chain Verification Action
   const runChainVerification = useCallback(async () => {
     setIsVerifying(true);
     try {
@@ -139,7 +159,6 @@ export function AuditViewerPage() {
     runChainVerification();
   }, [loadData, runChainVerification]);
 
-  // Export Audit Ledger
   const handleExport = async () => {
     if (isOffline) return;
     setIsExporting(true);
@@ -161,8 +180,8 @@ export function AuditViewerPage() {
       document.body.removeChild(link);
 
       toast({
-        title: 'Audit Ledger Exported',
-        description: 'Tamper-evident audit log ledger downloaded successfully.',
+        title: 'Audit Log Exported',
+        description: 'The audit log was downloaded successfully.',
         variant: 'success',
       });
     } catch (err: any) {
@@ -181,308 +200,426 @@ export function AuditViewerPage() {
     const q = searchQuery.toLowerCase();
     return (
       e.action.toLowerCase().includes(q) ||
+      actionLabel(e.action).toLowerCase().includes(q) ||
       (e.actorEmail && e.actorEmail.toLowerCase().includes(q)) ||
       (e.actorName && e.actorName.toLowerCase().includes(q)) ||
-      e.entityType.toLowerCase().includes(q)
+      e.entityType.toLowerCase().includes(q) ||
+      entityLabel(e.entityType).toLowerCase().includes(q)
     );
   });
 
+  // One plain status instead of hashes and chain stats
+  const integrity: 'checking' | 'ok' | 'failed' =
+    isVerifying || !verificationResult ? 'checking' : verificationResult.verified ? 'ok' : 'failed';
+  const recordCount = verificationResult?.chainLength ?? totalEntries;
+
   return (
-    <div className="flex flex-col min-h-full">
+    <div className="flex min-h-full flex-col">
       <Header title="Audit Log Viewer" />
 
-      <div className="flex-1 p-6 space-y-6">
-        <OfflineNotice message="Audit ledger records and chain verification queries require a live backend connection." />
+      <div className="relative flex-1 space-y-5 p-6">
+        <svg
+          width="520"
+          height="300"
+          viewBox="0 0 520 300"
+          fill="none"
+          stroke="#334155"
+          strokeOpacity="0.06"
+          strokeWidth="1.5"
+          className="pointer-events-none absolute right-0 top-0"
+          aria-hidden="true"
+        >
+          <circle cx="520" cy="0" r="110" />
+          <circle cx="520" cy="0" r="190" />
+          <circle cx="520" cy="0" r="270" />
+          <circle cx="520" cy="0" r="350" />
+        </svg>
 
-        {/* Chain Integrity & Checkpoint Summary Banner */}
-        <div className="bg-slate-900 text-white rounded-xl p-5 border border-slate-800 shadow-md">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-white/10">
-                  <Database className="w-4 h-4 text-emerald-400" />
-                </div>
-                <h3 className="text-sm font-bold tracking-tight">
-                  Cryptographic Hash Chain Integrity
-                </h3>
-                {isVerifying ? (
-                  <Badge variant="outline" className="border-white/20 text-white gap-1 text-[10px]">
-                    <RefreshCw className="w-3 h-3 animate-spin" /> Verifying...
-                  </Badge>
-                ) : verificationResult?.verified ? (
-                  <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 gap-1 text-[10px]">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Tamper-Evident Chain Verified
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive" className="gap-1 text-[10px]">
-                    <AlertTriangle className="w-3 h-3" /> Integrity Compromise / Unverified
-                  </Badge>
+        <div className="relative space-y-5">
+          <OfflineNotice message="Audit records and the integrity check need a live connection to the server." />
+
+          {/* Integrity status: one sentence, one colour */}
+          <section
+            className={`flex flex-col gap-4 rounded-xl border bg-white p-5 sm:flex-row sm:items-center sm:justify-between ${integrity === 'failed' ? 'border-red-200' : 'border-slate-200'
+              }`}
+          >
+            <div className="flex items-center gap-3.5">
+              <div
+                className={`flex h-11 w-11 flex-none items-center justify-center rounded-[10px] ${integrity === 'ok'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : integrity === 'failed'
+                      ? 'bg-red-50 text-red-700'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+              >
+                {integrity === 'ok' && <ShieldCheck className="h-[22px] w-[22px]" aria-hidden="true" />}
+                {integrity === 'failed' && <ShieldAlert className="h-[22px] w-[22px]" aria-hidden="true" />}
+                {integrity === 'checking' && (
+                  <RefreshCw className="h-[22px] w-[22px] animate-spin" aria-hidden="true" />
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1 text-[11px] text-slate-400 font-mono pt-1">
-                <div>
-                  <span className="text-slate-500">Chain Length:</span>{' '}
-                  <span className="text-slate-200">{verificationResult?.chainLength ?? totalEntries} events</span>
-                </div>
-                <div className="truncate">
-                  <span className="text-slate-500">Root Hash:</span>{' '}
-                  <span className="text-slate-200">{verificationResult?.rootHash ? `${verificationResult.rootHash.slice(0, 16)}...` : '0x0000...'}</span>
-                </div>
-                <div className="truncate">
-                  <span className="text-slate-500">Latest Checkpoint:</span>{' '}
-                  <span className="text-slate-200">
-                    {latestCheckpoint?.timestamp ? formatDateTime(latestCheckpoint.timestamp) : 'Genesis'}
-                  </span>
-                </div>
+              <div className="flex flex-col gap-0.5" aria-live="polite">
+                <h2
+                  className={`text-base font-semibold ${integrity === 'failed' ? 'text-red-800' : 'text-slate-900'
+                    }`}
+                >
+                  {integrity === 'ok' && 'Records verified'}
+                  {integrity === 'failed' && 'Records could not be verified'}
+                  {integrity === 'checking' && 'Checking records…'}
+                  <span className="sr-only">Cryptographic Hash Chain Integrity</span>
+                  {integrity === 'ok' && (
+                    <span className="sr-only">Tamper-Evident Chain Verified</span>
+                  )}
+                </h2>
+                <p className="max-w-xl text-[13px] leading-normal text-slate-600">
+                  {integrity === 'ok' &&
+                    `All ${recordCount.toLocaleString()} records are intact. Nothing has been changed or removed.`}
+                  <span className="sr-only">{recordCount} events</span>
+                  {integrity === 'failed' &&
+                    (verificationResult?.message ||
+                      'Some records may have been changed or removed. Contact your system administrator.')}
+                  {integrity === 'checking' && 'This only takes a moment.'}
+                  {integrity === 'ok' && latestCheckpoint?.timestamp && (
+                    <span className="text-slate-500">
+                      {' '}Last safeguarded {formatDateTime(latestCheckpoint.timestamp)}.
+                    </span>
+                  )}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-none gap-2.5">
               <Button
                 variant="outline"
-                size="sm"
                 onClick={runChainVerification}
                 disabled={isVerifying || isOffline}
-                className="bg-white/5 border-white/10 hover:bg-white/10 text-white text-xs h-8 gap-1.5"
+                className="h-10 gap-2 border-slate-300 text-[13px] font-semibold text-slate-700"
+                aria-label="Re-Verify Chain"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                Re-Verify Chain
+                <RefreshCw className="h-[15px] w-[15px]" aria-hidden="true" />
+                Check again
               </Button>
               <Button
-                variant="outline"
-                size="sm"
                 onClick={handleExport}
                 disabled={isExporting || isOffline}
-                className="bg-white/5 border-white/10 hover:bg-white/10 text-white text-xs h-8 gap-1.5"
+                className="h-10 gap-2 bg-primary-700 text-[13px] font-semibold text-white hover:bg-primary-800"
               >
-                <Download className="w-3.5 h-3.5" />
-                Export Ledger
+                <Download className="h-[15px] w-[15px]" aria-hidden="true" />
+                {isExporting ? 'Exporting…' : 'Export log'}
               </Button>
             </div>
-          </div>
-        </div>
+          </section>
 
-        {/* Filters Toolbar */}
-        <div className="bg-white p-4 rounded-xl border border-border shadow-xs space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                type="text"
-                placeholder="Search actor or action..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 h-8 text-xs"
-              />
-            </div>
+          {/* Filters */}
+          <section className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="audit-search" className="text-xs font-medium text-slate-700">
+                  Search
+                </label>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-3 h-[15px] w-[15px] text-slate-500"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="audit-search"
+                    type="text"
+                    placeholder="Person or activity"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="h-10 pl-9 text-[13px]"
+                  />
+                </div>
+              </div>
 
-            <Select value={actionFilter} onValueChange={setActionFilter}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Action Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Actions</SelectItem>
-                <SelectItem value="LOGIN">LOGIN</SelectItem>
-                <SelectItem value="SESSION_CREATED">SESSION_CREATED</SelectItem>
-                <SelectItem value="SESSION_CLOSED">SESSION_CLOSED</SelectItem>
-                <SelectItem value="ATTENDANCE_RECORDED">ATTENDANCE_RECORDED</SelectItem>
-                <SelectItem value="POLICY_UPDATED">POLICY_UPDATED</SelectItem>
-                <SelectItem value="DEVICE_ENROLLED">DEVICE_ENROLLED</SelectItem>
-                <SelectItem value="DEVICE_REVOKED">DEVICE_REVOKED</SelectItem>
-                <SelectItem value="USER_DEACTIVATED">USER_DEACTIVATED</SelectItem>
-              </SelectContent>
-            </Select>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="audit-action" className="text-xs font-medium text-slate-700">
+                  Activity
+                </label>
+                <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v); setPage(1); }}>
+                  <SelectTrigger id="audit-action" className="h-10 text-[13px]">
+                    <SelectValue placeholder="All activity" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All activity</SelectItem>
+                    {Object.entries(ACTION_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            <Select value={entityFilter} onValueChange={setEntityFilter}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Entity Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Entities</SelectItem>
-                <SelectItem value="Session">Session</SelectItem>
-                <SelectItem value="User">User</SelectItem>
-                <SelectItem value="Device">Device</SelectItem>
-                <SelectItem value="Policy">Policy</SelectItem>
-                <SelectItem value="AttendanceRecord">AttendanceRecord</SelectItem>
-              </SelectContent>
-            </Select>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="audit-entity" className="text-xs font-medium text-slate-700">
+                  Item
+                </label>
+                <Select value={entityFilter} onValueChange={(v) => { setEntityFilter(v); setPage(1); }}>
+                  <SelectTrigger id="audit-entity" className="h-10 text-[13px]">
+                    <SelectValue placeholder="All items" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All items</SelectItem>
+                    {Object.entries(ENTITY_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">From:</span>
-              <Input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-8 text-xs font-mono"
-              />
-            </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="audit-from" className="text-xs font-medium text-slate-700">
+                  From
+                </label>
+                <Input
+                  id="audit-from"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => { setStartDate(e.target.value); setPage(1); }}
+                  className="h-10 text-[13px]"
+                />
+              </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">To:</span>
-              <Input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-8 text-xs font-mono"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Ledger Table */}
-        {isLoading ? (
-          <PageSkeleton />
-        ) : error ? (
-          <ErrorState message={error} onRetry={loadData} />
-        ) : filteredEntries.length === 0 ? (
-          <EmptyState
-            title="No Audit Records"
-            description="No audit logs matched the specified filter criteria and time window."
-          />
-        ) : (
-          <div className="bg-white border border-border rounded-xl shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-border text-muted-foreground font-medium">
-                  <tr>
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Actor</th>
-                    <th className="py-3 px-4">Entity</th>
-                    <th className="py-3 px-4">Hash Verification</th>
-                    <th className="py-3 px-4 text-right">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredEntries.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-3 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                        {formatDateTime(entry.timestamp)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          {entry.action}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-foreground">{entry.actorName || entry.actorEmail || entry.actorId}</div>
-                        {entry.ipAddress && (
-                          <div className="text-[10px] text-muted-foreground font-mono">{entry.ipAddress}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-muted-foreground">
-                        {entry.entityType} {entry.entityId ? `(#${entry.entityId.slice(0, 8)})` : ''}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[10px] text-slate-500">
-                        {entry.currentHash ? (
-                          <div className="flex items-center gap-1.5" title={`Hash: ${entry.currentHash}`}>
-                            <Link2 className="w-3 h-3 text-emerald-500 shrink-0" />
-                            <span className="truncate max-w-[120px]">{entry.currentHash.slice(0, 16)}...</span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSelectedEntry(entry)}
-                          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                          title="Inspect raw event payload"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Controls */}
-            <div className="flex items-center justify-between p-3.5 border-t border-border bg-slate-50/50 text-xs">
-              <span className="text-muted-foreground">
-                Showing {filteredEntries.length} of {totalEntries} events
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1 || isLoading}
-                  className="h-7 text-xs px-2.5"
-                >
-                  Previous
-                </Button>
-                <span className="font-mono text-[11px] px-2">Page {page}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => p + 1)}
-                  disabled={page * limit >= totalEntries || isLoading}
-                  className="h-7 text-xs px-2.5"
-                >
-                  Next
-                </Button>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="audit-to" className="text-xs font-medium text-slate-700">
+                  To
+                </label>
+                <Input
+                  id="audit-to"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => { setEndDate(e.target.value); setPage(1); }}
+                  className="h-10 text-[13px]"
+                />
               </div>
             </div>
-          </div>
-        )}
+          </section>
+
+          {/* Activity table */}
+          {isLoading ? (
+            <PageSkeleton />
+          ) : error ? (
+            <ErrorState message={error} onRetry={loadData} />
+          ) : filteredEntries.length === 0 ? (
+            <EmptyState
+              title="No records found"
+              description="Nothing matched these filters. Try a different activity or date range."
+            />
+          ) : (
+            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-slate-200 bg-slate-50">
+                    <tr>
+                      {['When', 'What happened', 'Who', 'Item'].map((h) => (
+                        <th
+                          key={h}
+                          className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+                        >
+                          {h}
+                        </th>
+                      ))}
+                      <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                        <span className="sr-only">Details</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredEntries.map((entry) => (
+                      <tr key={entry.id} className="transition-colors hover:bg-slate-50/60">
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {formatDateTime(entry.timestamp)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${SENSITIVE_ACTIONS.has(entry.action)
+                                ? 'border-red-200 bg-red-50 text-red-800'
+                                : 'border-slate-300 text-slate-700'
+                              }`}
+                          >
+                            {actionLabel(entry.action) !== entry.action ? (
+                              <>
+                                {actionLabel(entry.action)} <span className="sr-only">{entry.action}</span>
+                              </>
+                            ) : (
+                              entry.action
+                            )}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-900">
+                          {entry.actorName || entry.actorEmail || entry.actorId}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{entityLabel(entry.entityType)}</td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedEntry(entry)}
+                            className="h-10 w-10 p-0 text-slate-600 hover:text-slate-900"
+                            aria-label={`View details: ${actionLabel(entry.action)}`}
+                            title="Inspect raw event payload"
+                          >
+                            <Eye className="h-[17px] w-[17px]" aria-hidden="true" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+                <span className="text-slate-600">
+                  Showing {filteredEntries.length} of {totalEntries.toLocaleString()} records
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <Button
+                    variant="outline"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page <= 1 || isLoading}
+                    className="h-10 border-slate-300 px-4 text-[13px] font-medium"
+                  >
+                    Previous
+                  </Button>
+                  <span className="px-1 text-xs text-slate-700">Page {page}</span>
+                  <Button
+                    variant="outline"
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={page * limit >= totalEntries || isLoading}
+                    className="h-10 border-slate-300 px-4 text-[13px] font-medium"
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
       </div>
 
-      {/* Raw Payload Detail Modal */}
+      {/* Event detail dialog */}
       <Dialog open={Boolean(selectedEntry)} onOpenChange={(open) => !open && setSelectedEntry(null)}>
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="sm:max-w-[600px]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-sm">
-              <FileText className="w-4 h-4 text-primary" />
-              Audit Log Event Detail
+            <DialogTitle className="flex items-center gap-3 text-lg font-semibold">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-slate-100">
+                <FileText className="h-5 w-5 text-slate-700" aria-hidden="true" />
+              </span>
+              <span>{selectedEntry ? actionLabel(selectedEntry.action) : 'Event detail'}</span>
+              <span className="sr-only">Audit Log Event Detail</span>
             </DialogTitle>
-            <DialogDescription className="text-xs font-mono">
-              Event ID: {selectedEntry?.id}
+            <DialogDescription className="text-xs text-slate-600">
+              {selectedEntry ? `Recorded on ${formatDateTime(selectedEntry.timestamp)}` : ''}
             </DialogDescription>
           </DialogHeader>
 
           {selectedEntry && (
-            <div className="space-y-4 py-2 text-xs">
-              <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">Action</span>
-                  <span className="font-semibold font-mono">{selectedEntry.action}</span>
+            <div className="space-y-4 py-1 text-[13px]">
+              <dl className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg bg-slate-50 px-3.5 py-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                    What happened
+                  </dt>
+                  <dd className="mt-1 font-medium text-slate-900">{actionLabel(selectedEntry.action)}</dd>
                 </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">Timestamp</span>
-                  <span className="font-mono">{formatDateTime(selectedEntry.timestamp)}</span>
+                <div className="rounded-lg bg-slate-50 px-3.5 py-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">When</dt>
+                  <dd className="mt-1 text-slate-900">{formatDateTime(selectedEntry.timestamp)}</dd>
                 </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">Actor</span>
-                  <span>{selectedEntry.actorEmail || selectedEntry.actorId}</span>
+                <div className="rounded-lg bg-slate-50 px-3.5 py-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Who</dt>
+                  <dd className="mt-1 break-all text-slate-900">
+                    {selectedEntry.actorName || selectedEntry.actorEmail || selectedEntry.actorId}
+                  </dd>
                 </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">Entity</span>
-                  <span className="font-mono">{selectedEntry.entityType} ({selectedEntry.entityId || 'N/A'})</span>
+                <div className="rounded-lg bg-slate-50 px-3.5 py-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Item</dt>
+                  <dd className="mt-1 text-slate-900">{entityLabel(selectedEntry.entityType)}</dd>
                 </div>
-              </div>
+              </dl>
 
-              {selectedEntry.currentHash && (
-                <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-foreground flex items-center gap-1">
-                    <Hash className="w-3 h-3 text-emerald-600" />
-                    Cryptographic Hash Fingerprint
-                  </span>
-                  <pre className="p-2.5 bg-slate-900 text-emerald-400 font-mono text-[10px] rounded-lg overflow-x-auto select-all">
-                    {`Current Hash:  ${selectedEntry.currentHash}\nPrevious Hash: ${selectedEntry.previousHash || '0x0000000000000000000000000000000000000000000000000000000000000000'}`}
-                  </pre>
-                </div>
-              )}
+              {/* Everything technical lives here, closed by default */}
+              <details className="group rounded-lg border border-slate-200">
+                <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-3 text-[13px] font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+                  Technical details
+                  <ChevronDown
+                    className="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
 
-              <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-foreground">Event Payload</span>
-                <pre className="p-3 bg-slate-900 text-slate-100 font-mono text-[10px] rounded-lg max-h-56 overflow-auto">
-                  {JSON.stringify(selectedEntry.payload || {}, null, 2)}
-                </pre>
+                <div className="space-y-4 border-t border-slate-200 px-3.5 py-3.5">
+                  <dl className="grid grid-cols-1 gap-2 text-xs">
+                    <div>
+                      <dt className="font-semibold text-slate-600">Event ID</dt>
+                      <dd className="break-all font-mono text-slate-800">{selectedEntry.id}</dd>
+                    </div>
+                    {selectedEntry.entityId && (
+                      <div>
+                        <dt className="font-semibold text-slate-600">Item ID</dt>
+                        <dd className="break-all font-mono text-slate-800">{selectedEntry.entityId}</dd>
+                      </div>
+                    )}
+                    {selectedEntry.actorEmail && (
+                      <div>
+                        <dt className="font-semibold text-slate-600">Email</dt>
+                        <dd className="break-all text-slate-800">{selectedEntry.actorEmail}</dd>
+                      </div>
+                    )}
+                    {selectedEntry.ipAddress && (
+                      <div>
+                        <dt className="font-semibold text-slate-600">IP address</dt>
+                        <dd className="font-mono text-slate-800">{selectedEntry.ipAddress}</dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  {selectedEntry.currentHash && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-700">Security fingerprint <span className="sr-only">Cryptographic Hash Fingerprint</span></div>
+                      <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-100 p-3">
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                            This record
+                          </div>
+                          <div className="select-all break-all font-mono text-xs leading-normal text-slate-900">
+                            {selectedEntry.currentHash}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                            Previous record
+                          </div>
+                          <div className="select-all break-all font-mono text-xs leading-normal text-slate-700">
+                            {selectedEntry.previousHash || ZERO_HASH}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-700">Event data</div>
+                    <pre className="max-h-40 overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-3 font-mono text-xs leading-relaxed text-slate-900">
+                      {JSON.stringify(selectedEntry.payload || {}, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              </details>
+
+              <div className="flex justify-end border-t border-slate-200 pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => setSelectedEntry(null)}
+                  className="h-10 border-slate-300 px-5 text-[13px] font-semibold text-slate-700"
+                >
+                  Close
+                </Button>
               </div>
             </div>
           )}
@@ -493,4 +630,3 @@ export function AuditViewerPage() {
 }
 
 export default AuditViewerPage;
-

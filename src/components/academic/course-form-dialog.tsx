@@ -24,10 +24,11 @@ const courseSchema = z.object({
     .min(3, 'Course code is required')
     .regex(/^[A-Z]{3,4}\s?[0-9]{3,4}[A-Z]?$/i, 'Course code format should be e.g. CSC 301 or CSC 1305'),
   title: z.string().min(3, 'Course title must be at least 3 characters'),
-  creditUnits: z.number().int().min(1).max(6),
+  creditUnits: z.number().int().min(1).max(12),
   departmentId: z.string().min(1, 'Please select a department'),
-  level: z.number().int().min(100).max(600),
+  level: z.number().int().min(100).max(900),
   semester: z.union([z.literal('1'), z.literal('2'), z.literal('harmattan'), z.literal('rain')]),
+  isGeneral: z.boolean().default(false),
 });
 
 interface CourseFormDialogProps {
@@ -49,6 +50,7 @@ export function CourseFormDialog({
   const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
   const [level, setLevel] = useState(300);
   const [semester, setSemester] = useState<'1' | '2'>('1');
+  const [isGeneral, setIsGeneral] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -71,6 +73,7 @@ export function CourseFormDialog({
         departmentId,
         level,
         semester,
+        isGeneral,
       });
 
       const dept = departments.find((d) => d.id === validated.departmentId);
@@ -84,12 +87,13 @@ export function CourseFormDialog({
         departmentName: dept?.name || 'Computer Science',
         level: validated.level,
         semester: validated.semester === '2' || validated.semester === 'rain' ? 2 : 1,
-        isGeneral: false,
+        isGeneral: validated.isGeneral,
       };
 
       await onSubmit(newCourse);
       setCode('');
       setTitle('');
+      setIsGeneral(false);
       onOpenChange(false);
     } catch (err: any) {
       if (err instanceof z.ZodError) {
@@ -237,6 +241,24 @@ export function CourseFormDialog({
                     <SelectItem value="2">Second Semester</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div className="flex items-start space-x-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <input
+                type="checkbox"
+                id="isGeneralCourse"
+                checked={isGeneral}
+                onChange={(e) => setIsGeneral(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 text-primary focus:ring-primary h-4 w-4"
+              />
+              <div className="space-y-0.5">
+                <label htmlFor="isGeneralCourse" className="text-xs font-semibold text-foreground cursor-pointer">
+                  General Institutional Course (GST / Institutional Requirement)
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Mark as an institution-wide general course taken across departments rather than departmental-only.
+                </p>
               </div>
             </div>
           </div>

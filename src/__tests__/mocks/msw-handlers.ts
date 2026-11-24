@@ -648,6 +648,11 @@ export const handlers = [
     return HttpResponse.json(offerings);
   }),
 
+  http.get(`${BASE_URL}/course-offerings/:id/roster`, async ({ params }) => {
+    const roster = await mockApi.getCourseOfferingRoster(params.id as string);
+    return HttpResponse.json(roster);
+  }),
+
   http.post(`${BASE_URL}/courses`, async ({ request }) => {
     const body = (await request.json()) as Partial<Course>;
     const created = await mockApi.createCourse(body);

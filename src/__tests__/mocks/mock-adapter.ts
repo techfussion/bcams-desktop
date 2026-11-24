@@ -356,6 +356,73 @@ export const mockApi: BcamsApi = {
     return eligible.length > 0 ? eligible : mockCourseOfferings;
   },
 
+  async getStudentCourseEnrollments(studentId: string) {
+    return this.getEligibleCoursesForStudent(studentId);
+  },
+
+  async getCourseOfferingRoster(offeringId: string) {
+    const offering = mockCourseOfferings.find(co => co.id === offeringId);
+    if (!offering) throw new Error(`Course offering ${offeringId} not found`);
+
+    const courseSessions = sessionsStore.filter(s =>
+      s.courseOfferingId === offering.id || s.courseCode === offering.courseCode
+    );
+    const totalEligibleSessions = courseSessions.length;
+    const requiredPercentage = offering.departmentId === 'dept-cs' ? 80 : 70;
+
+    const enrolledStudents = studentsStore.filter(s => s.departmentId === offering.departmentId);
+
+    const roster = enrolledStudents.map(s => {
+      const studentAttended = mockAttendanceEvents.filter((ae: AttendanceEvent) =>
+        ae.studentId === s.id &&
+        courseSessions.some(cs => cs.id === ae.sessionId)
+      ).length;
+
+      const attendancePercentage = totalEligibleSessions > 0
+        ? Math.round((studentAttended / totalEligibleSessions) * 100)
+        : 0;
+      const isEligible = totalEligibleSessions > 0 && attendancePercentage >= requiredPercentage;
+
+      return {
+        studentId: s.id,
+        matricNumber: s.matricNumber,
+        fullName: s.fullName,
+        level: s.currentLevel || s.level || 100,
+        attendedSessions: studentAttended,
+        totalEligibleSessions,
+        attendancePercentage,
+        attendanceRatio: totalEligibleSessions > 0 ? studentAttended / totalEligibleSessions : 0,
+        requiredPercentage,
+        isEligible,
+        deficitSessions: 0,
+        statusTier: isEligible ? 'GOOD' : 'CRITICAL',
+      };
+    });
+
+    return {
+      courseOfferingId: offering.id,
+      courseCode: offering.courseCode,
+      courseTitle: offering.courseTitle,
+      departmentName: offering.departmentName,
+      academicSession: offering.academicSession,
+      semester: offering.semester,
+      totalEnrolled: roster.length,
+      roster,
+    };
+  },
+
+  async enrollStudentInCourse(offeringId: string, studentId: string, _type: 'CORE' | 'ELECTIVE' = 'CORE') {
+    await delay(100);
+    const offering = mockCourseOfferings.find(co => co.id === offeringId);
+    if (!offering) throw new Error(`Course offering ${offeringId} not found`);
+    return { success: true, offeringId, studentId };
+  },
+
+  async unenrollStudentFromCourse(offeringId: string, studentId: string) {
+    await delay(100);
+    return { success: true, offeringId, studentId };
+  },
+
   async createCourse(course: Partial<Course>) {
     await delay(150);
     const newCourse: Course = {
@@ -409,11 +476,21 @@ export const mockApi: BcamsApi = {
         c => c.code.trim().toUpperCase() === code
       );
       if (existing) {
-        errors.push({
-          row,
-          identifier: code,
-          reason: `Course with code "${code}" already exists in curriculum.`,
-        });
+        if (existing.semester === Number(record.semester)) {
+          errors.push({
+            row,
+            identifier: code,
+            reason: `Course with code "${code}" already exists in curriculum.`,
+          });
+          continue;
+        }
+        existing.title = title;
+        if (record.creditUnits || record.unit) existing.creditUnits = Number(record.creditUnits || record.unit);
+        if (record.level !== undefined) existing.level = Number(record.level);
+        if (record.semester !== undefined) existing.semester = Number(record.semester);
+        if (record.isGeneral !== undefined) existing.isGeneral = Boolean(record.isGeneral);
+        existing.isOfferedInSession = true;
+        importedCount++;
         continue;
       }
 
@@ -606,6 +683,7 @@ export const mockApi: BcamsApi = {
     await delay(400);
     let importedCount = 0;
     let updatedEnrollments = 0;
+    let skippedCount = 0;
     const errors: any[] = [];
 
     for (const record of records) {
@@ -617,40 +695,9 @@ export const mockApi: BcamsApi = {
       const existingIndex = studentsStore.findIndex(s => s.matricNumber.trim().toLowerCase() === record.matricNumber.trim().toLowerCase());
 
       if (existingIndex >= 0) {
-        // Update existing student academic progression without corrupting past enrollment
-        const existing = studentsStore[existingIndex];
-        const newLevel = record.level ? Number(record.level) : (existing.currentLevel || existing.level || 100);
-        const newSession = record.academicSession || existing.currentSession || existing.academicSession || '2026/2027';
-        const prog = existing.currentProgramme || existing.programme || 'Computer Science';
-
-        studentsStore[existingIndex] = {
-          ...existing,
-          currentLevel: newLevel,
-          currentSession: newSession,
-          level: newLevel,
-          academicSession: newSession,
-          updatedAt: new Date().toISOString(),
-        };
-
-        // Add new academic enrollment entry
-        academicEnrollmentsStore.unshift({
-          id: `ae-${existing.id}-${Date.now().toString(36)}`,
-          studentId: existing.id,
-          studentName: existing.fullName,
-          matricNumber: existing.matricNumber,
-          academicSession: newSession,
-          departmentId: existing.departmentId,
-          departmentName: existing.departmentName,
-          programme: prog,
-          level: newLevel,
-          semester: record.semester ? Number(record.semester) : 1,
-          status: 'active',
-          enrolledCourses: [],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-
-        updatedEnrollments++;
+        // B1 Invariant: re-importing an existing student does not mutate level or enrollment.
+        // It is skipped with clear skip reason.
+        skippedCount++;
       } else {
         // Create new student
         const newSession = record.academicSession || '2026/2027';
@@ -701,7 +748,7 @@ export const mockApi: BcamsApi = {
       }
     }
 
-    return { importedCount, updatedEnrollments, errors };
+    return { importedCount, updatedEnrollments, skippedCount, skippedDuplicates: skippedCount, errors };
   },
 
   async assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult> {
@@ -747,27 +794,110 @@ export const mockApi: BcamsApi = {
     if (departmentId) {
       list = list.filter(ae => ae.departmentId === departmentId);
     }
-    return list;
+
+    // Compute sequence (1, 2, 3...) per student and ensure only latest shows active
+    const byStudent = new Map<string, AcademicEnrollment[]>();
+    for (const item of list) {
+      if (!byStudent.has(item.studentId)) byStudent.set(item.studentId, []);
+      byStudent.get(item.studentId)!.push(item);
+    }
+
+    const result: AcademicEnrollment[] = [];
+    for (const [, sList] of byStudent.entries()) {
+      sList.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      sList.forEach((e, idx) => {
+        const isLatest = idx === sList.length - 1;
+        result.push({
+          ...e,
+          sequence: idx + 1,
+          status: isLatest ? e.status : (e.status === 'active' ? 'completed' : e.status),
+          outcome: e.outcome || (e.status === 'completed' ? 'PROMOTED' : e.status === 'repeating' ? 'REPEATED' : e.status === 'graduated' ? 'GRADUATED' : null),
+        });
+      });
+    }
+
+    return result.sort((a, b) => (b.sequence || 0) - (a.sequence || 0));
   },
 
-  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment>) {
+  async recordProgression(data: { studentId: string; outcome: string; remarks?: string }) {
+    return this.createAcademicEnrollment(data);
+  },
+
+  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment> | any) {
     await delay(150);
+    const student = studentsStore.find(s => s.id === enrollment.studentId);
+    const activeSession = '2026/2027';
+
+    let nextLevel = enrollment.level || student?.currentLevel || student?.level || 100;
+    let newStatus: any = 'active';
+    let closedStatus: any = 'completed';
+    let closedOutcome = 'PROMOTED';
+    let isGraduating = false;
+
+    if (enrollment.outcome) {
+      const outcomeNorm = String(enrollment.outcome).toLowerCase();
+      const currLvl = student?.currentLevel || student?.level || 100;
+      const finalLvl = 400;
+
+      // Rejection check: reject if current active session is active session
+      const currentActive = academicEnrollmentsStore.find(ae => ae.studentId === enrollment.studentId && ae.status === 'active');
+      if (currentActive && currentActive.academicSession === activeSession) {
+        throw new Error('already enrolled in this session');
+      }
+
+      if (outcomeNorm === 'promote' || outcomeNorm === 'promoted') {
+        if (currLvl >= finalLvl) {
+          nextLevel = currLvl;
+          isGraduating = true;
+          closedStatus = 'completed';
+          closedOutcome = 'GRADUATED';
+          newStatus = 'completed';
+        } else {
+          nextLevel = currLvl + 100;
+          closedStatus = 'completed';
+          closedOutcome = 'PROMOTED';
+        }
+      } else if (outcomeNorm === 'repeat' || outcomeNorm === 'repeated') {
+        nextLevel = currLvl;
+        closedStatus = 'repeating';
+        closedOutcome = 'REPEATED';
+      } else if (outcomeNorm === 'graduated' || outcomeNorm === 'graduate') {
+        nextLevel = currLvl;
+        isGraduating = true;
+        closedStatus = 'completed';
+        closedOutcome = 'GRADUATED';
+        newStatus = 'completed';
+      }
+    }
+
+    // Close previous active enrollments (at most one active enrollment)
+    for (const ae of academicEnrollmentsStore) {
+      if (ae.studentId === enrollment.studentId && ae.status === 'active') {
+        ae.status = closedStatus;
+        ae.outcome = closedOutcome;
+        if (enrollment.remarks) ae.remarks = enrollment.remarks;
+        ae.updatedAt = new Date().toISOString();
+      }
+    }
+
     const newEnrollment: AcademicEnrollment = {
       id: `ae-${Date.now().toString(36)}`,
       studentId: enrollment.studentId || '',
-      studentName: enrollment.studentName || '',
-      matricNumber: enrollment.matricNumber || '',
-      academicSession: enrollment.academicSession || '2026/2027',
-      departmentId: enrollment.departmentId || 'dept-cs',
-      departmentName: enrollment.departmentName || 'Computer Science',
-      programme: enrollment.programme || 'B.Sc. Computer Science',
-      level: enrollment.level || 100,
-      semester: enrollment.semester || 1,
-      status: enrollment.status || 'active',
+      studentName: student?.fullName || enrollment.studentName || '',
+      matricNumber: student?.matricNumber || enrollment.matricNumber || '',
+      academicSession: enrollment.academicSession || activeSession,
+      departmentId: student?.departmentId || enrollment.departmentId || 'dept-cs',
+      departmentName: student?.departmentName || enrollment.departmentName || 'Computer Science',
+      programme: student?.currentProgramme || student?.programme || enrollment.programme || 'B.Sc. Computer Science',
+      level: nextLevel,
+      status: isGraduating ? 'completed' : newStatus,
+      outcome: isGraduating ? 'GRADUATED' : null,
+      remarks: enrollment.remarks || null,
       enrolledCourses: enrollment.enrolledCourses || [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+
     academicEnrollmentsStore.unshift(newEnrollment);
 
     // Update student's denormalized current fields
@@ -775,13 +905,17 @@ export const mockApi: BcamsApi = {
     if (sIdx >= 0) {
       studentsStore[sIdx] = {
         ...studentsStore[sIdx],
-        currentLevel: newEnrollment.level,
+        currentLevel: nextLevel,
         currentSession: newEnrollment.academicSession,
-        level: newEnrollment.level,
+        level: nextLevel,
+        status: isGraduating ? 'graduated' : 'active',
         academicSession: newEnrollment.academicSession,
         updatedAt: new Date().toISOString(),
       };
     }
+
+    const studentEnrollments = academicEnrollmentsStore.filter(ae => ae.studentId === newEnrollment.studentId);
+    newEnrollment.sequence = studentEnrollments.length;
 
     return newEnrollment;
   },

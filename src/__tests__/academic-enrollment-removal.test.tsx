@@ -76,8 +76,8 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
         expect(screen.getByText('Student Registry')).toBeTruthy();
       });
 
-      // Find the Progression & Course History action button on student rows
-      const progressionButtons = screen.getAllByTitle('Academic Progression & Course Enrollments');
+      // Find the Progression action button on student rows
+      const progressionButtons = screen.getAllByTitle(/Academic Progression/);
       expect(progressionButtons.length).toBeGreaterThan(0);
 
       // Click to open progression modal
@@ -88,7 +88,6 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
         expect(screen.getByText('Academic Progression & Course History')).toBeTruthy();
         expect(screen.getByText('Academic Progression Sequence')).toBeTruthy();
         expect(screen.getByText('Record Academic Progression')).toBeTruthy();
-        expect(screen.getByText(/Active Course Enrollments/i)).toBeTruthy();
       });
     });
 

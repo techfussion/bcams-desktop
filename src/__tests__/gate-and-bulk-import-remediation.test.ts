@@ -159,9 +159,10 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
       expect(created?.enrolledFingers).toBe(0);
     });
 
-    it('updates academic progression for existing students without duplicating identities', async () => {
+    it('skips existing students without mutating level or duplicating identities (B1 invariant)', async () => {
       const existingStudents = await api.getStudents();
       const existing = existingStudents[0];
+      const previousLevel = existing.currentLevel || existing.level;
 
       const records = [
         {
@@ -176,14 +177,15 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
       const initialCount = (await api.getStudents()).length;
       const result = await api.bulkImportStudents(records);
 
-      expect(result.updatedEnrollments).toBe(1);
+      expect(result.updatedEnrollments).toBe(0);
+      expect(result.skippedCount).toBe(1);
       const afterCount = (await api.getStudents()).length;
       // Person identity count must NOT increase
       expect(afterCount).toBe(initialCount);
 
-      // Progression must be updated
+      // Student level must NOT be mutated by re-import
       const updated = (await api.getStudents()).find(s => s.matricNumber === existing.matricNumber);
-      expect(updated?.currentLevel).toBe(400);
+      expect(updated?.currentLevel || updated?.level).toBe(previousLevel);
     });
 
     it('rejects invalid rows missing required identifier or name', async () => {

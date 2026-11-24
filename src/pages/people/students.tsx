@@ -19,9 +19,9 @@ import { useToast } from '@/hooks';
 import { canManageStudents } from '@/lib/permissions';
 import { generateCSV, downloadCSV } from '@/domain';
 import { BulkImportDialog } from '@/components/common/bulk-import-dialog';
-import type { Student, Department, AcademicEnrollment, AcademicSession, Course, CourseEnrollment } from '@/types';
+import type { Student, Department, AcademicEnrollment, AcademicSession, Course, CourseEnrollment, CourseOffering } from '@/types';
 import {
-  Plus, Upload, Download, Search, Building2, Edit2, History
+  Plus, Upload, Download, Search, Building2, Edit2, History, BookOpen, Trash2
 } from 'lucide-react';
 
 const statusVariants: Record<string, 'success' | 'warning' | 'muted' | 'destructive'> = {
@@ -32,10 +32,10 @@ const statusVariants: Record<string, 'success' | 'warning' | 'muted' | 'destruct
   suspended: 'destructive',
 };
 
-const SAMPLE_STUDENT_CSV = "Matriculation Number,Full Name,Level,Department Code,Programme,Academic Session\n" +
-  "CSC/2026/0101,Chinedu Joseph Okafor,200,CSC,B.Sc. Computer Science,2026/2027\n" +
-  "CSC/2026/0102,Zainab Aliyu,300,CSC,B.Sc. Computer Science,2026/2027\n" +
-  "CSC/2026/0045,Amina Ibrahim,200,CSC,B.Sc. Computer Science,2026/2027";
+const SAMPLE_STUDENT_CSV = "Matriculation Number,Full Name,Level,Department Code,Programme,Email,Phone\n" +
+  "CSC/2026/0101,Chinedu Joseph Okafor,200,CSC,B.Sc. Computer Science,chinedu.okafor@institution.edu.ng,08012345678\n" +
+  "CSC/2026/0102,Zainab Aliyu,300,CSC,B.Sc. Computer Science,zainab.aliyu@institution.edu.ng,08098765432\n" +
+  "CSC/2026/0045,Amina Ibrahim,200,CSC,B.Sc. Computer Science,amina.ibrahim@institution.edu.ng,08087654321";
 
 export function StudentsPage() {
   const navigate = useNavigate();
@@ -66,18 +66,24 @@ export function StudentsPage() {
   const [editStatus, setEditStatus] = useState<string>('active');
   const [isUpdatingStudent, setIsUpdatingStudent] = useState(false);
 
-  // Progression & Course Enrollment State
+  // Academic Progression Modal State
   const [isProgressionModalOpen, setIsProgressionModalOpen] = useState(false);
   const [studentForProgression, setStudentForProgression] = useState<Student | null>(null);
   const [studentEnrollments, setStudentEnrollments] = useState<AcademicEnrollment[]>([]);
   const [isLoadingEnrollments, setIsLoadingEnrollments] = useState(false);
   const [academicSessions, setAcademicSessions] = useState<AcademicSession[]>([]);
-  const [newProgSession, setNewProgSession] = useState('2026/2027');
-  const [newProgLevel, setNewProgLevel] = useState('300');
-  const [newProgSemester, setNewProgSemester] = useState('1');
+  const [progOutcome, setProgOutcome] = useState<'promote' | 'repeat' | 'graduated'>('promote');
+  const [progRemarks, setProgRemarks] = useState('');
   const [isAddingProgression, setIsAddingProgression] = useState(false);
   const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
-  const [selectedCourseToEnroll, setSelectedCourseToEnroll] = useState('');
+
+  // Course Enrolment Modal State
+  const [isCourseEnrolModalOpen, setIsCourseEnrolModalOpen] = useState(false);
+  const [studentForCourseEnrol, setStudentForCourseEnrol] = useState<Student | null>(null);
+  const [studentEnrolledOfferings, setStudentEnrolledOfferings] = useState<CourseOffering[]>([]);
+  const [activeSessionOfferings, setActiveSessionOfferings] = useState<CourseOffering[]>([]);
+  const [selectedOfferingToEnrol, setSelectedOfferingToEnrol] = useState('');
+  const [isLoadingCourseEnrol, setIsLoadingCourseEnrol] = useState(false);
   const [isEnrollingCourse, setIsEnrollingCourse] = useState(false);
 
   // Export Modal state
@@ -90,8 +96,8 @@ export function StudentsPage() {
   const [exportStatus, setExportStatus] = useState('all');
   const [isExporting, setIsExporting] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
       const [studs, depts, crs, enrolls, sess] = await Promise.all([
@@ -108,15 +114,13 @@ export function StudentsPage() {
       setAcademicSessions(sess || []);
       if (sess && sess.length > 0) {
         const curr = sess.find((s: any) => s.isCurrent) || sess[0];
-        setNewProgSession(curr.id || curr.name);
         setExportAcademicSession(curr.name || curr.id);
       }
-      if (crs && crs.length > 0) setSelectedCourseToEnroll(crs[0].code);
     } catch (err) {
       console.error('Failed to load students:', err);
       toast.error('Failed to load student records');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -197,11 +201,11 @@ export function StudentsPage() {
     setStudentForProgression(student);
     setIsProgressionModalOpen(true);
     setIsLoadingEnrollments(true);
+    setProgOutcome('promote');
+    setProgRemarks('');
     try {
       const enrollments = await api.getAcademicEnrollments(student.id);
-      setStudentEnrollments(enrollments);
-      const nextLvl = (student.currentLevel || student.level || 100) + 100;
-      setNewProgLevel(String(Math.min(nextLvl, 500)));
+      setStudentEnrollments(enrollments || []);
     } catch (err) {
       toast.error('Failed to load student academic enrollment history');
     } finally {
@@ -214,76 +218,98 @@ export function StudentsPage() {
     if (!studentForProgression) return;
     setIsAddingProgression(true);
     try {
-      const targetSession = academicSessions.find(s => s.name === newProgSession || s.id === newProgSession);
-      const created = await api.createAcademicEnrollment({
+      const created = await api.recordProgression({
         studentId: studentForProgression.id,
-        studentName: studentForProgression.fullName,
-        matricNumber: studentForProgression.matricNumber,
-        departmentId: studentForProgression.departmentId,
-        departmentName: studentForProgression.departmentName,
-        programme: studentForProgression.currentProgramme || studentForProgression.programme,
-        academicSession: targetSession?.name || newProgSession,
-        academicSessionId: targetSession?.id || newProgSession,
-        level: Number(newProgLevel),
-        semester: Number(newProgSemester),
-        status: 'active',
-        enrolledCourses: studentForProgression.courseEnrollments || [],
+        outcome: progOutcome,
+        remarks: progRemarks || undefined,
       });
 
-      setStudentEnrollments(prev => [created, ...prev]);
+      const updatedHistory = await api.getAcademicEnrollments(studentForProgression.id);
+      setStudentEnrollments(updatedHistory || [created, ...studentEnrollments]);
+
+      const updatedLevel = created.level || studentForProgression.level;
+      const updatedSession = typeof created.academicSession === 'object'
+        ? (created.academicSession as any)?.name
+        : (created.academicSession || studentForProgression.currentSession);
+      const isGraduated = progOutcome === 'graduated' || created.status === 'graduated';
+
       setStudents(prev => prev.map(s => s.id === studentForProgression.id ? {
         ...s,
-        currentLevel: created.level,
-        currentSession: created.academicSession,
-        level: created.level,
-        academicSession: created.academicSession,
+        currentLevel: updatedLevel,
+        currentSession: updatedSession,
+        level: updatedLevel,
+        status: isGraduated ? 'graduated' : s.status,
+        academicSession: updatedSession,
       } : s));
 
-      toast.success(`Progressed ${studentForProgression.fullName} to Level ${created.level} for session ${created.academicSession}`);
-    } catch (err) {
-      toast.error('Failed to record academic progression');
+      toast.success(`Recorded academic progression for ${studentForProgression.fullName}: ${progOutcome.toUpperCase()}`);
+      setProgRemarks('');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to record academic progression';
+      toast.error(msg);
     } finally {
       setIsAddingProgression(false);
     }
   };
 
-  // Enroll Student in Course (supports carryover / general / cross-department courses)
-  const handleEnrollCourse = async () => {
-    if (!studentForProgression || !selectedCourseToEnroll) return;
-    const crs = availableCourses.find(c => c.code === selectedCourseToEnroll);
-    if (!crs) return;
+  // Open Course Enrolment Modal
+  const handleOpenCourseEnrol = async (student: Student) => {
+    setStudentForCourseEnrol(student);
+    setIsCourseEnrolModalOpen(true);
+    setIsLoadingCourseEnrol(true);
+    try {
+      const scopeDeptId = user?.role === 'hod' ? user.departmentId : undefined;
+      const [allOfferings, enrolled] = await Promise.all([
+        api.getCourseOfferings(scopeDeptId),
+        api.getStudentCourseEnrollments(student.id),
+      ]);
+      const currSession = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
+      const activeOfferings = allOfferings.filter((o: CourseOffering) =>
+        !o.academicSession || o.academicSession === currSession || o.academicSession === (academicSessions.find(s => s.isCurrent)?.id)
+      );
+      setActiveSessionOfferings(activeOfferings);
+      setStudentEnrolledOfferings(enrolled);
+      if (activeOfferings.length > 0) {
+        setSelectedOfferingToEnrol(activeOfferings[0].id);
+      } else {
+        setSelectedOfferingToEnrol('');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load course offerings');
+    } finally {
+      setIsLoadingCourseEnrol(false);
+    }
+  };
 
+  // Enrol Student in Course Offering
+  const handleEnrolStudentInCourse = async () => {
+    if (!studentForCourseEnrol || !selectedOfferingToEnrol) return;
     setIsEnrollingCourse(true);
     try {
-      const currentList = studentForProgression.courseEnrollments || [];
-      if (currentList.some(ce => ce.courseCode === crs.code)) {
-        toast.error(`Student is already enrolled in ${crs.code}`);
-        return;
-      }
-
-      const newCe: CourseEnrollment = {
-        id: `ce-${Date.now().toString(36)}`,
-        studentId: studentForProgression.id,
-        courseOfferingId: `co-${crs.code.toLowerCase().replace(/\s+/g, '')}-2026`,
-        courseCode: crs.code,
-        courseTitle: crs.title,
-        creditUnits: crs.creditUnits,
-        type: crs.isGeneral ? 'general' : 'core',
-        enrolledAt: new Date().toISOString(),
-      };
-
-      const updatedList = [...currentList, newCe];
-      const updated = await api.updateStudent(studentForProgression.id, {
-        courseEnrollments: updatedList,
-      });
-
-      setStudentForProgression(updated);
-      setStudents(prev => prev.map(s => s.id === updated.id ? updated : s));
-      toast.success(`Enrolled in ${crs.code} (${crs.title})`);
-    } catch (err) {
-      toast.error('Failed to enroll student in course');
+      await api.enrollStudentInCourse(selectedOfferingToEnrol, studentForCourseEnrol.id, 'CORE');
+      const offeringObj = activeSessionOfferings.find(o => o.id === selectedOfferingToEnrol);
+      toast.success(`Enrolled ${studentForCourseEnrol.fullName} in ${offeringObj?.courseCode || 'course'}`);
+      const updatedEnrolled = await api.getStudentCourseEnrollments(studentForCourseEnrol.id);
+      setStudentEnrolledOfferings(updatedEnrolled);
+      await loadData(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to enrol student in course');
     } finally {
       setIsEnrollingCourse(false);
+    }
+  };
+
+  // Unenrol Student from Course Offering
+  const handleUnenrollStudentFromCourse = async (offeringId: string) => {
+    if (!studentForCourseEnrol) return;
+    try {
+      await api.unenrollStudentFromCourse(offeringId, studentForCourseEnrol.id);
+      toast.success('Successfully removed course enrolment');
+      const updatedEnrolled = await api.getStudentCourseEnrollments(studentForCourseEnrol.id);
+      setStudentEnrolledOfferings(updatedEnrolled);
+      await loadData(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to remove course enrolment');
     }
   };
 
@@ -506,16 +532,25 @@ export function StudentsPage() {
             variant="ghost"
             onClick={() => handleOpenProgression(s)}
             className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 hover:bg-blue-50"
-            title="Academic Progression & Course Enrollments"
+            title="Academic Progression"
           >
             <History className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleOpenCourseEnrol(s)}
+            className="h-7 w-7 p-0 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50"
+            title="Course Enrolment"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
           </Button>
         </div>
       ),
     },
   ];
 
-  if (isLoading) {
+  if (isLoading && students.length === 0) {
     return <PageSkeleton />;
   }
 
@@ -639,15 +674,15 @@ export function StudentsPage() {
         open={isImportModalOpen}
         onOpenChange={setIsImportModalOpen}
         entityType="student"
-        title="Bulk Import Students & Academic Progression"
-        description="Upload a CSV spreadsheet to register new students or record level progressions."
+        title="Bulk Import Students"
+        description="Upload a CSV spreadsheet to register new students into institutional records."
         templateFilename="BCAMS_Student_Import_Template.csv"
         sampleCSV={SAMPLE_STUDENT_CSV}
         onImport={async (validRecords) => {
           return await api.bulkImportStudents(validRecords);
         }}
         onSuccess={() => {
-          loadData();
+          loadData(true);
         }}
         existingData={{
           students,
@@ -782,12 +817,19 @@ export function StudentsPage() {
                               : (ae.academicSession ?? (ae as any).academicSessionName ?? 'Unknown Session')}
                           </span>
                           <Badge variant="secondary" className="font-mono text-[10px]">{ae.level}L</Badge>
-                          <span className="text-[11px] text-muted-foreground">Semester {ae.semester}</span>
+                          {ae.outcome && (
+                            <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                              {ae.outcome}
+                            </Badge>
+                          )}
                         </div>
                         <p className="text-[11px] text-muted-foreground mt-0.5">{ae.programme} • {ae.departmentName}</p>
+                        {ae.remarks && (
+                          <p className="text-[10px] text-muted-foreground italic mt-0.5">Remarks: {ae.remarks}</p>
+                        )}
                       </div>
                       <Badge
-                        variant={ae.status === 'active' ? 'success' : 'outline'}
+                        variant={ae.status === 'active' || ae.status === 'ACTIVE' ? 'success' : 'outline'}
                         className="text-[10px] uppercase font-mono"
                       >
                         {ae.status}
@@ -808,119 +850,121 @@ export function StudentsPage() {
               <p className="text-[11px] text-blue-800">
                 Advances the student into a new academic session and level while strictly preserving historical academic records.
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="space-y-1">
-                  <label className="font-semibold text-blue-950 text-[11px]">Academic Session</label>
-                  <Select value={newProgSession} onValueChange={setNewProgSession}>
-                    <SelectTrigger className="h-8 text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {academicSessions.length > 0 ? (
-                        academicSessions.map((s) => (
-                          <SelectItem key={s.id} value={s.id} className="text-xs">
-                            {s.name} {s.isCurrent ? '(Current)' : ''}
-                          </SelectItem>
-                        ))
-                      ) : (
-                        <>
-                          <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                          <SelectItem value="2027/2028" className="text-xs">2027/2028</SelectItem>
-                          <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
-                        </>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
 
-                <div className="space-y-1">
-                  <label className="font-semibold text-blue-950 text-[11px]">Level Standing</label>
-                  <Select value={newProgLevel} onValueChange={setNewProgLevel}>
-                    <SelectTrigger className="h-8 text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="100" className="text-xs">100 Level</SelectItem>
-                      <SelectItem value="200" className="text-xs">200 Level</SelectItem>
-                      <SelectItem value="300" className="text-xs">300 Level</SelectItem>
-                      <SelectItem value="400" className="text-xs">400 Level</SelectItem>
-                      <SelectItem value="500" className="text-xs">500 Level</SelectItem>
-                    </SelectContent>
-                  </Select>
+              {/* Read-Only Progression Context */}
+              <div className="grid grid-cols-4 gap-2 bg-white/80 p-2.5 rounded border border-blue-100">
+                <div>
+                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">From Session</span>
+                  <span className="text-xs font-mono font-bold text-foreground">
+                    {(() => {
+                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
+                      return curr
+                        ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
+                            ? (curr.academicSession as any).name
+                            : (curr.academicSession || studentForProgression?.currentSession || 'Unknown'))
+                        : (studentForProgression?.currentSession || 'None');
+                    })()}
+                  </span>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="font-semibold text-blue-950 text-[11px]">Semester</label>
-                  <Select value={newProgSemester} onValueChange={setNewProgSemester}>
-                    <SelectTrigger className="h-8 text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="1" className="text-xs">First Semester</SelectItem>
-                      <SelectItem value="2" className="text-xs">Second Semester</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <div>
+                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">From Level</span>
+                  <span className="text-xs font-mono font-bold text-foreground">
+                    {(() => {
+                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
+                      return curr?.level || studentForProgression?.currentLevel || studentForProgression?.level || 100;
+                    })()}L
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">To Session</span>
+                  <span className="text-xs font-mono font-bold text-blue-700">
+                    {academicSessions.find(s => s.isCurrent)?.name || '2026/2027'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">To Level</span>
+                  <span className="text-xs font-mono font-bold text-blue-700">
+                    {(() => {
+                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
+                      const fLvl = curr?.level || studentForProgression?.currentLevel || studentForProgression?.level || 100;
+                      const sDept = departments.find(d => d.id === studentForProgression?.departmentId);
+                      const finLvl = sDept?.finalLevel || 400;
+                      if (progOutcome === 'promote') {
+                        return fLvl >= finLvl ? 'Graduated' : `${fLvl + 100}L`;
+                      } else if (progOutcome === 'repeat') {
+                        return `${fLvl}L`;
+                      }
+                      return 'Graduated';
+                    })()}
+                  </span>
                 </div>
               </div>
+
+              {/* Interactive Inputs: Outcome & Optional Remarks Only */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="font-semibold text-blue-950 text-[11px]">Outcome</label>
+                  <Select value={progOutcome} onValueChange={(val: any) => setProgOutcome(val)}>
+                    <SelectTrigger className="h-8 text-xs bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="promote" className="text-xs">Promote (Next Level)</SelectItem>
+                      <SelectItem value="repeat" className="text-xs">Repeat (Same Level)</SelectItem>
+                      <SelectItem value="graduated" className="text-xs">Graduate (Final Level)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-semibold text-blue-950 text-[11px]">Remarks (Optional)</label>
+                  <Input
+                    placeholder="e.g. Academic board approval"
+                    value={progRemarks}
+                    onChange={(e) => setProgRemarks(e.target.value)}
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
+                const toSess = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
+                const fromSess = curr
+                  ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
+                      ? (curr.academicSession as any).name
+                      : (curr.academicSession || studentForProgression?.currentSession))
+                  : null;
+                if (fromSess === toSess) {
+                  return (
+                    <p className="text-[11px] text-amber-700 font-medium">
+                      Student is already enrolled in the active session ({toSess}).
+                    </p>
+                  );
+                }
+                return null;
+              })()}
 
               <div className="flex justify-end pt-1">
                 <Button
                   size="sm"
                   onClick={handleAddProgression}
-                  disabled={isAddingProgression}
+                  disabled={
+                    isAddingProgression ||
+                    (() => {
+                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
+                      const toSess = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
+                      const fromSess = curr
+                        ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
+                            ? (curr.academicSession as any).name
+                            : (curr.academicSession || studentForProgression?.currentSession))
+                        : null;
+                      return fromSess === toSess;
+                    })()
+                  }
                   className="bg-blue-700 hover:bg-blue-800 text-white text-xs h-7"
                 >
-                  {isAddingProgression ? 'Progressing...' : 'Add Progression Record'}
-                </Button>
-              </div>
-            </div>
-
-            {/* 3. Course Enrollments (Supports General & Cross-Department courses) */}
-            <div className="space-y-2">
-              <h4 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-1.5">
-                Active Course Enrollments ({studentForProgression?.courseEnrollments?.length || 0})
-              </h4>
-
-              {studentForProgression?.courseEnrollments && studentForProgression.courseEnrollments.length > 0 ? (
-                <div className="border border-border rounded-lg divide-y divide-border">
-                  {studentForProgression.courseEnrollments.map((ce, idx) => (
-                    <div key={idx} className="p-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold font-mono text-foreground">{ce.courseCode}</span>
-                        <span className="text-muted-foreground ml-2">{ce.courseTitle}</span>
-                      </div>
-                      <Badge variant="outline" className="font-mono text-[10px]">
-                        {ce.creditUnits} CU
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground italic">No courses currently enrolled.</p>
-              )}
-
-              <div className="flex items-center gap-2 pt-1">
-                <Select value={selectedCourseToEnroll} onValueChange={setSelectedCourseToEnroll}>
-                  <SelectTrigger className="h-8 text-xs flex-1">
-                    <SelectValue placeholder="Select course to add..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableCourses.map(c => (
-                      <SelectItem key={c.id || c.code} value={c.code} className="text-xs">
-                        {c.code} — {c.title} ({c.departmentName}, {c.creditUnits} CU)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={isEnrollingCourse || !selectedCourseToEnroll}
-                  onClick={handleEnrollCourse}
-                  className="h-8 text-xs gap-1"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Enroll
+                  {isAddingProgression ? 'Progressing...' : 'Record Progression'}
                 </Button>
               </div>
             </div>
@@ -928,6 +972,137 @@ export function StudentsPage() {
 
           <DialogFooter className="pt-2 border-t border-border">
             <Button size="sm" onClick={() => setIsProgressionModalOpen(false)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Course Enrolment Modal (Section 3 & 4) */}
+      <Dialog open={isCourseEnrolModalOpen} onOpenChange={setIsCourseEnrolModalOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base text-foreground">
+              Course Enrolment
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Student: <strong>{studentForCourseEnrol?.fullName}</strong> ({studentForCourseEnrol?.matricNumber}) • {studentForCourseEnrol?.departmentName} • {studentForCourseEnrol?.currentLevel || studentForCourseEnrol?.level}L
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 py-2 text-xs">
+            {/* 1. Enrol in Course Offering */}
+            <div className="p-3.5 bg-blue-50/60 border border-blue-200/80 rounded-lg space-y-3">
+              <h4 className="font-bold text-blue-950 text-xs">Enrol in Active Course Offering</h4>
+              <p className="text-[11px] text-blue-800">
+                Select an active-session offering to enrol student. Student must have an active session enrollment.
+              </p>
+
+              <div className="space-y-2">
+                <label className="font-semibold text-blue-950 text-[11px]">Active Session Course Offering</label>
+                <Select value={selectedOfferingToEnrol} onValueChange={setSelectedOfferingToEnrol}>
+                  <SelectTrigger className="h-8 text-xs bg-white">
+                    <SelectValue placeholder="Select course offering..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {activeSessionOfferings.map(o => (
+                      <SelectItem key={o.id} value={o.id} className="text-xs">
+                        {o.courseCode} — {o.courseTitle} ({o.departmentName || 'Dept'}, {o.level ? `${o.level}L` : 'All Levels'}, Sem {o.semester})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Read-only offering details preview */}
+              {selectedOfferingToEnrol && (() => {
+                const off = activeSessionOfferings.find(o => o.id === selectedOfferingToEnrol);
+                if (!off) return null;
+                return (
+                  <div className="grid grid-cols-4 gap-2 bg-white/80 p-2.5 rounded border border-blue-100 text-[11px]">
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Course Code</span>
+                      <span className="font-bold font-mono text-foreground">{off.courseCode}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Course Title</span>
+                      <span className="font-medium text-foreground truncate block" title={off.courseTitle}>{off.courseTitle}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Standing Level</span>
+                      <span className="font-mono text-foreground">{off.level ? `${off.level}L` : '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Semester</span>
+                      <span className="font-mono text-foreground">Semester {off.semester}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="flex justify-end pt-1">
+                <Button
+                  size="sm"
+                  onClick={handleEnrolStudentInCourse}
+                  disabled={isEnrollingCourse || !selectedOfferingToEnrol}
+                  className="bg-blue-700 hover:bg-blue-800 text-white text-xs h-7 gap-1"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {isEnrollingCourse ? 'Enrolling...' : 'Enrol Student'}
+                </Button>
+              </div>
+            </div>
+
+            {/* 2. Current Enrolled Courses */}
+            <div className="space-y-2">
+              <h4 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center justify-between">
+                <span>Enrolled Courses ({studentEnrolledOfferings.length})</span>
+              </h4>
+
+              {isLoadingCourseEnrol ? (
+                <p className="text-xs text-muted-foreground py-2">Loading enrolled courses...</p>
+              ) : studentEnrolledOfferings.length > 0 ? (
+                <div className="border border-border rounded-lg divide-y divide-border bg-slate-50/50">
+                  {studentEnrolledOfferings.map((eo) => (
+                    <div key={eo.id} className="p-3 flex items-center justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold font-mono text-foreground text-xs">{eo.courseCode}</span>
+                          <span className="text-xs text-foreground font-medium">{eo.courseTitle}</span>
+                          <Badge variant="outline" className="font-mono text-[10px]">
+                            {eo.level ? `${eo.level}L` : '—'}
+                          </Badge>
+                          <Badge variant="secondary" className="font-mono text-[10px]">
+                            Sem {eo.semester}
+                          </Badge>
+                          {eo.creditUnits && (
+                            <span className="text-[10px] text-muted-foreground font-mono">{eo.creditUnits} CU</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{eo.departmentName} • {eo.academicSession}</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleUnenrollStudentFromCourse(eo.id)}
+                        className="h-7 w-7 p-0 text-red-600 hover:text-red-800 hover:bg-red-50"
+                        title="Remove enrolment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-3 border border-dashed rounded-lg text-center text-muted-foreground text-xs">
+                  No courses enrolled for this student in the current session.
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="pt-2 border-t border-border">
+            <Button size="sm" onClick={() => setIsCourseEnrolModalOpen(false)}>
               Done
             </Button>
           </DialogFooter>
