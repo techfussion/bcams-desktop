@@ -28,6 +28,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
     status,
     deviceRole,
     humanDeviceId,
+    deviceName,
     publicKeyFingerprint,
     scannerSerial: boundScannerSerial,
     registrationIssue,
@@ -39,7 +40,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
     clearError,
   } = useDeviceStore();
 
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, logout } = useAuthStore();
 
   const [code, setCode] = useState('');
   const [detectedScanner, setDetectedScanner] = useState(
@@ -48,6 +49,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const handleCodeChange = (
     e: React.ChangeEvent<HTMLInputElement>
@@ -199,7 +201,9 @@ export const DeviceEnrollmentPage: React.FC = () => {
                         : 'Unable to Confirm Approval Status'}
                   </p>
                   <p className="text-xs leading-relaxed">
-                    {registrationIssue.message}
+                    {registrationIssue.code === 'DEVICE_NOT_FOUND' && deviceName
+                      ? `Device ${deviceName} not found`
+                      : registrationIssue.message}
                   </p>
                 </div>
               ) : (
@@ -319,7 +323,19 @@ export const DeviceEnrollmentPage: React.FC = () => {
               variant="ghost"
               size="sm"
               className="text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => navigate('/login')}
+              disabled={isSigningOut}
+              onClick={async () => {
+                if (isSigningOut) return;
+                if (isAuthenticated) {
+                  setIsSigningOut(true);
+                  try {
+                    await logout();
+                  } finally {
+                    setIsSigningOut(false);
+                  }
+                }
+                navigate('/login', { replace: true });
+              }}
             >
               Back to Sign In
             </Button>

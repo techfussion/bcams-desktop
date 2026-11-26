@@ -358,13 +358,22 @@ app.on('open-url', (event, url) => {
 
 // 4. BrowserWindow Factory with Process Isolation
 function createWindow() {
+  const devIconPath = path.join(__dirname, '../public/icon.png');
+  const distIconPath = path.join(__dirname, '../dist/icon.png');
+  const resolvedIconPath =
+    app.isPackaged && fs.existsSync(distIconPath)
+      ? distIconPath
+      : fs.existsSync(devIconPath)
+        ? devIconPath
+        : distIconPath;
+
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 700,
     title: 'BCAMS Desktop',
-    icon: path.join(__dirname, '../public/icon.png'),
+    icon: resolvedIconPath,
     webPreferences: getWebPreferences({ isPackaged: app.isPackaged }),
     show: false,
     titleBarStyle: 'default',

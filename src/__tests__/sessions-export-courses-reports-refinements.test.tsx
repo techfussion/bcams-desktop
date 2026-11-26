@@ -57,11 +57,11 @@ describe('BCAMS — Sessions Export, Registry Cleanup, Courses, Reports & Lectur
 
       // Verify Export Dialog opens with session metadata context
       await waitFor(() => {
-        expect(screen.getByText(/Export Session Attendance/i)).toBeTruthy();
+        expect(screen.getByRole('dialog').textContent).toContain('Export attendance');
       });
 
       // Execute export
-      const downloadButton = screen.getByRole('button', { name: /download attendance csv/i });
+      const downloadButton = screen.getByRole('button', { name: /download csv/i });
       fireEvent.click(downloadButton);
 
       expect(downloadSpy).toHaveBeenCalled();

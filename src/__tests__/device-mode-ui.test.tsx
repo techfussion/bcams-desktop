@@ -88,7 +88,7 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
     window.location.hash = '#/gate';
     render(<App />);
 
-    expect(screen.getByText('Self-Service Gate Terminal')).toBeTruthy();
+    expect(screen.getByText('Staff gate terminal')).toBeTruthy();
     expect(screen.getByText(/Exit Kiosk/i)).toBeTruthy();
     // User login screen is NOT rendered
     expect(screen.queryByPlaceholderText(/Enter your password/i)).toBeNull();
@@ -107,7 +107,7 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
     // Since workstation mode prohibits gate turnstile, /gate redirects and shows LoginPage (unauthenticated)
     await waitFor(() => {
       expect(screen.getByText('BCAMS')).toBeTruthy();
-      expect(screen.queryByText('Self-Service Gate Terminal')).toBeNull();
+      expect(screen.queryByText('Staff gate terminal')).toBeNull();
     });
   });
 
@@ -122,7 +122,7 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
     window.location.hash = '#/login';
     render(<App />);
 
-    expect(screen.getByText('Device Suspended')).toBeTruthy();
+    expect(screen.getByText('Device suspended')).toBeTruthy();
     expect(screen.getByText(/administrative suspension/i)).toBeTruthy();
   });
 
@@ -139,7 +139,7 @@ describe('Device Mode & UI Trust Boundary Verification (C2.5 / L3, L4)', () => {
     window.location.hash = '#/login';
     render(<App />);
 
-    expect(screen.getByText('Software Update Required')).toBeTruthy();
+    expect(screen.getByText('Software update required')).toBeTruthy();
     expect(screen.getByText('2.0.0')).toBeTruthy();
   });
 });

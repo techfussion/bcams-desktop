@@ -28,12 +28,11 @@ import {
 } from '@/components/common/status-indicators';
 import { PageSkeleton, EmptyState } from '@/components/common/empty-error-states';
 import { api } from '@/api';
-import { scannerService } from '@/services/scanner-service';
 import { formatDate, formatTime, computeAttendancePercentage } from '@/lib/utils';
 import { generateCSV, downloadCSV } from '@/domain';
 import { useToast } from '@/hooks';
 import type { Session, AttendanceEvent } from '@/types';
-import { ArrowLeft, KeyRound, Download, MapPin } from 'lucide-react';
+import { ArrowLeft, Download, MapPin } from 'lucide-react';
 
 const initials = (name: string) =>
   name
@@ -57,7 +56,6 @@ export function SessionDetailsPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [events, setEvents] = useState<AttendanceEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportIntegrity, setExportIntegrity] = useState<string>('all');
   const [isExporting, setIsExporting] = useState(false);
@@ -90,40 +88,6 @@ export function SessionDetailsPage() {
     session.attendanceCount,
     session.enrolledCount
   );
-
-  // FR-9.2: Lecturer Biometric Authorization
-  const handleAuthorizeLecturer = async () => {
-    setIsAuthorizing(true);
-    try {
-      const result = await scannerService.startCapture();
-      if (result.type === 'success' || result.type === 'duplicate') {
-        const updatedSession: Session = {
-          ...session,
-          state: 'authorized',
-        };
-        setSession(updatedSession);
-        toast({
-          title: 'Lecturer Verified',
-          description: `Biometric authentication confirmed for ${session.lecturerName}. Session is now authorized to start.`,
-          variant: 'success',
-        });
-      } else {
-        toast({
-          title: 'Authorization Failed',
-          description: 'Biometric template did not match the assigned lecturer. Please re-scan.',
-          variant: 'destructive',
-        });
-      }
-    } catch {
-      toast({
-        title: 'Scanner Timeout',
-        description: 'Biometric sensor timed out. Ensure USB cable is firmly connected.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsAuthorizing(false);
-    }
-  };
 
   const handleExecuteExport = () => {
     if (exportMatchingEvents.length === 0) {
@@ -230,18 +194,6 @@ export function SessionDetailsPage() {
               <Download className="h-4 w-4" />
               Export attendance
             </Button>
-
-            {/* Draft: Requires Lecturer Biometric Match (FR-9.2) */}
-            {session.state === 'draft' && (
-              <Button
-                onClick={handleAuthorizeLecturer}
-                disabled={isAuthorizing}
-                className="h-11 gap-2 rounded-[10px] bg-primary text-sm font-semibold text-white hover:bg-primary-600"
-              >
-                <KeyRound className="h-4 w-4" />
-                {isAuthorizing ? 'Scanning lecturer fingerprint…' : 'Authorize via biometrics'}
-              </Button>
-            )}
 
             {session.state === 'active' && (
               <Badge variant="outline" className="border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800">

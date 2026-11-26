@@ -22,6 +22,7 @@ export interface DeviceState {
   deviceRole: DeviceRole | null;
   deviceId: string | null;
   humanDeviceId: string | null;
+  deviceName?: string | null;
   publicKeyFingerprint: string | null;
   scannerSerial: string | null;
   assignedLocation: string | null;
@@ -48,6 +49,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   deviceRole: 'WORKSTATION',
   deviceId: null,
   humanDeviceId: null,
+  deviceName: null,
   publicKeyFingerprint: null,
   scannerSerial: null,
   assignedLocation: null,
@@ -70,6 +72,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           deviceRole: state.deviceRole,
           deviceId: state.deviceId,
           humanDeviceId: state.humanDeviceId,
+          deviceName: state.deviceName ?? null,
           publicKeyFingerprint: state.publicKeyFingerprint,
           scannerSerial: state.scannerSerial,
           assignedLocation: state.assignedLocation,
@@ -106,6 +109,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           deviceRole: state.deviceRole,
           deviceId: state.deviceId,
           humanDeviceId: state.humanDeviceId,
+          deviceName: state.deviceName ?? null,
           publicKeyFingerprint: state.publicKeyFingerprint,
           scannerSerial: state.scannerSerial,
           assignedLocation: state.assignedLocation,
@@ -138,6 +142,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           deviceRole: state.deviceRole,
           deviceId: state.deviceId,
           humanDeviceId: state.humanDeviceId,
+          deviceName: state.deviceName ?? null,
           publicKeyFingerprint: state.publicKeyFingerprint,
           scannerSerial: state.scannerSerial,
           assignedLocation: state.assignedLocation,
@@ -164,6 +169,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           deviceRole: state?.deviceRole || null,
           deviceId: state?.deviceId || null,
           humanDeviceId: state?.humanDeviceId || null,
+          deviceName: state?.deviceName || null,
           publicKeyFingerprint: state?.publicKeyFingerprint || null,
           scannerSerial: state?.scannerSerial || null,
           assignedLocation: state?.assignedLocation || null,
@@ -200,6 +206,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           deviceRole: null,
           deviceId: null,
           humanDeviceId: null,
+          deviceName: null,
           publicKeyFingerprint: null,
           scannerSerial: null,
           assignedLocation: null,

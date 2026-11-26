@@ -112,13 +112,13 @@ describe('BCAMS — Sessions, Attendance Tables, Session Details & Gate Attendan
       expect(screen.queryByText(/FR-10.6/i)).toBeNull();
       expect(screen.queryByText(/Non-attendees derived as Absent/i)).toBeNull();
 
-      // Verify Clock Integrity column header is present without FR-4
-      expect(screen.getByText('Clock Integrity')).toBeTruthy();
+      // Verify Clock Check column header is present without FR-4
+      expect(screen.getByText('Clock Check')).toBeTruthy();
       expect(screen.queryByText(/Clock Integrity \(FR-4\)/i)).toBeNull();
 
       // Verify attendance records are rendered properly
-      expect(screen.getByText('Verified Student Attendance Records')).toBeTruthy();
-      expect(screen.getByText(/biometric scan\(s\) recorded for this session\./i)).toBeTruthy();
+      expect(screen.getByText('Verified student attendance')).toBeTruthy();
+      expect(screen.getByText(/biometric scans? recorded for this session/i)).toBeTruthy();
       expect(screen.getByText('Oluwaseun Adeyemi')).toBeTruthy();
       expect(screen.getByText('CS/2024/001')).toBeTruthy();
     });

@@ -36,11 +36,11 @@ describe('Database Migration Rollback & Backup Verification (C2.3)', () => {
   });
 
   it('rolls back database state if a migration step fails', () => {
-    // 1. Setup clean DB at latest migration version (v2 after Batch 8 F3 exit-code migration)
+    // 1. Setup clean DB at latest migration version (v3 after Batch 9 C1 device_name migration)
     const db = new Database(dbPath);
     runMigrations(db, dbPath);
     const baselineVersion = getCurrentVersion(db);
-    expect(baselineVersion).toBe(2);
+    expect(baselineVersion).toBe(3);
 
     // Insert a record into existing table
     db.prepare("INSERT INTO queue_diagnostics (id, component, level, message, created_at) VALUES ('diag-init', 'core', 'INFO', 'initial-state', '2026-10-30T12:00:00Z')").run();

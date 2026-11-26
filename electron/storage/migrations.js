@@ -190,6 +190,17 @@ const MIGRATIONS = [
       addIfMissing('exit_code_locked_until', 'TEXT');
     },
   },
+  {
+    version: 3,
+    description: 'Add device_name column to device_identity for human-readable registration status errors',
+    up: (db) => {
+      const cols = db.prepare(`PRAGMA table_info('device_identity')`).all();
+      const existing = new Set((cols || []).map((c) => c.name));
+      if (!existing.has('device_name')) {
+        db.prepare(`ALTER TABLE device_identity ADD COLUMN device_name TEXT`).run();
+      }
+    },
+  },
 ];
 
 /**

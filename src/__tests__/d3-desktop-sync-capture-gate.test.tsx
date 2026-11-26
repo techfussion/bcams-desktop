@@ -525,7 +525,8 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
 
       // Session becomes active; zero self-attendance bypass button
       await waitFor(() => {
-        expect(screen.getByText(/Live Attendance Capture • CSC 201/i)).toBeTruthy();
+        expect(screen.getByText('Live session')).toBeTruthy();
+        expect(screen.getByText(/CSC 201 · Computer Programming I/i)).toBeTruthy();
       });
       expect(screen.queryByText(/Record Self-Attendance/i)).toBeNull();
       expect(screen.queryByText(/Oluwaseun Adeyemi/i)).toBeNull();
@@ -575,17 +576,18 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Self-Service Gate Terminal/i)).toBeTruthy();
+        expect(screen.getByText(/Staff gate terminal/i)).toBeTruthy();
       });
 
       // Trigger gate biometric presentation
-      const scanBtn = screen.getByRole('button', { name: /Scan Fingerprint to Clock In \/ Out/i });
+      const scanBtn = screen.getByRole('button', { name: /Scan fingerprint to clock in or out/i });
       fireEvent.click(scanBtn);
 
       await waitFor(() => {
         expect(clockSpy).toHaveBeenCalled();
         expect(screen.getAllByText(/Dr\. John Staff/i).length).toBeGreaterThan(0);
-        expect(screen.getByText(/Clock In Recorded • Provisional/i)).toBeTruthy();
+        expect(screen.getByText(/Clocked in · On time/i)).toBeTruthy();
+        expect(screen.getByText(/Provisional, confirmed by the server/i)).toBeTruthy();
       });
     });
 

@@ -98,7 +98,7 @@ export function GateAttendancePage() {
           if (state.leaseRemainingMs !== undefined) setLeaseRemainingMs(state.leaseRemainingMs);
           if (state.pendingEventsCount !== undefined) setPendingQueueCount(state.pendingEventsCount);
           if (state.hasExitCode !== undefined) setHasExitCode(Boolean(state.hasExitCode));
-          if (state.gatePolicy) setGatePolicy(state.gatePolicy);
+          if (state.gatePolicy !== undefined) setGatePolicy(state.gatePolicy || null);
         }
       }
 
@@ -420,14 +420,14 @@ export function GateAttendancePage() {
             {isScanning ? 'Verifying identity…' : 'Scan fingerprint to clock in or out'}
           </Button>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Clock className="h-3.5 w-3.5" />
-            <span>
-              Standard hours {gatePolicy?.hours?.start || '09:00'} – {gatePolicy?.hours?.end || '17:00'} ·{' '}
-              {gatePolicy?.clockInGraceMinutes ?? 60}m arrival grace ·{' '}
-              {gatePolicy?.clockOutGraceMinutes ?? 60}m departure grace
-            </span>
-          </div>
+          {gatePolicy?.hours?.start && gatePolicy?.hours?.end && (
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Clock className="h-3.5 w-3.5" />
+              <span>
+                Standard hours {gatePolicy.hours.start} – {gatePolicy.hours.end}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Latest scan result */}

@@ -84,7 +84,7 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
       // Initially shows skeleton while loading, then mounts workspace
       await waitFor(() => {
         expect(
-          screen.queryByText(/Live Attendance Capture/i) || screen.queryByText(/Session Capture Terminal/i)
+          screen.queryByText(/Live session/i) || screen.queryByText(/Session Capture Terminal/i)
         ).toBeTruthy();
       });
 
@@ -110,7 +110,7 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
       // Wait for workspace to mount
       await waitFor(() => {
         expect(
-          screen.queryByText(/Live Attendance Capture/i) || screen.queryByText(/Session Capture Terminal/i)
+          screen.queryByText(/Live session/i) || screen.queryByText(/Session Capture Terminal/i)
         ).toBeTruthy();
       });
 
@@ -125,7 +125,7 @@ describe('BCAMS — HOD Staff Filter & Session Capturer Stability', () => {
 
       // Confirm workspace remains visible and PageSkeleton does not take over
       expect(
-        screen.queryByText(/Live Attendance Capture/i) || screen.queryByText(/Session Capture Terminal/i)
+        screen.queryByText(/Live session/i) || screen.queryByText(/Session Capture Terminal/i)
       ).toBeTruthy();
 
       // Trigger self-attendance capture if active session is mounted

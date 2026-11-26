@@ -236,9 +236,9 @@ describe('BCAMS Targeted Login and HOD Access Verification Suite', () => {
         </MemoryRouter>
       );
 
-      expect(screen.getByText('Self-Service Gate Terminal')).toBeTruthy();
-      expect(screen.getByText('Place Finger on Scanner')).toBeTruthy();
-      expect(screen.getByRole('button', { name: /Admin Portal/i })).toBeTruthy();
+      expect(screen.getByText('Staff gate terminal')).toBeTruthy();
+      expect(screen.getByText('Place your finger on the scanner')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Exit kiosk/i })).toBeTruthy();
     });
 
     it('removes session filtering controls from the dashboard', async () => {

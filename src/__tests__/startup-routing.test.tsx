@@ -220,7 +220,7 @@ describe('Startup Routing & Device Gate Decoupling (R2a)', () => {
     window.location.hash = '';
     render(<App />);
 
-    expect(screen.getByText('Self-Service Gate Terminal')).toBeTruthy();
+    expect(screen.getByText('Staff gate terminal')).toBeTruthy();
     expect(screen.getByText(/Exit Kiosk/i)).toBeTruthy();
     // User login screen is NOT rendered
     expect(screen.queryByPlaceholderText(/Enter your password/i)).toBeNull();

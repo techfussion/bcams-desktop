@@ -36,9 +36,8 @@ describe('UI Architectural Invariants & Negative Boundary Enforcement (C2.7 / L1
     const gateCode = fs.readFileSync(gatePagePath, 'utf8');
     const captureCode = fs.readFileSync(capturePagePath, 'utf8');
 
-    expect(gateCode).toContain('Provisional');
-    expect(gateCode).toContain('Server Authoritative');
-    expect(captureCode).toContain('Provisional — Server Authoritative');
+    expect(gateCode).toContain('Provisional, confirmed by the server');
+    expect(captureCode).toContain('Provisional, confirmed by the server');
   });
 
   it('proves zero manual attendance override or correction screens exist (Locked Decision L12)', () => {

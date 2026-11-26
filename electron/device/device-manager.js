@@ -124,6 +124,7 @@ class DeviceManager {
         deviceRole: null,
         deviceId: null,
         humanDeviceId: null,
+        deviceName: null,
         publicKeyFingerprint: hasKey ? this.keyManager.getPublicKeyFingerprint() : null,
         scannerSerial: null,
         assignedLocation: null,
@@ -143,6 +144,7 @@ class DeviceManager {
       deviceRole: record.device_role || null,
       deviceId: record.device_id,
       humanDeviceId: record.human_device_id || record.device_id,
+      deviceName: record.device_name || null,
       publicKeyFingerprint: this.keyManager.getPublicKeyFingerprint(),
       scannerSerial: record.scanner_serial || null,
       assignedLocation: record.assigned_location || null,
@@ -319,12 +321,13 @@ class DeviceManager {
     // 6. Record in local SQLite device_identity table
     const db = this.getRawDb();
     if (db) {
+      this._ensureExitCodeColumns(db);
       db.prepare('DELETE FROM device_identity').run();
       db.prepare(`
         INSERT INTO device_identity (
           device_id, institution_id, public_key, enrolled_at, status,
-          scanner_serial, human_device_id, is_wiped, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+          scanner_serial, human_device_id, is_wiped, updated_at, device_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
       `).run(
         result.deviceId,
         'DEFAULT',
@@ -333,7 +336,8 @@ class DeviceManager {
         'PENDING',
         scannerSerial,
         result.humanDeviceId || result.deviceId,
-        new Date().toISOString()
+        new Date().toISOString(),
+        result.deviceName || null
       );
     }
 
@@ -368,11 +372,13 @@ class DeviceManager {
       } catch {}
 
       if (res.status === 404 || errBody?.code === 'DEVICE_NOT_FOUND') {
+        const localDeviceName = record.device_name || null;
         this.registrationIssue = {
           code: 'DEVICE_NOT_FOUND',
-          message:
-            errBody?.message ||
-            'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.',
+          message: localDeviceName
+            ? `Device ${localDeviceName} not found`
+            : errBody?.message ||
+              'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.',
         };
         this._notifyRendererStatusChanged();
         return this.getState();
@@ -408,11 +414,13 @@ class DeviceManager {
       const tokenResult = await this.issueDeviceToken(apiBaseUrl, deviceId, record.scanner_serial);
 
       if (db) {
+        this._ensureExitCodeColumns(db);
         db.prepare(`
           UPDATE device_identity SET
             status = 'ACTIVE',
             device_role = ?,
             assigned_location = ?,
+            device_name = COALESCE(?, device_name),
             token = ?,
             token_expires_at = ?,
             updated_at = ?
@@ -420,6 +428,7 @@ class DeviceManager {
         `).run(
           tokenResult.deviceRole,
           tokenResult.assignedLocation || null,
+          tokenResult.deviceName || null,
           tokenResult.deviceToken,
           tokenResult.expiresAt || null,
           new Date().toISOString(),
@@ -695,6 +704,7 @@ class DeviceManager {
       addCol('exit_code_set_at', 'TEXT');
       addCol('exit_code_failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
       addCol('exit_code_locked_until', 'TEXT');
+      addCol('device_name', 'TEXT');
     } catch { }
   }
 
