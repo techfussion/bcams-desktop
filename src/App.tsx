@@ -41,6 +41,7 @@ import { LeaseWarningBanner } from '@/components/auth/lease-warning-banner';
 import { UpdateRequiredModal } from '@/components/device/update-required-modal';
 import { RoleGuard } from '@/components/common/role-guard';
 import { useDeviceStore } from '@/stores/device-store';
+import { isSessionCapturer } from '@/lib/permissions';
 
 import { useSyncStore } from '@/stores/sync-store';
 
@@ -59,6 +60,28 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function CapturerDeviceRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuthStore();
+  const { status: deviceStatus, deviceRole, hasFetchedStatus } = useDeviceStore();
+
+  const hasElectronDevice =
+    typeof window !== 'undefined' && Boolean((window as any).bcamsDesktop?.device?.getStatus);
+
+  if (hasElectronDevice && !hasFetchedStatus) {
+    return <PageSkeleton />;
+  }
+
+  if (
+    isSessionCapturer(user) &&
+    (deviceStatus !== 'ACTIVE' ||
+      (deviceRole && deviceRole !== 'WORKSTATION' && deviceRole !== 'MOBILE_CAPTURE'))
+  ) {
+    return <Navigate to="/device/enrollment" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 export function App() {
   const { checkSession } = useAuthStore();
   const { status: deviceStatus, deviceRole, fetchStatus } = useDeviceStore();
@@ -70,6 +93,7 @@ export function App() {
     // Listen for device state broadcasts from Electron main process
     const unbindStatus = (window as any)?.bcamsDesktop?.device?.onStatusChanged?.((newStatus: any) => {
       useDeviceStore.setState({
+        hasFetchedStatus: true,
         status: newStatus.status,
         deviceRole: newStatus.deviceRole,
         isEnrolled: newStatus.isEnrolled,
@@ -77,6 +101,7 @@ export function App() {
         publicKeyFingerprint: newStatus.publicKeyFingerprint,
         assignedLocation: newStatus.assignedLocation,
         updateRequired: newStatus.updateRequired,
+        registrationIssue: newStatus.registrationIssue || null,
       });
     });
 
@@ -176,8 +201,22 @@ export function App() {
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/sessions/:sessionId" element={<SessionDetailsPage />} />
           <Route path="/attendance" element={<Navigate to="/sessions" replace />} />
-          <Route path="/attendance/capture" element={<AttendanceCapturePage />} />
-          <Route path="/attendance/capture/:sessionId" element={<AttendanceCapturePage />} />
+          <Route
+            path="/attendance/capture"
+            element={
+              <CapturerDeviceRoute>
+                <AttendanceCapturePage />
+              </CapturerDeviceRoute>
+            }
+          />
+          <Route
+            path="/attendance/capture/:sessionId"
+            element={
+              <CapturerDeviceRoute>
+                <AttendanceCapturePage />
+              </CapturerDeviceRoute>
+            }
+          />
 
           {/* Gate Attendance Administrative Records (Super Admin ONLY) */}
           <Route
@@ -248,7 +287,7 @@ export function App() {
           <Route
             path="/sync-health"
             element={
-              <RoleGuard roles={['super_admin', 'hod']}>
+              <RoleGuard roles={['super_admin']}>
                 <SyncHealthPage />
               </RoleGuard>
             }

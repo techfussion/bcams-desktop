@@ -185,6 +185,16 @@ export const handlers = [
     });
   }),
 
+  http.get(`${BASE_URL}/auth/codes/candidates`, async () => {
+    return HttpResponse.json({
+      results: [],
+      page: 1,
+      limit: 10,
+      total: 0,
+      totalPages: 1,
+    });
+  }),
+
   http.post(`${BASE_URL}/auth/codes/issue`, async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as {
       accountId?: string;
@@ -392,6 +402,11 @@ export const handlers = [
     return HttpResponse.json(result);
   }),
 
+  http.get(`${BASE_URL}/sessions/:id/attendance`, async ({ params }) => {
+    const events = await mockApi.getAttendanceEvents(params.id as string);
+    return HttpResponse.json(events);
+  }),
+
   http.get(`${BASE_URL}/attendance/sessions/:sessionId`, async ({ params }) => {
     const events = await mockApi.getAttendanceEvents(params.sessionId as string);
     return HttpResponse.json(events);
@@ -426,6 +441,12 @@ export const handlers = [
     const body = (await request.json()) as Partial<Student>;
     const updated = await mockApi.updateStudent(params.id as string, body);
     return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE_URL}/registry/bulk/students/preview`, async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { csvText?: string };
+    const result = await mockApi.previewStudentBulkImport(body.csvText || '');
+    return HttpResponse.json(result);
   }),
 
   http.post(`${BASE_URL}/students/bulk-import`, async ({ request }) => {
@@ -962,5 +983,33 @@ export const handlers = [
         'Content-Disposition': 'inline; filename="clearance-passes-batch.pdf"',
       },
     });
+  }),
+
+  http.get(`${BASE_URL}/clearance-passes/:id/pdf`, async ({ params }) => {
+    const blob = await mockApi.printClearancePass(params.id as string);
+    return new HttpResponse(blob, {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="clearance-pass-${params.id}.pdf"`,
+      },
+    });
+  }),
+
+  http.get(`${BASE_URL}/reports/student-attendance`, async ({ request }) => {
+    const url = new URL(request.url);
+    const levelParam = url.searchParams.get('level');
+    const result = await mockApi.getStudentAttendance({
+      search: url.searchParams.get('search') || undefined,
+      studentId: url.searchParams.get('studentId') || undefined,
+      matricNumber: url.searchParams.get('matricNumber') || undefined,
+      academicSession: url.searchParams.get('academicSession') || undefined,
+      courseOfferingId: url.searchParams.get('courseOfferingId') || undefined,
+      departmentId: url.searchParams.get('departmentId') || undefined,
+      semester: url.searchParams.get('semester') || undefined,
+      level: levelParam ? Number(levelParam) : undefined,
+      page: Number(url.searchParams.get('page') || 1),
+      limit: Number(url.searchParams.get('limit') || 100),
+    });
+    return HttpResponse.json(result);
   }),
 ];

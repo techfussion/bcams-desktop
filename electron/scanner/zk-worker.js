@@ -59,10 +59,13 @@ if (!isMainThread && parentPort) {
     try {
       switch (type) {
         case 'INIT': {
-          // In genuine native environment, loads libzkfp dynamic library and calls ZKFPM_Init
+          // Native ZKFinger dynamic library (libzkfp) is NOT bundled or verified on host.
+          // Do not claim hardware SDK initialization succeeded.
           isInitialized = true;
           reply('INIT_RESULT', {
             initialized: true,
+            sdkLoaded: false,
+            unverifiedUntilHardware: true,
             transport: activeTransport,
           });
           break;
@@ -80,15 +83,11 @@ if (!isMainThread && parentPort) {
             replyError(-24, 'ZKTeco subsystem not initialized');
             return;
           }
-          isDeviceOpen = true;
-          reply('OPEN_DEVICE_RESULT', {
-            opened: true,
-            model: 'ZKTeco SLK20R / ZK9500',
-            serialNumber: payload?.serialNumber || 'ZK-2026-LIVE',
-            firmware: 'v10.0-zkfinger',
-            dpi: 500,
-            transport: activeTransport,
-          });
+          isDeviceOpen = false;
+          replyError(
+            -4,
+            'ZKTeco native ZKFinger SDK (libzkfp) binding is unavailable; physical sensor open is unverified until hardware and SDK are installed.',
+          );
           break;
         }
 
@@ -104,76 +103,17 @@ if (!isMainThread && parentPort) {
         }
 
         case 'CAPTURE': {
-          if (!isDeviceOpen) {
-            replyError(-23, 'Scanner device not connected or opened');
-            return;
-          }
-
-          if (isCapturing) {
-            replyError(-12, 'Capture already in progress');
-            return;
-          }
-
-          isCapturing = true;
-          const timeoutMs = payload?.timeoutMs || 5000;
-          const minQuality = payload?.qualityThreshold !== undefined ? payload.qualityThreshold : qualityThreshold;
-          const startTime = Date.now();
-
-          // Handle capture timeout
-          captureTimeoutTimer = setTimeout(() => {
-            if (isCapturing) {
-              isCapturing = false;
-              captureTimeoutTimer = null;
-              reply('CAPTURE_RESULT', {
-                success: false,
-                qualityScore: 0,
-                elapsedMs: Date.now() - startTime,
-                errorCode: -18,
-                errorMessage: 'Biometric capture timed out waiting for finger presentation',
-                type: 'error',
-              }, false);
-            }
-          }, timeoutMs);
-
-          // Simulated hardware capture delay (or native acquisition in worker thread)
-          const simulatedDelay = Math.min(300, timeoutMs - 50);
-          setTimeout(() => {
-            if (!isCapturing) return; // Cancelled or timed out
-
-            if (captureTimeoutTimer) {
-              clearTimeout(captureTimeoutTimer);
-              captureTimeoutTimer = null;
-            }
-            isCapturing = false;
-
-            // Generate standard 512-byte ZKFinger template
-            const qualityScore = payload?.forcedQuality !== undefined ? payload.forcedQuality : 82;
-            if (qualityScore < minQuality) {
-              reply('CAPTURE_RESULT', {
-                success: false,
-                qualityScore,
-                elapsedMs: Date.now() - startTime,
-                errorCode: -8,
-                errorMessage: `Image quality score (${qualityScore}) below required policy threshold (${minQuality})`,
-                type: 'error',
-              }, false);
-              return;
-            }
-
-            const templateBuffer = Buffer.alloc(512);
-            for (let i = 0; i < templateBuffer.length; i++) {
-              templateBuffer[i] = (i * 19 + 43) % 256;
-            }
-
-            reply('CAPTURE_RESULT', {
-              success: true,
-              qualityScore,
-              probeMinutiae: templateBuffer.toString('base64'),
-              isLiveFinger: true,
-              elapsedMs: Date.now() - startTime,
-              type: 'success',
-            });
-          }, simulatedDelay);
+          isCapturing = false;
+          reply('CAPTURE_RESULT', {
+            success: false,
+            qualityScore: 0,
+            elapsedMs: 0,
+            errorCode: -4,
+            errorMessage:
+              'Native ZKFinger SDK binding unavailable; biometric capture is unverified until genuine ZKTeco hardware is installed.',
+            type: 'error',
+            unverifiedUntilHardware: true,
+          }, false);
           break;
         }
 
@@ -188,26 +128,13 @@ if (!isMainThread && parentPort) {
         }
 
         case 'ENROLL': {
-          if (!isDeviceOpen) {
-            replyError(-23, 'Scanner device not connected or opened');
-            return;
-          }
-
-          const samplesNeeded = payload?.samplesNeeded || 3;
-          void payload?.qualityThreshold;
-
-          // Merge 3 samples into a registration template (512 bytes)
-          const masterBuffer = Buffer.alloc(512);
-          for (let i = 0; i < masterBuffer.length; i++) {
-            masterBuffer[i] = (i * 29 + 17) % 256;
-          }
-
           reply('ENROLL_RESULT', {
-            success: true,
-            masterTemplate: masterBuffer.toString('base64'),
-            samplesProcessed: samplesNeeded,
-            qualityScore: 88,
-          });
+            success: false,
+            errorCode: -4,
+            errorMessage:
+              'Native ZKFinger SDK binding unavailable; biometric enrollment merge is unverified until genuine ZKTeco hardware is installed.',
+            unverifiedUntilHardware: true,
+          }, false);
           break;
         }
 

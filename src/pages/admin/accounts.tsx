@@ -34,6 +34,7 @@ import type { AdminUserItem as AdminUser } from '@/api/types';
 import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { copyToClipboard } from '@/lib/clipboard';
+import { formatDisplayUsername } from '@/lib/username';
 import {
   Mail, KeyRound, RefreshCw,
   Search, CheckCircle2, AlertTriangle, ShieldCheck,
@@ -245,9 +246,13 @@ export function AccountManagementPage() {
 
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.toLowerCase();
+    const displayUser = formatDisplayUsername(u.displayUsername || u.username, u.identifier, u.role).toLowerCase();
     const matchQuery =
       u.email.toLowerCase().includes(q) ||
       (u.fullName && u.fullName.toLowerCase().includes(q)) ||
+      (u.username && u.username.toLowerCase().includes(q)) ||
+      displayUser.includes(q) ||
+      (u.departmentName && u.departmentName.toLowerCase().includes(q)) ||
       u.role.toLowerCase().includes(q);
     const matchRole = roleFilter === 'all' || u.role.toLowerCase() === roleFilter.toLowerCase();
     return matchQuery && matchRole;
@@ -376,13 +381,20 @@ export function AccountManagementPage() {
                 <tbody className="divide-y divide-border">
                   {filteredUsers.map((user) => {
                     const isActing = activeActionId === user.id;
+                    const displayUser = formatDisplayUsername(user.displayUsername || user.username, user.identifier, user.role);
                     return (
                       <tr key={user.id} className="hover:bg-slate-50/50 transition-colors">
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-foreground">{user.fullName || '—'}</div>
                           <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5 mt-0.5">
                             <Mail className="w-3 h-3 text-muted-foreground" />
-                            {user.email}
+                            <span>{user.email || displayUser || '—'}</span>
+                            {user.email && displayUser && displayUser !== user.email && (
+                              <>
+                                <span className="text-slate-400">•</span>
+                                <span className="text-slate-400">{displayUser}</span>
+                              </>
+                            )}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 font-mono text-[11px]">
@@ -391,7 +403,7 @@ export function AccountManagementPage() {
                           </Badge>
                         </td>
                         <td className="py-3.5 px-4 text-muted-foreground">
-                          {user.departmentName || user.departmentId || 'All Departments'}
+                          {user.departmentName || '—'}
                         </td>
                         <td className="py-3.5 px-4">
                           <span
@@ -483,7 +495,7 @@ export function AccountManagementPage() {
           issueCodeTarget
             ? {
               accountId: issueCodeTarget.id,
-              username: issueCodeTarget.email,
+              username: formatDisplayUsername(issueCodeTarget.displayUsername || issueCodeTarget.username || issueCodeTarget.email, issueCodeTarget.identifier, issueCodeTarget.role),
               role: issueCodeTarget.role,
               status: issueCodeTarget.status,
               fullName: issueCodeTarget.fullName,
@@ -640,7 +652,9 @@ export function AccountManagementPage() {
               <div className="bg-slate-50 border border-border rounded-lg p-3 text-xs space-y-1 font-mono">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Username:</span>
-                  <span className="font-semibold">{newlyIssuedAdminCode.username}</span>
+                  <span className="font-semibold">
+                    {formatDisplayUsername(newlyIssuedAdminCode.username, undefined, 'SUPER_ADMINISTRATOR')}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Email:</span>

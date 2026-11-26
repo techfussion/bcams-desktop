@@ -42,12 +42,18 @@ class ZkAdapter {
   }
 
   /**
-   * Evaluates native ZKTeco library and USB peripheral availability.
-   * On macOS or without native binaries, reports false.
+   * Evaluates native ZKTeco library, Node FFI binding, and USB peripheral availability.
+   * No silent env bypass (BCAMS_FORCE_ZK_HARDWARE) is permitted; all hardware calls
+   * remain unverified until genuine ZKTeco hardware + ZKFinger SDK native binding exist.
    */
   checkHardwareAvailability() {
-    if (process.env.BCAMS_FORCE_ZK_HARDWARE === '1') {
-      return true;
+    this.sdkLoaded = false;
+    this.unverifiedUntilHardware = true;
+
+    // No native Node FFI binding (koffi / ffi-napi / ZKFinger N-API addon) is bundled yet.
+    const hasNativeBinding = false;
+    if (!hasNativeBinding) {
+      return false;
     }
 
     // macOS has no official ZKTeco optical scanner drivers
@@ -58,17 +64,16 @@ class ZkAdapter {
     // On Windows, check for vendor driver DLLs in System32 or driver store
     if (process.platform === 'win32') {
       const system32 = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32') : 'C:\\Windows\\System32';
-      const dllFound = fs.existsSync(path.join(system32, 'libzkfp.dll')) ||
-                       fs.existsSync(path.join(system32, 'zkemkeeper.dll'));
-      return dllFound;
+      return fs.existsSync(path.join(system32, 'libzkfp.dll')) ||
+             fs.existsSync(path.join(system32, 'zkfpm.dll')) ||
+             fs.existsSync(path.join(system32, 'zkfp.dll'));
     }
 
     // On Linux, check for libzkfp shared object
     if (process.platform === 'linux') {
-      const soFound = fs.existsSync('/usr/lib/libzkfp.so') ||
-                      fs.existsSync('/usr/local/lib/libzkfp.so') ||
-                      fs.existsSync('/lib/x86_64-linux-gnu/libzkfp.so');
-      return soFound;
+      return fs.existsSync('/usr/lib/libzkfp.so') ||
+             fs.existsSync('/usr/local/lib/libzkfp.so') ||
+             fs.existsSync('/lib/x86_64-linux-gnu/libzkfp.so');
     }
 
     return false;
@@ -427,16 +432,29 @@ class ZkAdapter {
     return {
       status: this.hardwareStatus,
       blocked: !this.hardwareAvailable,
+      sdkLoaded: false,
+      unverifiedUntilHardware: true,
       platform: process.platform,
       arch: process.arch,
+      referencedSdkCalls: [
+        'ZKFPM_Init',
+        'ZKFPM_Terminate',
+        'ZKFPM_GetDeviceCount',
+        'ZKFPM_OpenDevice',
+        'ZKFPM_CloseDevice',
+        'ZKFPM_AcquireFingerprint',
+        'ZKFPM_GenRegFpTemplate',
+        'ZKFPM_DBMatch',
+        'ZKFPM_Identify',
+      ],
       requirements: [
         '1. Genuine ZKTeco USB optical fingerprint sensor (ZK9500, SLK20R, or Live20R).',
         '2. Dedicated Windows 10/11 x64 or Linux (Debian/Ubuntu x86_64) test workstation.',
-        '3. On Windows: ZKTeco USB driver installed (zkusb.sys) and ZKFinger 10.0 64-bit DLLs (libzkfp.dll) placed in System32 or application directory.',
+        '3. On Windows: ZKTeco USB driver installed (zkusb.sys) and ZKFinger 10.0 64-bit DLLs (libzkfp.dll) + native Node FFI binding installed.',
         '4. On Linux: libusb-1.0-0 installed, udev rule installed for non-root USB access (ATTRS{idVendor}=="1b55|2b0e", MODE="0666"), and libzkfp.so placed in /usr/lib.',
         '5. Human operator to perform physical finger touches, 3-sample enrollments, and live presentation tests.',
       ],
-      runInstructions: 'Run `npm test src/__tests__/scanner-port-contract.test.ts` on the hardware machine with BCAMS_FORCE_ZK_HARDWARE=1 environment variable set.',
+      runInstructions: 'Install native ZKFinger SDK binding and genuine sensor, then run `npm test src/__tests__/scanner-port-contract.test.ts` on hardware (unverified until hardware).',
     };
   }
 

@@ -145,10 +145,13 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'db:verifyOfflineCredentials',
   'db:getDiagnostics',
   'db:exportUnsyncedEvents',
+  'db:wipeAndReset',
   'device:getStatus',
   'device:enroll',
   'device:pollStatus',
+  'device:resetRegistration',
   'device:signRequest',
+  'device:signEvent',
   'kiosk:exit',
   'gate:clock',
   'gate:getTerminalState',
@@ -179,6 +182,8 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'device:getStatus': CHANNEL_CLASSES.PUBLIC,
   'device:enroll': CHANNEL_CLASSES.PUBLIC,
   'device:pollStatus': CHANNEL_CLASSES.PUBLIC,
+  'device:resetRegistration': CHANNEL_CLASSES.PUBLIC,
+  'db:wipeAndReset': CHANNEL_CLASSES.PUBLIC,
   'auth:getDeepLinkPayload': CHANNEL_CLASSES.PUBLIC,
   'auth:storeTokens': CHANNEL_CLASSES.PUBLIC,
   'auth:getAccessToken': CHANNEL_CLASSES.PUBLIC,
@@ -198,6 +203,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
 
   // Device-capability channels (active enrolled device of the right type)
   'device:signRequest': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'device:signEvent': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'scanner:getStatus': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'scanner:connect': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'scanner:disconnect': CHANNEL_CLASSES.DEVICE_CAPABILITY,
@@ -508,6 +514,23 @@ const IPC_SCHEMAS = {
   // Device Identity & Mode Management
   'device:getStatus': NO_PAYLOAD_SCHEMA,
   'device:pollStatus': NO_PAYLOAD_SCHEMA,
+  'device:resetRegistration': NO_PAYLOAD_SCHEMA,
+  'db:wipeAndReset': {
+    validate: (args) => {
+      const payload = args && args[0];
+      const confirmation = typeof payload === 'object' && payload !== null ? payload.confirmation : payload;
+      if (confirmation !== 'RESET DATABASE') {
+        return {
+          valid: false,
+          error: 'Explicit confirmation text "RESET DATABASE" is required to wipe and reset local database.',
+        };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for db:wipeAndReset.' };
+      }
+      return { valid: true, data: { confirmation } };
+    },
+  },
 
   'device:enroll': {
     validate: (args) => {
@@ -533,6 +556,21 @@ const IPC_SCHEMAS = {
       const timestamp = args[3] !== undefined ? String(args[3]) : new Date().toISOString();
       const nonce = args[4] !== undefined ? String(args[4]) : crypto.randomBytes(16).toString('hex');
       return { valid: true, data: { method, path: pathUrl, body, timestamp, nonce } };
+    },
+  },
+  'device:signEvent': {
+    validate: (args) => {
+      const payload = args && args[0];
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { valid: false, error: 'Invalid event payload for device:signEvent: must be object.' };
+      }
+      if (!payload.eventId || !payload.eventType || !payload.probeHash) {
+        return { valid: false, error: 'Missing required fields (eventId, eventType, probeHash) for device:signEvent.' };
+      }
+      if (args && args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for device:signEvent.' };
+      }
+      return { valid: true, data: payload };
     },
   },
 

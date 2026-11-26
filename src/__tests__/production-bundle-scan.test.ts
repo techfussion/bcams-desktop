@@ -115,6 +115,8 @@ describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {
     expect(pkg.build).toBeDefined();
     expect(pkg.build.beforePack).toBe('scripts/before-pack.js');
     expect(pkg.build.files).toContain('!electron/storage/crash-test-worker.js');
+    expect(pkg.build.files).toContain('!electron/scanner/simulated-adapter.js');
+    expect(pkg.build.files).toContain('!electron/scanner/simulated-adapter.d.ts');
 
     // Test beforePack exclusion logic for release builds
     const beforePack = require('../../scripts/before-pack');
@@ -132,6 +134,8 @@ describe('Production Bundle Mock Scanner (Locked Decision L7 / SR-031)', () => {
 
     expect(dummyContext.packager.config.files).toContain('!electron/smoke-proof.js');
     expect(dummyContext.packager.config.files).toContain('!electron/storage/crash-test-worker.js');
+    expect(dummyContext.packager.config.files).toContain('!electron/scanner/simulated-adapter.js');
+    expect(dummyContext.packager.config.files).toContain('!electron/scanner/simulator-driver.js');
 
     if (originalEnv) process.env.BCAMS_BUILD_SMOKE = originalEnv;
   });

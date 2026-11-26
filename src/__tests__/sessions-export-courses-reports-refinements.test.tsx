@@ -566,9 +566,9 @@ describe('BCAMS — Sessions Export, Registry Cleanup, Courses, Reports & Lectur
       // Lecturer should NOT see cross-department selector
       expect(screen.queryByPlaceholderText(/all departments/i)).toBeNull();
 
-      // Offering dropdown should contain Dr. Nwosu's courses
+      // Report rows should contain Dr. Nwosu's courses
       await waitFor(() => {
-        expect(screen.getByText(/CSC 201/i)).toBeTruthy();
+        expect(screen.getAllByText(/CSC 201/i).length).toBeGreaterThan(0);
       });
     });
   });

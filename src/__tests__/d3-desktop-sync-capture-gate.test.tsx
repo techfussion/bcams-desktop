@@ -18,6 +18,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { useSyncStore } from '@/stores/sync-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { useDeviceStore } from '@/stores/device-store';
 import { SyncCenterModal } from '@/components/common/sync-modal';
 import { AttendanceCapturePage } from '@/pages/attendance/capture';
 import { GateAttendancePage } from '@/pages/gate/index';
@@ -36,7 +37,34 @@ function setupMockDesktop(overrides: Record<string, any> = {}) {
     },
     scanner: {
       getStatus: vi.fn().mockResolvedValue({ connected: true, serial: 'ZK-TEST-001' }),
-      capture: vi.fn().mockResolvedValue({ success: true, studentId: 'stu-1', studentName: 'Alice Student', matricNumber: 'CSC/2022/001' }),
+      capture: vi.fn().mockResolvedValue({
+        success: true,
+        probeMinutiae: Buffer.from('probe-bytes').toString('base64'),
+        qualityScore: 90,
+        studentId: 'stu-1',
+        studentName: 'Alice Student',
+        matricNumber: 'CSC/2022/001',
+      }),
+    },
+    device: {
+      getStatus: vi.fn().mockResolvedValue({
+        isEnrolled: true,
+        status: 'ACTIVE',
+        deviceRole: 'WORKSTATION',
+        deviceId: 'dev-ws-1',
+        humanDeviceId: 'BCAMS-WS-001',
+        publicKeyFingerprint: 'fp-ws-1',
+        scannerSerial: 'ZK-TEST-001',
+        assignedLocation: null,
+        updateRequired: false,
+        minVersion: null,
+        appVersion: '1.0.0',
+      }),
+      signEvent: vi.fn().mockResolvedValue({
+        signature: 'mock-ecdsa-sig',
+        deviceId: 'dev-ws-1',
+        scannerSerial: 'ZK-TEST-001',
+      }),
     },
     gate: {
       getTerminalState: async () => ({ leaseExpired: false, leaseRemainingMs: 500000000, pendingEventsCount: 0 }),
@@ -270,14 +298,27 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
     });
   });
 
-  // ─── 2. CLASS ATTENDANCE CAPTURE ONLINE-ONLY GUARD ───────────────────────
-  describe('2. Class Attendance Capture Online-Only Guard', () => {
-    it('displays online-only alert banner when connection is offline', async () => {
+  // ─── 2. CLASS CAPTURE WORKSPACE: NO OFFLINE UI / NO MOCKS / NO SELF-BYPASS ─
+  describe('2. Session Capture Terminal Cleanliness (Batch 7 B2/B3/B4/B6)', () => {
+    it('loads cleanly with empty sessions without calling GET /lecturers or showing offline UI', async () => {
       useSyncStore.setState({ connection: 'offline' });
+      useDeviceStore.setState({ isEnrolled: true, hasFetchedStatus: true, status: 'ACTIVE', deviceRole: 'WORKSTATION' });
+
       vi.spyOn(api, 'getSessions').mockResolvedValue([]);
-      vi.spyOn(api, 'getCourses').mockResolvedValue(mockCourses);
-      vi.spyOn(api, 'getLecturers').mockResolvedValue(mockLecturers);
-      vi.spyOn(api, 'getPolicies').mockResolvedValue(mockPolicies);
+      vi.spyOn(api, 'getEligibleOfferings').mockResolvedValue([
+        {
+          id: 'off-csc201',
+          courseId: 'crs-csc201',
+          academicSession: '2025/2026',
+          semester: 'FIRST',
+          enrolledCount: 42,
+          course: { id: 'crs-csc201', code: 'CSC 201', title: 'Computer Programming I', departmentId: 'dept-csc-01', department: { id: 'dept-csc-01', name: 'Computer Science' } },
+          lecturers: [
+            { id: 'lec-1', personId: 'lec-1', fullName: 'Dr. Alan Turing', isPrimary: true, isCrossDept: false, biometricEnrolled: true, activeTemplateCount: 2 },
+          ],
+        },
+      ]);
+      const lecturersSpy = vi.spyOn(api, 'getLecturers');
 
       render(
         <MemoryRouter>
@@ -286,98 +327,129 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
       );
 
       await waitFor(() => {
-        expect(
-          screen.getByText(/Desktop class attendance capture is online only\. Please connect to campus network\./i)
-        ).toBeTruthy();
+        expect(screen.getByText(/No Class Session Selected/i)).toBeTruthy();
       });
+
+      // Must NEVER call GET /lecturers (403 for student capturer)
+      expect(lecturersSpy).not.toHaveBeenCalled();
+
+      // Must contain ZERO offline banners, queued badges, or fake telemetry/names
+      expect(screen.queryByText(/Online operational station/i)).toBeTruthy();
+      expect(screen.queryByText(/offline/i)).toBeNull();
+      expect(screen.queryByText(/Sync Queue/i)).toBeNull();
+      expect(screen.queryByText(/Inside Venue Geofence/i)).toBeNull();
+      expect(screen.queryByText(/Oluwaseun Adeyemi/i)).toBeNull();
+      expect(screen.queryByText(/Ngozi Chukwuma/i)).toBeNull();
+      expect(screen.queryByText(/Record Self-Attendance/i)).toBeNull();
     });
 
-    it('refuses session initiation when offline', async () => {
-      useSyncStore.setState({ connection: 'offline' });
+    it('fails closed cleanly when scanner fails during lecturer biometric initiation (no isMatchSuccess bypass)', async () => {
+      useSyncStore.setState({ connection: 'online' });
+      useDeviceStore.setState({ isEnrolled: true, hasFetchedStatus: true, status: 'ACTIVE', deviceRole: 'WORKSTATION' });
+      setupMockDesktop({
+        scanner: {
+          getStatus: vi.fn().mockResolvedValue({ connected: false }),
+          capture: vi.fn().mockResolvedValue({
+            success: false,
+            errorMessage: 'Hardware scanner disconnected (ZKTeco ZKFinger SDK unverified until connected)',
+          }),
+        },
+      });
+
       vi.spyOn(api, 'getSessions').mockResolvedValue([]);
-      vi.spyOn(api, 'getCourses').mockResolvedValue(mockCourses);
-      vi.spyOn(api, 'getLecturers').mockResolvedValue(mockLecturers);
-      vi.spyOn(api, 'getPolicies').mockResolvedValue(mockPolicies);
-      const createSessionSpy = vi.spyOn(api, 'createSession');
-
-      render(
-        <MemoryRouter>
-          <AttendanceCapturePage />
-        </MemoryRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Initiate Class Session/i })).toBeTruthy();
-      });
-
-      // Open modal
-      fireEvent.click(screen.getByRole('button', { name: /Initiate Class Session/i }));
-
-      // Click authorize & start
-      const authorizeBtn = screen.getByRole('button', { name: /Authorize & Start Session/i });
-      fireEvent.click(authorizeBtn);
-
-      // Backend createSession is never called
-      expect(createSessionSpy).not.toHaveBeenCalled();
-    });
-
-    it('blocks fingerprint capture when offline and sets error result', async () => {
-      const activeSession: Session = {
-        id: 'sess-active-1',
-        courseOfferingId: 'off-csc201',
-        courseCode: 'CSC 201',
-        courseTitle: 'Computer Programming I',
-        venue: 'Lecture Theatre A',
-        status: 'active',
-        state: 'active',
-        createdById: 'capturer-01',
+      vi.spyOn(api, 'getEligibleOfferings').mockResolvedValue([
+        {
+          id: 'off-csc201',
+          courseId: 'crs-csc201',
+          academicSession: '2025/2026',
+          semester: 'FIRST',
+          enrolledCount: 42,
+          course: { id: 'crs-csc201', code: 'CSC 201', title: 'Computer Programming I', departmentId: 'dept-csc-01' },
+          lecturers: [
+            { id: 'lec-1', personId: 'lec-1', fullName: 'Dr. Alan Turing', isPrimary: true, isCrossDept: false, biometricEnrolled: true, activeTemplateCount: 2 },
+          ],
+        },
+      ]);
+      vi.spyOn(api, 'requestBiometricChallenge').mockResolvedValue({
+        challengeId: 'chal-1',
+        challengeToken: 'chal-tok-1',
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
         lecturerId: 'lec-1',
-        lecturerName: 'Dr. Alan Turing',
-        departmentId: 'dept-csc-01',
-        departmentName: 'Computer Science',
-        enrolledCount: 60,
-        attendanceCount: 5,
-        geofenceRadius: 100,
-        createdAt: new Date().toISOString(),
-        startTime: new Date().toISOString(),
-      };
-
-      useSyncStore.setState({ connection: 'offline' });
-      vi.spyOn(api, 'getSessions').mockResolvedValue([activeSession]);
-      vi.spyOn(api, 'getCourses').mockResolvedValue(mockCourses);
-      vi.spyOn(api, 'getLecturers').mockResolvedValue(mockLecturers);
-      vi.spyOn(api, 'getPolicies').mockResolvedValue(mockPolicies);
+        purpose: 'SESSION_CREATE',
+      });
+      const createSpy = vi.spyOn(api, 'createSession');
 
       render(
-        <MemoryRouter initialEntries={['/attendance/capture/sess-active-1']}>
-          <Routes>
-            <Route path="/attendance/capture/:sessionId" element={<AttendanceCapturePage />} />
-          </Routes>
+        <MemoryRouter>
+          <AttendanceCapturePage />
         </MemoryRouter>
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Live Attendance Capture • CSC 201/i)).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /Initiate Class Session/i }).length).toBeGreaterThan(0);
       });
 
-      // Attempt capture
-      const scanButton = screen.getByRole('button', { name: /Capture Student Fingerprint/i });
-      fireEvent.click(scanButton);
+      fireEvent.click(screen.getAllByRole('button', { name: /Initiate Class Session/i })[0]);
+      fireEvent.click(screen.getByRole('button', { name: /Authorize & Start Session/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(/Desktop class attendance capture is online only\./i)).toBeTruthy();
+        expect(screen.getByText(/Hardware scanner disconnected/i)).toBeTruthy();
       });
+      expect(createSpy).not.toHaveBeenCalled();
     });
   });
 
-  // ─── 3. CAPTURER FLOW: SESSION INITIATION & SAME-LECTURER CLOSURE ─────────
-  describe('3. Capturer Flow & Same-Lecturer Session Closure', () => {
-    it('creates session with capturer identity, lecturer authorization, and closes with same lecturer', async () => {
+  // ─── 3. CAPTURER FLOW: BIOMETRIC CHALLENGE, SESSION START & CLOSURE ──────
+  describe('3. Capturer Flow & Same-Lecturer Biometric Session Closure (Batch 7 B4/B5/B6)', () => {
+    it('creates session via challenge->probe->signEvent->verify and closes with same lecturer without self-attendance bypass', async () => {
       useSyncStore.setState({ connection: 'online' });
+      useDeviceStore.setState({ isEnrolled: true, hasFetchedStatus: true, status: 'ACTIVE', deviceRole: 'WORKSTATION' });
+
       vi.spyOn(api, 'getSessions').mockResolvedValue([]);
-      vi.spyOn(api, 'getCourses').mockResolvedValue(mockCourses);
-      vi.spyOn(api, 'getLecturers').mockResolvedValue(mockLecturers);
-      vi.spyOn(api, 'getPolicies').mockResolvedValue(mockPolicies);
+      vi.spyOn(api, 'getEligibleOfferings').mockResolvedValue([
+        {
+          id: 'off-csc201',
+          courseId: 'crs-csc201',
+          academicSession: '2025/2026',
+          semester: 'FIRST',
+          enrolledCount: 42,
+          course: { id: 'crs-csc201', code: 'CSC 201', title: 'Computer Programming I', departmentId: 'dept-csc-01', department: { id: 'dept-csc-01', name: 'Computer Science' } },
+          lecturers: [
+            { id: 'lec-1', personId: 'lec-1', fullName: 'Dr. Alan Turing', isPrimary: false, isCrossDept: true, biometricEnrolled: true, activeTemplateCount: 2 },
+          ],
+        },
+      ]);
+      vi.spyOn(api, 'getAttendanceEvents').mockResolvedValue([]);
+
+      const challengeSpy = vi.spyOn(api, 'requestBiometricChallenge')
+        .mockResolvedValueOnce({
+          challengeId: 'chal-start-1',
+          challengeToken: 'chal-tok-start-1',
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+          lecturerId: 'lec-1',
+          purpose: 'SESSION_CREATE',
+        })
+        .mockResolvedValueOnce({
+          challengeId: 'chal-close-1',
+          challengeToken: 'chal-tok-close-1',
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+          lecturerId: 'lec-1',
+          purpose: 'SESSION_CLOSE',
+        });
+
+      const verifySpy = vi.spyOn(api, 'verifyBiometricChallenge')
+        .mockResolvedValueOnce({
+          biometricVerificationToken: 'verif-tok-start-1',
+          lecturerId: 'lec-1',
+          purpose: 'SESSION_CREATE',
+          verifiedAt: new Date().toISOString(),
+        })
+        .mockResolvedValueOnce({
+          biometricVerificationToken: 'verif-tok-close-1',
+          lecturerId: 'lec-1',
+          purpose: 'SESSION_CLOSE',
+          verifiedAt: new Date().toISOString(),
+        });
 
       const createdSession: Session = {
         id: 'sess-new-1',
@@ -390,10 +462,11 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
         createdById: capturerUser.id,
         createdByName: capturerUser.fullName,
         lecturerId: 'lec-1',
+        authorizingLecturerId: 'lec-1',
         lecturerName: 'Dr. Alan Turing',
         departmentId: 'dept-csc-01',
         departmentName: 'Computer Science',
-        enrolledCount: 50,
+        enrolledCount: 42,
         attendanceCount: 0,
         geofenceRadius: 100,
         createdAt: new Date().toISOString(),
@@ -413,11 +486,11 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
       );
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Initiate Class Session/i })).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /Initiate Class Session/i }).length).toBeGreaterThan(0);
       });
 
       // Open initiate modal
-      fireEvent.click(screen.getByRole('button', { name: /Initiate Class Session/i }));
+      fireEvent.click(screen.getAllByRole('button', { name: /Initiate Class Session/i })[0]);
 
       // Type venue
       const venueInput = screen.getByPlaceholderText(/e\.g\. LT-101, Hall B\.\.\./i);
@@ -427,20 +500,35 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
       fireEvent.click(screen.getByRole('button', { name: /Authorize & Start Session/i }));
 
       await waitFor(() => {
+        expect(challengeSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            purpose: 'SESSION_CREATE',
+            lecturerId: 'lec-1',
+            courseOfferingId: 'off-csc201',
+          })
+        );
+        expect(verifySpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            challengeToken: 'chal-tok-start-1',
+            signature: 'mock-ecdsa-sig',
+          })
+        );
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            courseCode: 'CSC 201',
+            courseOfferingId: 'off-csc201',
+            conductingLecturerPersonId: 'lec-1',
             venue: 'Hall 3',
-            lecturerId: 'lec-1',
-            createdById: capturerUser.id,
+            biometricVerificationToken: 'verif-tok-start-1',
           })
         );
       });
 
-      // Session becomes active
+      // Session becomes active; zero self-attendance bypass button
       await waitFor(() => {
         expect(screen.getByText(/Live Attendance Capture • CSC 201/i)).toBeTruthy();
       });
+      expect(screen.queryByText(/Record Self-Attendance/i)).toBeNull();
+      expect(screen.queryByText(/Oluwaseun Adeyemi/i)).toBeNull();
 
       // Trigger session closure
       fireEvent.click(screen.getByRole('button', { name: /Close Session/i }));
@@ -449,11 +537,11 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
         expect(screen.getByText(/Close Session — Lecturer Authorization/i)).toBeTruthy();
       });
 
-      // Click Authorize Session Closure with same lecturer
-      fireEvent.click(screen.getByRole('button', { name: /Same Lecturer/i }));
+      // Click Scan Authorizing Lecturer Fingerprint & Close Session
+      fireEvent.click(screen.getByRole('button', { name: /Scan Authorizing Lecturer Fingerprint & Close Session/i }));
 
       await waitFor(() => {
-        expect(closeSpy).toHaveBeenCalledWith('sess-new-1', 'lec-1');
+        expect(closeSpy).toHaveBeenCalledWith('sess-new-1', 'lec-1', 'verif-tok-close-1');
         expect(screen.getByText(/Session Closed Successfully — CSC 201/i)).toBeTruthy();
       });
     });

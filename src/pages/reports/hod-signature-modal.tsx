@@ -23,13 +23,8 @@ import { StepUpModal } from '@/components/auth/step-up-modal';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
 import {
-  PenTool,
   Upload,
-  CheckCircle2,
-  AlertTriangle,
   Loader2,
-  ShieldCheck,
-  XCircle,
 } from 'lucide-react';
 
 interface HodSignatureModalProps {
@@ -42,6 +37,7 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [hasSignature, setHasSignature] = useState<boolean>(false);
+  const [existingSignatureUrl, setExistingSignatureUrl] = useState<string | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState<boolean>(true);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -49,7 +45,7 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isStepUpOpen, setIsStepUpOpen] = useState<boolean>(false);
 
-  // Fetch current signature status on open
+  // Fetch current signature status + active image preview on open
   useEffect(() => {
     if (!isOpen) return;
 
@@ -60,9 +56,13 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
         const res = await api.getHodSignatureStatus();
         if (mounted) {
           setHasSignature(!!res?.hasSignature);
+          setExistingSignatureUrl(res?.imageDataUrl || null);
         }
       } catch {
-        if (mounted) setHasSignature(false);
+        if (mounted) {
+          setHasSignature(false);
+          setExistingSignatureUrl(null);
+        }
       } finally {
         if (mounted) setIsLoadingStatus(false);
       }
@@ -104,12 +104,22 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
     }
 
     setSelectedFile(file);
-    try {
-      const url = URL.createObjectURL(file);
-      setPreviewUrl(url);
-    } catch {
-      setPreviewUrl('data:image/png;base64,mock');
-    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:')) {
+        setPreviewUrl(reader.result);
+      } else {
+        setPreviewUrl(`data:${mime};base64,`);
+      }
+    };
+    reader.onerror = () => {
+      try {
+        setPreviewUrl(URL.createObjectURL(file));
+      } catch {
+        setPreviewUrl(null);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleStartUpload = () => {
@@ -131,13 +141,12 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
     try {
       const mimeType = selectedFile.type || 'image/png';
       let base64Data = previewUrl || '';
-      if (!base64Data.startsWith('data:')) {
-        base64Data = await new Promise<string>((resolve) => {
+      if (!base64Data.startsWith('data:') || base64Data.endsWith(',')) {
+        base64Data = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve((reader.result as string) || '');
-          reader.onerror = () => resolve(`data:${mimeType};base64,mock`);
+          reader.onerror = () => reject(new Error('Failed to read selected signature image'));
           reader.readAsDataURL(selectedFile);
-          setTimeout(() => resolve(`data:${mimeType};base64,mock`), 100);
         });
       }
 
@@ -148,6 +157,7 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
 
       toast.success('Official HOD signature uploaded and encrypted successfully.');
       setHasSignature(true);
+      setExistingSignatureUrl(base64Data.startsWith('data:') ? base64Data : null);
       setSelectedFile(null);
       setPreviewUrl(null);
       onClose();
@@ -164,7 +174,6 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <PenTool className="h-5 w-5 text-primary" />
               Department HOD Official Signature
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -176,23 +185,32 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
             {/* Current Status Banner */}
             <div className="p-3 rounded-lg border bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-primary" />
                 <span className="text-xs font-medium">Signature Status:</span>
               </div>
               {isLoadingStatus ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
               ) : hasSignature ? (
                 <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs gap-1">
-                  <CheckCircle2 className="h-3 w-3" />
                   Active Signature On File
                 </Badge>
               ) : (
                 <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 text-xs gap-1">
-                  <AlertTriangle className="h-3 w-3" />
                   No Signature Uploaded
                 </Badge>
               )}
             </div>
+
+            {/* Existing Active Signature Preview when uploaded */}
+            {!previewUrl && hasSignature && existingSignatureUrl && (
+              <div className="border rounded-lg p-3 bg-slate-50/70 flex flex-col items-center">
+                <span className="text-[11px] font-medium text-muted-foreground mb-1.5">Current Active Signature</span>
+                <img
+                  src={existingSignatureUrl}
+                  alt="Active HOD Signature Preview"
+                  className="max-h-20 max-w-full object-contain border rounded p-1 bg-white"
+                />
+              </div>
+            )}
 
             {/* File Selection Box */}
             <div
@@ -233,7 +251,9 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
               ) : (
                 <div className="flex flex-col items-center py-2">
                   <Upload className="h-8 w-8 text-muted-foreground mb-2" />
-                  <p className="text-xs font-semibold text-foreground">Click to upload signature</p>
+                  <p className="text-xs font-semibold text-foreground">
+                    {hasSignature ? 'Click to replace signature image' : 'Click to upload signature'}
+                  </p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">PNG or JPEG format (max 500 KB)</p>
                 </div>
               )}
@@ -241,7 +261,6 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
 
             {validationError && (
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                <XCircle className="h-4 w-4 shrink-0" />
                 <span>{validationError}</span>
               </div>
             )}
@@ -269,7 +288,6 @@ export function HodSignatureModal({ isOpen, onClose }: HodSignatureModalProps) {
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="h-3.5 w-3.5" />
                   Verify & Upload Signature
                 </>
               )}

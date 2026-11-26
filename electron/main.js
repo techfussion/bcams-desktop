@@ -36,8 +36,9 @@ const {
 const { resolveApiOrigin, DEFAULT_DEV_API_ORIGIN } = require('./config/api-origin');
 const { TokenManager } = require('./auth/token-manager');
 const { verifyStepUpToken } = require('./auth/step-up-verifier');
-const { DeviceKeyManager } = require('./device/device-key-manager');
+const { DeviceKeyManager, canonicalJson } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
+const { wipeAndResetLocalDatabase } = require('./storage/db-recovery');
 const { ZkAdapter } = require('./scanner/zk-adapter');
 const { TemplateCacheManager } = require('./scanner/template-cache-manager');
 const { ElectronClockPort } = require('./core-adapters/electron-clock-port');
@@ -833,8 +834,67 @@ registerSecureIpcHandler(ipcMain, 'db:exportUnsyncedEvents', async (_, data) => 
   return encDb.exportUnsyncedEventsEncrypted(exportPath, data.passkey);
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'db:wipeAndReset', async (_, data) => {
+  const userDataPath = app.getPath('userData');
+  const dbDir = path.join(userDataPath, 'storage');
+  const dbPath = path.join(dbDir, 'bcams-data.db');
+  const keyPath = path.join(dbDir, 'keys', 'db.key.enc');
+  const tokenPath = path.join(dbDir, 'keys', 'refresh.token.enc');
+  const deviceKeyPath = path.join(dbDir, 'keys', 'device-key.enc');
+
+  if (!data || data.confirmation !== 'RESET DATABASE') {
+    throw new Error('Explicit confirmation RESET DATABASE is required.');
+  }
+
+  logger.warn('[DB Recovery] Executing user-confirmed local encrypted DB wipe & device reset.');
+
+  wipeAndResetLocalDatabase({
+    dbPath,
+    keyPath,
+    deviceKeyPath,
+    tokenPath,
+    closeDb: () => {
+      if (encDb) encDb.close();
+      encDb = null;
+    },
+    wipeDeviceKey: () => {
+      if (deviceKeyManager) deviceKeyManager.wipeKey();
+      deviceKeyManager = null;
+    },
+    clearTokens: () => {
+      if (tokenManager) tokenManager.clearTokens();
+      tokenManager = null;
+    },
+    onResetComplete: () => {
+      deviceManager = null;
+      storageAdapter = null;
+      gateWorkflow = null;
+      classCaptureWorkflow = null;
+      syncService = null;
+      isDatabaseLocked = false;
+      databaseLockReason = null;
+      initEncryptedDatabase();
+    },
+    logger,
+  });
+
+  if (isDatabaseLocked) {
+    throw new Error(databaseLockReason || 'Failed to re-initialize fresh local database after wipe.');
+  }
+
+  const state = deviceManager ? deviceManager.getState() : { isEnrolled: false, status: 'UNENROLLED' };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyDeviceModeToWindow(mainWindow, state.deviceRole || null);
+    mainWindow.webContents.send('device:statusChanged', state);
+  }
+  return { success: true, ...state, redirectTo: '/device/enrollment' };
+}, logger);
+
 // 6c. Device Enrollment & Mode Management Handlers
 registerSecureIpcHandler(ipcMain, 'device:getStatus', () => {
+  if (isDatabaseLocked) {
+    initEncryptedDatabase();
+  }
   if (isDatabaseLocked) {
     return {
       isEnrolled: false,
@@ -875,6 +935,15 @@ registerSecureIpcHandler(ipcMain, 'device:pollStatus', async () => {
   return result;
 }, logger);
 
+registerSecureIpcHandler(ipcMain, 'device:resetRegistration', async () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const result = await deviceManager.resetRegistration();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyDeviceModeToWindow(mainWindow, null);
+  }
+  return result;
+}, logger);
+
 registerSecureIpcHandler(ipcMain, 'device:signRequest', (_, data) => {
   if (!deviceKeyManager) throw new Error('Device key manager not initialized');
   const signature = deviceKeyManager.signRequest(
@@ -890,6 +959,22 @@ registerSecureIpcHandler(ipcMain, 'device:signRequest', (_, data) => {
     deviceId: state.deviceId || state.humanDeviceId,
     timestamp: data.timestamp,
     nonce: data.nonce,
+  };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:signEvent', (_, payload) => {
+  if (!deviceKeyManager || !deviceManager) throw new Error('Device key manager not initialized');
+  const state = deviceManager.getState();
+  if (!state.deviceId) throw new Error('Device is not enrolled');
+  const canonicalPayload = {
+    ...payload,
+    deviceId: state.deviceId,
+  };
+  const signature = deviceKeyManager.sign(canonicalJson(canonicalPayload));
+  return {
+    signature,
+    deviceId: state.deviceId,
+    scannerSerial: state.scannerSerial || null,
   };
 }, logger);
 

@@ -29,6 +29,7 @@ import { api } from '@/api';
 import { useToast } from '@/hooks';
 import { useAuthStore } from '@/stores/auth-store';
 import { isSuperAdmin as checkIsSuperAdmin, isHOD as checkIsHod } from '@/lib/permissions';
+import { formatDisplayUsername } from '@/lib/username';
 import { IssueCodeDialog, type TargetAccountInfo } from '@/components/auth/issue-code-dialog';
 import type { Student, Department } from '@/types';
 import {
@@ -262,7 +263,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                             setIssueCodeTarget({
                               accountId: (student as any).userAccountId || (student as any).accountId || undefined,
                               personId: student.personId,
-                              username: student.matricNumber,
+                              username: formatDisplayUsername(student.matricNumber, student.matricNumber, 'STUDENT'),
                               role: 'STUDENT',
                               fullName: student.fullName,
                               status: student.status || 'ACTIVE',

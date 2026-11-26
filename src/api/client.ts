@@ -140,6 +140,8 @@ export class RealApiClient implements BcamsApi {
 
     // Explicit device-capability endpoints
     return (
+      ep === '/sessions' ||
+      ep.startsWith('/sessions/') ||
       ep.startsWith('/session-gate/') ||
       ep.startsWith('/gate/') ||
       ep.startsWith('/attendance/') ||
@@ -455,7 +457,7 @@ export class RealApiClient implements BcamsApi {
     });
   }
 
-  async issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }> {
+  async issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; displayUsername?: string; identifier?: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }> {
     return this.request('/auth/codes/issue', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -468,12 +470,19 @@ export class RealApiClient implements BcamsApi {
     departmentId?: string;
     status?: string;
     onlyInvited?: boolean;
+    page?: number;
+    limit?: number;
   }): Promise<{
     count: number;
+    total?: number;
+    page?: number;
+    limit?: number;
+    totalPages?: number;
     results: Array<{
       personId?: string;
       accountId?: string;
       username?: string;
+      displayUsername?: string;
       fullName: string;
       identifier: string;
       departmentName?: string;
@@ -491,6 +500,8 @@ export class RealApiClient implements BcamsApi {
     if (params.departmentId) qs.append('departmentId', params.departmentId);
     if (params.status && params.status !== 'ALL') qs.append('status', params.status);
     if (params.onlyInvited) qs.append('onlyInvited', 'true');
+    if (params.page) qs.append('page', String(params.page));
+    if (params.limit) qs.append('limit', String(params.limit));
     const query = qs.toString() ? `?${qs.toString()}` : '';
     return this.request(`/auth/codes/candidates${query}`);
   }
@@ -855,7 +866,21 @@ export class RealApiClient implements BcamsApi {
     return this.request(`/students/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
   }
 
-  async bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; errors: any[] }> {
+  async previewStudentBulkImport(csvText: string): Promise<{
+    totalRows: number;
+    validCount: number;
+    errorCount: number;
+    errors: Array<{ row: number; matricNumber?: string; reason: string }>;
+    preview: Array<Record<string, any>>;
+    writesExecuted: number;
+  }> {
+    return this.request('/registry/bulk/students/preview', {
+      method: 'POST',
+      body: JSON.stringify({ csvText }),
+    });
+  }
+
+  async bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; errors: any[]; skippedCount?: number; skippedRows?: any[] }> {
     return this.request('/students/bulk-import', { method: 'POST', body: JSON.stringify({ records }) });
   }
 
@@ -892,6 +917,8 @@ export class RealApiClient implements BcamsApi {
         ? e.academicSession.name
         : (e.academicSession || e.academicSessionRef?.name || ''),
       academicSessionId: e.academicSessionId || (typeof e.academicSession === 'object' ? e.academicSession?.id : undefined),
+      programme: e.programme ?? e.student?.currentProgramme ?? undefined,
+      departmentName: e.departmentName ?? e.student?.department?.name ?? undefined,
     }));
   }
 
@@ -1161,7 +1188,39 @@ export class RealApiClient implements BcamsApi {
     return this.request(`/sessions/${id}`);
   }
 
-  async createSession(session: Partial<Session>): Promise<Session> {
+  async getEligibleOfferings(): Promise<any[]> {
+    return this.request('/sessions/eligible-offerings');
+  }
+
+  async requestBiometricChallenge(payload: {
+    purpose: 'SESSION_CREATE' | 'SESSION_CLOSE';
+    lecturerId: string;
+    courseOfferingId?: string;
+    sessionId?: string;
+  }): Promise<any> {
+    return this.request('/sessions/biometric-challenge', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async verifyBiometricChallenge(payload: {
+    challengeToken: string;
+    eventId: string;
+    probe: string;
+    probeHash: string;
+    claimedTime: string;
+    signature: string;
+    scannerSerial?: string;
+    qualityScore?: number;
+  }): Promise<any> {
+    return this.request('/sessions/biometric-verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async createSession(session: Partial<Session> & Record<string, any>): Promise<Session> {
     return this.request('/sessions', { method: 'POST', body: JSON.stringify(session) });
   }
 
@@ -1188,11 +1247,15 @@ export class RealApiClient implements BcamsApi {
 
   async closeSessionWithLecturer(
     sessionId: string,
-    lecturerFingerprintId: string
+    lecturerFingerprintId: string,
+    biometricVerificationToken?: string
   ): Promise<{ success: boolean; session?: Session; error?: string }> {
     return this.request(`/sessions/${sessionId}/close-authorized`, {
       method: 'POST',
-      body: JSON.stringify({ lecturerFingerprintId }),
+      body: JSON.stringify({
+        lecturerFingerprintId,
+        ...(biometricVerificationToken ? { biometricVerificationToken } : {}),
+      }),
     });
   }
 
@@ -1459,12 +1522,16 @@ export class RealApiClient implements BcamsApi {
       id: u.id,
       email: u.email || u.person?.email || '',
       username: u.username,
+      displayUsername: u.displayUsername,
+      identifier: u.identifier,
       fullName: u.fullName || (u.person ? `${u.person.firstName || ''} ${u.person.lastName || ''}`.trim() : '') || u.username || 'User',
       role: u.role,
+      storedRole: u.storedRole,
+      isHod: u.isHod,
       status: u.status || (u.isActive ? 'ACTIVE' : 'DEACTIVATED'),
       isActive: u.isActive,
-      departmentId: u.departmentId,
-      departmentName: u.departmentName,
+      departmentId: u.departmentId ?? null,
+      departmentName: u.departmentName ?? null,
       createdAt: u.createdAt,
       lastLoginAt: u.lastLoginAt,
       person: u.person,
@@ -1530,7 +1597,44 @@ export class RealApiClient implements BcamsApi {
     if (filters?.page) params.append('page', String(filters.page));
     if (filters?.limit) params.append('limit', String(filters.limit));
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request(`/audit-logs${qs}`);
+    const res = await this.request<any>(`/audit-logs${qs}`);
+    const rawItems: any[] = Array.isArray(res?.entries)
+      ? res.entries
+      : Array.isArray(res?.items)
+      ? res.items
+      : [];
+    const entries = rawItems.map((item: any) => ({
+      id: item.id,
+      action: item.action,
+      actorId:
+        item.actorId ||
+        item.actorPersonId ||
+        item.actorAccountId ||
+        item.actorDeviceId ||
+        'system',
+      actorName:
+        item.actorName ||
+        (item.actorPerson
+          ? `${item.actorPerson.firstName || ''} ${item.actorPerson.lastName || ''}`.trim()
+          : '') ||
+        item.actorAccount?.username ||
+        item.actorDevice?.name ||
+        undefined,
+      actorEmail: item.actorEmail || item.actorAccount?.email || undefined,
+      entityType: item.entityType || 'AuditLog',
+      entityId: item.entityId,
+      previousHash: item.previousHash,
+      currentHash: item.currentHash,
+      payload: item.payload ?? item.details ?? undefined,
+      ipAddress: item.ipAddress,
+      timestamp: item.timestamp || item.createdAt,
+    }));
+    return {
+      entries,
+      total: typeof res?.total === 'number' ? res.total : entries.length,
+      page: res?.page ?? filters?.page ?? 1,
+      limit: res?.limit ?? filters?.limit ?? 20,
+    };
   }
 
   async exportAuditLogs(filters?: Record<string, any>): Promise<string> {
@@ -1715,17 +1819,71 @@ export class RealApiClient implements BcamsApi {
   }
 
   async getHodSignatureStatus() {
-    return this.request<{ hasSignature: boolean }>('/clearance-passes/signature/status');
+    return this.request<{ hasSignature: boolean; imageDataUrl?: string | null; mimeType?: string | null }>(
+      '/clearance-passes/signature/status',
+    );
   }
 
   async generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }) {
-    return this.request<{
-      generatedCount: number;
-      drafts: any[];
-    }>('/clearance-passes/drafts', {
+    const res = await this.request<any>('/clearance-passes/drafts', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    const drafts = res?.passes || res?.draftPasses || res?.drafts || [];
+    const generatedCount = Number(
+      res?.generatedCount ?? res?.draftsCreated ?? res?.approvedCount ?? drafts.length ?? 0,
+    );
+    return {
+      ...res,
+      generatedCount: Number.isFinite(generatedCount) ? generatedCount : 0,
+      approvedCount: Number(res?.approvedCount ?? (Number.isFinite(generatedCount) ? generatedCount : 0)),
+      existingApprovedCount: Number(res?.existingApprovedCount ?? 0),
+      drafts,
+    };
+  }
+
+  async getStudentAttendance(query?: {
+    search?: string;
+    studentId?: string;
+    matricNumber?: string;
+    academicSession?: string;
+    courseOfferingId?: string;
+    departmentId?: string;
+    semester?: string;
+    level?: number;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    policyThreshold: number;
+    items: any[];
+  }> {
+    const params = new URLSearchParams();
+    if (query?.search) params.append('search', query.search);
+    if (query?.studentId) params.append('studentId', query.studentId);
+    if (query?.matricNumber) params.append('matricNumber', query.matricNumber);
+    if (query?.academicSession && query.academicSession !== 'all') {
+      params.append('academicSession', query.academicSession);
+    }
+    if (query?.courseOfferingId && query.courseOfferingId !== 'all') {
+      params.append('courseOfferingId', query.courseOfferingId);
+    }
+    if (query?.departmentId && query.departmentId !== 'all') {
+      params.append('departmentId', query.departmentId);
+    }
+    if (query?.semester && query.semester !== 'all') {
+      params.append('semester', query.semester);
+    }
+    if (query?.level !== undefined) {
+      params.append('level', String(query.level));
+    }
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    const qs = params.toString();
+    return this.request(`/reports/student-attendance${qs ? `?${qs}` : ''}`);
   }
 
   async getClearancePasses(query?: {
@@ -1809,6 +1967,27 @@ export class RealApiClient implements BcamsApi {
         msg = body.message || msg;
       } catch { }
       throw new ApiError(res.status, 'PRINT_BATCH_FAILED', msg);
+    }
+    return res.blob();
+  }
+
+  async printClearancePass(passId: string): Promise<Blob> {
+    const url = `${this.baseUrl}/clearance-passes/${encodeURIComponent(passId)}/pdf`;
+    const token = await this.getAccessToken();
+    const headers: Record<string, string> = {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    const res = await fetch(url, {
+      method: 'GET',
+      headers,
+    });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const body = await res.json();
+        msg = body.message || msg;
+      } catch { }
+      throw new ApiError(res.status, 'PRINT_PASS_FAILED', msg);
     }
     return res.blob();
   }

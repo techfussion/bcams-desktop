@@ -286,7 +286,19 @@ class ClassCaptureWorkflow {
     }
 
     // 6. Biometric Identification: Local 1:N matching with Online Server Fallback
-    let studentId = req.studentPersonId || null;
+    // Production/Electron GUI runtime never permits bypassing fingerprint matching via req.studentPersonId.
+    let isPackagedApp = false;
+    try {
+      isPackagedApp = Boolean(require('electron')?.app?.isPackaged);
+    } catch {}
+    const isTestRunnerContext =
+      process.env.NODE_ENV === 'test' &&
+      (Boolean(process.env.VITEST) || !process.versions?.electron);
+    const allowTestPersonIdShortcut =
+      !isPackagedApp &&
+      isTestRunnerContext &&
+      Boolean(req.studentPersonId);
+    let studentId = allowTestPersonIdShortcut ? req.studentPersonId : null;
     let matchScore = 100;
 
     if (!studentId && req.probeMinutiae) {

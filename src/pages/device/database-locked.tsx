@@ -3,9 +3,11 @@
  */
 
 import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useDeviceStore } from '@/stores/device-store';
+import { useAuthStore } from '@/stores/auth-store';
 import famsasLogoWhite from '@/assets/brand/famsas-logo-white.png';
 
 const RECOVERY_STEPS = [
@@ -27,30 +29,13 @@ const RECOVERY_STEPS = [
   },
 ];
 
-function Rings({ className = '', stroke = '#fff', opacity = 0.08 }: { className?: string; stroke?: string; opacity?: number }) {
-  return (
-    <svg
-      width="460"
-      height="460"
-      viewBox="0 0 460 460"
-      fill="none"
-      stroke={stroke}
-      strokeOpacity={opacity}
-      strokeWidth="1.5"
-      className={`pointer-events-none absolute right-0 top-0 ${className}`}
-      aria-hidden="true"
-    >
-      <circle cx="460" cy="0" r="110" />
-      <circle cx="460" cy="0" r="200" />
-      <circle cx="460" cy="0" r="290" />
-      <circle cx="460" cy="0" r="380" />
-    </svg>
-  );
-}
-
 export function DatabaseLockedPage() {
-  const { fetchStatus, error } = useDeviceStore();
+  const { fetchStatus, wipeAndResetDatabase, error } = useDeviceStore();
   const [isRetrying, setIsRetrying] = useState(false);
+  const [showWipeConfirm, setShowWipeConfirm] = useState(false);
+  const [confirmationText, setConfirmationText] = useState('');
+  const [isWiping, setIsWiping] = useState(false);
+  const [wipeError, setWipeError] = useState<string | null>(null);
 
   const handleRetry = async () => {
     setIsRetrying(true);
@@ -58,6 +43,29 @@ export function DatabaseLockedPage() {
       await fetchStatus();
     } finally {
       setIsRetrying(false);
+    }
+  };
+
+  const handleWipeAndReset = async () => {
+    if (confirmationText.trim() !== 'RESET DATABASE') {
+      setWipeError('Type RESET DATABASE exactly to confirm wiping local encrypted data.');
+      return;
+    }
+
+    setIsWiping(true);
+    setWipeError(null);
+    try {
+      await wipeAndResetDatabase(confirmationText.trim());
+      await useAuthStore.getState().logout();
+      if (typeof window !== 'undefined') {
+        window.location.hash = '#/device/enrollment';
+      }
+    } catch (err) {
+      setWipeError(
+        err instanceof Error ? err.message : 'Unable to wipe local encrypted database.'
+      );
+    } finally {
+      setIsWiping(false);
     }
   };
 
@@ -91,8 +99,8 @@ export function DatabaseLockedPage() {
         <p className="relative text-xs text-slate-300">Attendance, verified.</p>
       </div>
 
-      {/* Right: error + recovery steps */}
-      <div className="relative flex flex-1 items-center justify-center p-8 lg:p-12">
+      {/* Right: error + recovery steps + explicit reset */}
+      <div className="relative flex flex-1 items-center justify-center p-8 lg:p-12 overflow-y-auto">
         <main className="relative flex w-full max-w-[480px] flex-col gap-5">
           <div
             role="alert"
@@ -122,16 +130,91 @@ export function DatabaseLockedPage() {
             </ol>
           </section>
 
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setShowWipeConfirm((prev) => !prev);
+                setWipeError(null);
+              }}
+              disabled={isWiping}
+              className="h-11 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+            >
+              Wipe Local Database &amp; Reset Device
+            </Button>
+
             <Button
               onClick={handleRetry}
-              disabled={isRetrying}
+              disabled={isRetrying || isWiping}
               className="h-11 gap-2 bg-primary-700 px-6 text-sm font-semibold text-white hover:bg-primary-800"
             >
               <RefreshCw className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
               {isRetrying ? 'Retrying...' : 'Retry'}
             </Button>
           </div>
+
+          {showWipeConfirm && (
+            <section className="rounded-xl border border-red-200 bg-white p-4 space-y-3">
+              <div className="flex items-start gap-2.5 text-red-800">
+                <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-red-600" />
+                <div className="text-xs leading-relaxed">
+                  <p className="font-semibold">
+                    Permanent Local Data Loss &amp; Device Re-Registration Required
+                  </p>
+                  <p className="text-slate-600 mt-1">
+                    This action permanently deletes the unreadable local database, cached credentials,
+                    and device keys on this computer. After reset, this workstation must be enrolled again
+                    using a new device enrollment code from an administrator.
+                  </p>
+                </div>
+              </div>
+
+              {wipeError && (
+                <p role="alert" className="text-xs font-medium text-red-700">
+                  {wipeError}
+                </p>
+              )}
+
+              <div className="space-y-2">
+                <label htmlFor="wipe-confirm-input" className="block text-xs font-medium text-slate-700">
+                  Type <span className="font-mono font-semibold text-slate-900">RESET DATABASE</span> to confirm:
+                </label>
+                <Input
+                  id="wipe-confirm-input"
+                  value={confirmationText}
+                  onChange={(e) => setConfirmationText(e.target.value)}
+                  placeholder="RESET DATABASE"
+                  className="font-mono text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setShowWipeConfirm(false);
+                    setConfirmationText('');
+                    setWipeError(null);
+                  }}
+                  disabled={isWiping}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleWipeAndReset}
+                  disabled={isWiping || confirmationText.trim() !== 'RESET DATABASE'}
+                >
+                  {isWiping ? 'Wiping & Resetting...' : 'Confirm Wipe & Reset'}
+                </Button>
+              </div>
+            </section>
+          )}
         </main>
       </div>
     </div>

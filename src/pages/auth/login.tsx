@@ -41,15 +41,39 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [showMfaEnrollment, setShowMfaEnrollment] = useState(false);
 
-  // Navigate once authenticated
+  // Navigate once authenticated; enforce device enrollment before session capture
   useEffect(() => {
-    if (isAuthenticated && user) {
+    if (!isAuthenticated || !user) return;
+    let cancelled = false;
+
+    const routeAuthenticatedUser = async () => {
       if (user.captureCapability === 'session_capture' || isSessionCapturer(user)) {
-        navigate('/attendance/capture', { replace: true });
+        const { useDeviceStore } = await import('@/stores/device-store');
+        const store = useDeviceStore.getState();
+        if (
+          typeof window !== 'undefined' &&
+          (window as any).bcamsDesktop?.device?.getStatus &&
+          !store.hasFetchedStatus
+        ) {
+          await store.fetchStatus().catch(() => {});
+        }
+        if (cancelled) return;
+        const latest = useDeviceStore.getState();
+        const isDeviceReady =
+          latest.status === 'ACTIVE' &&
+          (!latest.deviceRole ||
+            latest.deviceRole === 'WORKSTATION' ||
+            latest.deviceRole === 'MOBILE_CAPTURE');
+        navigate(isDeviceReady ? '/attendance/capture' : '/device/enrollment', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
-    }
+    };
+
+    routeAuthenticatedUser();
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthenticated, user, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {

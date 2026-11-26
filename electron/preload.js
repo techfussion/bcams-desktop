@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     verifyOfflineCredentials: (username, password) => ipcRenderer.invoke('db:verifyOfflineCredentials', username, password),
     getDiagnostics: (limit) => ipcRenderer.invoke('db:getDiagnostics', limit),
     exportUnsyncedEvents: (passkey, exportPath) => ipcRenderer.invoke('db:exportUnsyncedEvents', passkey, exportPath),
+    wipeAndReset: (confirmation) => ipcRenderer.invoke('db:wipeAndReset', { confirmation }),
   },
 
   // Device Identity, Mode & Enrollment
@@ -89,8 +90,10 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     getStatus: () => ipcRenderer.invoke('device:getStatus'),
     enroll: (enrollmentCode, scannerSerial) => ipcRenderer.invoke('device:enroll', enrollmentCode, scannerSerial),
     pollStatus: () => ipcRenderer.invoke('device:pollStatus'),
+    resetRegistration: () => ipcRenderer.invoke('device:resetRegistration'),
     signRequest: (method, path, body, timestamp, nonce) =>
       ipcRenderer.invoke('device:signRequest', method, path, body, timestamp, nonce),
+    signEvent: (payload) => ipcRenderer.invoke('device:signEvent', payload),
     onStatusChanged: (callback) => {
       const listener = (_, state) => callback(state);
       ipcRenderer.on('device:statusChanged', listener);

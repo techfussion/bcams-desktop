@@ -11,7 +11,6 @@ import { SessionStatusBadge } from '@/components/common/status-indicators';
 import { StatCardSkeleton } from '@/components/common/empty-error-states';
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
-import { useSyncStore } from '@/stores/sync-store';
 import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { formatTime, formatDate, computeAttendancePercentage } from '@/lib/utils';
 import {
@@ -20,7 +19,7 @@ import {
 import type { Session, DailyClockRecord, Course } from '@/types';
 import {
   GraduationCap, CalendarCheck, Fingerprint, BarChart3,
-  ArrowRight, Clock, AlertTriangle, TrendingUp, Users, BookOpen,
+  ArrowRight, Clock, TrendingUp, Users, BookOpen,
   Building2,
 } from 'lucide-react';
 
@@ -62,11 +61,6 @@ function StatCard({ title, value, description, icon, trend, onClick }: StatCardP
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const refreshSync = useSyncStore((s) => s.refresh);
-  const syncConnection = useSyncStore((s) => s.connection);
-  const pendingEvents = useSyncStore((s) => s.pendingEvents);
-  const failedEvents = useSyncStore((s) => s.failedEvents);
-  const lastSyncAt = useSyncStore((s) => s.lastSyncAt);
 
   const { activeSession, fetchSessions } = useAcademicSessionStore();
 
@@ -74,8 +68,8 @@ export function DashboardPage() {
     fetchSessions();
   }, [fetchSessions]);
 
-  // Active operational academic session
-  const currentAcademicSession = activeSession?.name || '2026/2027';
+  // Active operational academic session (from store; empty until fetched so backend resolves current session)
+  const currentAcademicSession = activeSession?.name || '';
   const [stats, setStats] = useState<Record<string, number> | null>(null);
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const [clockRecords, setClockRecords] = useState<DailyClockRecord[]>([]);
@@ -110,14 +104,16 @@ export function DashboardPage() {
           departmentId: isHodUser ? user?.departmentId : undefined,
           isInstitutionWide: isAdmin,
           lecturerId,
-          academicSession: currentAcademicSession,
+          academicSession: currentAcademicSession || undefined,
         };
 
         const [dashboardStats, fetchedSessions, fetchedClock, fetchedCourses] = await Promise.all([
           api.getDashboardStats(scope),
           api.getSessions().catch(() => []),
           isAdmin ? api.getDailyClockRecords().catch(() => []) : Promise.resolve([]),
-          isLecturerUser ? api.getCourses(user?.departmentId).catch(() => []) : Promise.resolve([]),
+          isLecturerUser
+            ? api.getCourses(undefined, lecturerId, currentAcademicSession || undefined).catch(() => [])
+            : Promise.resolve([]),
         ]);
 
         if (!isMounted) return;
@@ -126,11 +122,6 @@ export function DashboardPage() {
         setAllSessions(fetchedSessions || []);
         setClockRecords(fetchedClock || []);
         setMyCourses(fetchedCourses || []);
-
-        // Only refresh sync store for roles with offline capabilities (HOD workstation)
-        if (isHodUser) {
-          refreshSync();
-        }
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
       } finally {
@@ -140,7 +131,7 @@ export function DashboardPage() {
 
     loadDashboardData();
     return () => { isMounted = false; };
-  }, [user?.id, user?.role, user?.departmentId, isAdmin, isHodUser, isLecturerUser, lecturerId, currentAcademicSession, refreshSync]);
+  }, [user?.id, user?.role, user?.departmentId, isAdmin, isHodUser, isLecturerUser, lecturerId, currentAcademicSession]);
 
   // ─── 3. Filter Recent Sessions by Scope ─────────────────────────────────────
   const scopedRecentSessions = useMemo(() => {
@@ -186,7 +177,7 @@ export function DashboardPage() {
               {Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)}
             </div>
           ) : stats && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${isLecturerUser ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-4`}>
               {/* Super Admin & HOD: Total Students (Department-scoped for HOD) */}
               {(isAdmin || isHodUser) && (
                 <StatCard
@@ -229,14 +220,16 @@ export function DashboardPage() {
                 onClick={() => navigate('/sessions')}
               />
 
-              {/* Everyone: Today's Attendance Captures */}
-              <StatCard
-                title="Today's Attendance"
-                value={stats.todayAttendance ?? 0}
-                description="Verified captures today"
-                icon={<Fingerprint className="h-5 w-5 text-primary" />}
-                onClick={() => navigate('/sessions')}
-              />
+              {/* Super Admin ONLY: Today's Attendance Captures (Removed for HOD and Lecturer per Batch 6 B1/B3) */}
+              {isAdmin && (
+                <StatCard
+                  title="Today's Attendance"
+                  value={stats.todayAttendance ?? 0}
+                  description="Verified captures today"
+                  icon={<Fingerprint className="h-5 w-5 text-primary" />}
+                  onClick={() => navigate('/sessions')}
+                />
+              )}
 
               {/* Super Admin ONLY: Today's Gate Clock-Ins (Removed from HOD per Section 8) */}
               {isAdmin && (
@@ -249,7 +242,6 @@ export function DashboardPage() {
                 />
               )}
 
-
               {/* Everyone: Average Attendance Rate */}
               <StatCard
                 title="Avg Attendance"
@@ -258,23 +250,13 @@ export function DashboardPage() {
                 icon={<BarChart3 className="h-5 w-5 text-primary" />}
                 onClick={() => navigate('/reports')}
               />
-
-              {/* HOD ONLY: Local Client Synchronization Status (Removed for Super Admin per Chunk 2) */}
-              {isHodUser && (
-                <StatCard
-                  title="Pending Sync"
-                  value={stats.pendingSyncEvents || 0}
-                  description="Local offline changes"
-                  icon={<AlertTriangle className="h-5 w-5 text-warning" />}
-                />
-              )}
             </div>
           )}
 
           {/* ─── Two-Column Layout ────────────────────────────────────────── */}
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
             {/* Recent Sessions (Left / Wider Column) */}
-            <div className={isLecturerUser ? 'lg:col-span-3' : 'lg:col-span-3'}>
+            <div className={isHodUser ? 'lg:col-span-5' : 'lg:col-span-3'}>
               <Card>
                 <CardHeader>
                   <div className="flex items-center justify-between">
@@ -348,6 +330,7 @@ export function DashboardPage() {
             </div>
 
             {/* Right Column ────────────────────────────────────────────────── */}
+            {(isAdmin || isLecturerUser) && (
             <div className="lg:col-span-2 space-y-6">
               {/* For Super Admin ONLY: Gate Attendance Records */}
               {isAdmin && (
@@ -397,50 +380,6 @@ export function DashboardPage() {
                 </Card>
               )}
 
-              {/* For HOD ONLY: Local Client Synchronization Widget */}
-              {/* Section 4: Super Admin does not have offline functionality; widget removed for Super Admin */}
-              {isHodUser && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Local Client Synchronization</CardTitle>
-                    <p className="text-xs text-muted-foreground">
-                      This terminal's offline queue and sync status
-                    </p>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-body text-muted-foreground">Network Connection</span>
-                        <Badge variant={syncConnection === 'online' ? 'online' : 'offline'}>
-                          {syncConnection === 'online' ? '✓ Online' : '✕ Offline'}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-body text-muted-foreground">Pending Local Events</span>
-                        <span className="text-body-medium font-semibold">{pendingEvents}</span>
-                      </div>
-                      {failedEvents > 0 && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-body text-muted-foreground">Failed Events</span>
-                          <Badge variant="destructive">
-                            <AlertTriangle className="h-3 w-3 mr-1" />
-                            {failedEvents} requires attention
-                          </Badge>
-                        </div>
-                      )}
-                      {lastSyncAt && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-body text-muted-foreground">Last Successful Sync</span>
-                          <span className="text-helper text-muted-foreground">
-                            {formatDate(lastSyncAt)} {formatTime(lastSyncAt)}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
               {/* For Lecturer ONLY: My Teaching Portfolio Card (Replaces inappropriate sync UI) */}
               {isLecturerUser && (
                 <Card>
@@ -452,7 +391,9 @@ export function DashboardPage() {
                       </Button>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Assigned course units for {currentAcademicSession}
+                      {currentAcademicSession
+                        ? `Assigned course units for ${currentAcademicSession}`
+                        : 'Assigned course units for active session'}
                     </p>
                   </CardHeader>
                   <CardContent>
@@ -479,6 +420,7 @@ export function DashboardPage() {
                 </Card>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>

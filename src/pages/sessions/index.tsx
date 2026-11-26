@@ -240,7 +240,7 @@ export function SessionsPage() {
     try {
       const csv = generateCSV(exportMatchingSessions, [
         { header: 'Session ID', accessor: s => s.id },
-        { header: 'Academic Session', accessor: s => s.academicSession || '2026/2027' },
+        { header: 'Academic Session', accessor: s => s.academicSession || '—' },
         { header: 'Semester', accessor: s => s.semester ? `Semester ${s.semester}` : 'Semester 1' },
         { header: 'Department', accessor: s => s.departmentName || 'Computer Science' },
         { header: 'Course Code', accessor: s => s.courseCode },
@@ -297,7 +297,7 @@ export function SessionsPage() {
       render: (s) => (
         <div className="text-xs space-y-0.5 max-w-[160px]">
           <div className="flex items-center gap-1.5">
-            <span className="font-medium text-foreground whitespace-nowrap">{s.academicSession || '2026/2027'}</span>
+            <span className="font-medium text-foreground whitespace-nowrap">{s.academicSession || '—'}</span>
             <Badge variant="secondary" className="text-[9px] py-0 px-1 font-mono flex-shrink-0">
               Sem {s.semester || 1}
             </Badge>
@@ -446,18 +446,11 @@ export function SessionsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Sessions</SelectItem>
-                  {academicSessionsList.length > 0 ? (
-                    academicSessionsList.map((s) => (
-                      <SelectItem key={s.id} value={s.name}>
-                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <>
-                      <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                      <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
-                    </>
-                  )}
+                  {academicSessionsList.map((s) => (
+                    <SelectItem key={s.id} value={s.name}>
+                      {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -573,18 +566,11 @@ export function SessionsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Sessions</SelectItem>
-                    {academicSessionsList.length > 0 ? (
-                      academicSessionsList.map((s) => (
-                        <SelectItem key={s.id} value={s.name}>
-                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <>
-                        <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                        <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
-                      </>
-                    )}
+                    {academicSessionsList.map((s) => (
+                      <SelectItem key={s.id} value={s.name}>
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

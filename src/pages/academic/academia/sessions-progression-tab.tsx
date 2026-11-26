@@ -676,7 +676,7 @@ export function SessionsProgressionTab({
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Execute Institution-Wide Progression
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Execute Progression
                     </>
                   )}
                 </Button>

@@ -50,10 +50,10 @@ export function CommandPalette() {
     { id: 'nav-academia', label: 'Academia', icon: <Building2 className="h-4 w-4" />, action: () => navigate('/academic/academia'), category: 'navigation', roles: ['super_admin'], keywords: ['academia', 'departments', 'hod', 'policies', 'threshold', 'geofence', 'sessions', 'progression', 'capturers'] },
     { id: 'nav-courses', label: 'Courses', icon: <BookOpen className="h-4 w-4" />, action: () => navigate('/academic/courses'), category: 'navigation', roles: ['super_admin', 'hod'], keywords: ['module', 'subject', 'academic'] },
     { id: 'nav-reports', label: 'Reports', icon: <BarChart3 className="h-4 w-4" />, action: () => navigate('/reports'), category: 'navigation', roles: ['super_admin', 'hod', 'lecturer'], keywords: ['analytics', 'export', 'clearance', 'roster'] },
-    // Actions
-    { id: 'act-sync', label: 'Sync Now', description: 'Push all pending events to server', icon: <RefreshCw className="h-4 w-4" />, action: () => syncNow(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'student', 'staff'], keywords: ['upload', 'push', 'network'] },
-    { id: 'act-toggle-conn', label: 'Toggle Connection', description: 'Simulate online/offline state', icon: <Wifi className="h-4 w-4" />, action: () => toggleConnection(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'student', 'staff'], keywords: ['network', 'offline', 'online'] },
-    { id: 'act-sync-modal', label: 'Open Sync Center', description: 'View sync queue and clock integrity', icon: <RefreshCw className="h-4 w-4" />, action: () => openSyncModal(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'student', 'staff'], keywords: ['queue', 'pending', 'clock'] },
+    // Actions (Session capture is online-only; sync controls exclude student capturer)
+    { id: 'act-sync', label: 'Sync Now', description: 'Push all pending events to server', icon: <RefreshCw className="h-4 w-4" />, action: () => syncNow(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'staff'], keywords: ['upload', 'push', 'network'] },
+    { id: 'act-toggle-conn', label: 'Toggle Connection', description: 'Simulate online/offline state', icon: <Wifi className="h-4 w-4" />, action: () => toggleConnection(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'staff'], keywords: ['network', 'offline', 'online'] },
+    { id: 'act-sync-modal', label: 'Open Sync Center', description: 'View sync queue and clock integrity', icon: <RefreshCw className="h-4 w-4" />, action: () => openSyncModal(), category: 'action', roles: ['super_admin', 'hod', 'lecturer', 'staff'], keywords: ['queue', 'pending', 'clock'] },
   ], [navigate, syncNow, toggleConnection, openSyncModal]);
 
   // Filter by role + query

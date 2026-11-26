@@ -4,17 +4,13 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Header } from '@/components/layout/header';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { ConnectionIndicator } from '@/components/common/status-indicators';
 import { scannerService } from '@/services/scanner-service';
 import { formatTime } from '@/lib/utils';
 import type { ScannerState, ClockEvent } from '@/types';
 import { KioskExitDialog } from '@/components/device/kiosk-exit-dialog';
 import {
-  DoorOpen, LogIn, LogOut, AlertTriangle,
-  Clock, ShieldCheck, Fingerprint, Lock, ShieldAlert,
+  LogIn, LogOut, AlertTriangle, Clock, Fingerprint, Lock, ShieldAlert,
 } from 'lucide-react';
 
 interface ScanFeedback {
@@ -27,6 +23,37 @@ interface ScanFeedback {
   timestamp: string;
   message: string;
   ignored?: boolean;
+}
+
+/** Faint concentric rings, top right (brand motif). */
+function Rings() {
+  return (
+    <svg
+      width="640"
+      height="400"
+      viewBox="0 0 640 400"
+      fill="none"
+      stroke="#334155"
+      strokeOpacity="0.06"
+      strokeWidth="1.5"
+      className="pointer-events-none absolute right-0 top-0"
+      aria-hidden="true"
+    >
+      <circle cx="640" cy="0" r="130" />
+      <circle cx="640" cy="0" r="230" />
+      <circle cx="640" cy="0" r="330" />
+      <circle cx="640" cy="0" r="430" />
+    </svg>
+  );
+}
+
+function StatusChip({ ok = true, children }: { ok?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="flex h-8 items-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700">
+      <span className={`h-2 w-2 rounded-full ${ok ? 'bg-primary' : 'bg-amber-500'}`} />
+      {children}
+    </span>
+  );
 }
 
 export function GateAttendancePage() {
@@ -46,6 +73,13 @@ export function GateAttendancePage() {
 
   // Local turnstile activity feed (today's valid scans processed at this terminal)
   const [recentTerminalScans, setRecentTerminalScans] = useState<ClockEvent[]>([]);
+
+  // Display-only clock for the kiosk screen
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   // Refresh local status surfaces from main process
   const refreshTerminalState = useCallback(async () => {
@@ -189,28 +223,45 @@ export function GateAttendancePage() {
     }
   }, [isScanning, refreshTerminalState]);
 
-  // Presentation-only class helper for punctuality pills
+  // Presentation-only helpers
   const punctualityPill = (p: 'on-time' | 'late') =>
-    `shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${p === 'on-time' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-rose-700'
+    `shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${p === 'on-time' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-rose-700'
     }`;
+  const punctualityLabel = (p: 'on-time' | 'late') => (p === 'on-time' ? 'On time' : 'Late');
+
+  const clockText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const dateText = now.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const leaseDays = Math.floor(leaseRemainingMs / (24 * 3600 * 1000));
+
+  const result = lastScanResult;
+  const resultTone = !result
+    ? ''
+    : result.ignored
+      ? 'border-slate-200'
+      : result.success
+        ? 'border-emerald-200'
+        : 'border-rose-200';
+  const resultIconTone = !result
+    ? ''
+    : result.ignored
+      ? 'bg-slate-100 text-slate-700'
+      : result.success
+        ? 'bg-emerald-50 text-primary'
+        : 'bg-rose-50 text-rose-700';
+  const resultHeading = !result
+    ? ''
+    : result.success && !result.ignored
+      ? `${result.type === 'clock_in' ? 'Welcome' : 'Goodbye'}, ${result.staffName}`
+      : result.staffName;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-slate-50">
-      <Header
-        title="Self-Service Gate Terminal"
-        subtitle="Present your registered fingerprint to record arrival or departure."
-        actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setIsKioskExitOpen(true)}
-            className="h-11 px-4 rounded-[10px] gap-2 text-[13px] font-semibold text-slate-600 hover:text-slate-900"
-          >
-            <Lock className="h-4 w-4" />
-            Exit Kiosk (Admin Portal)
-          </Button>
-        }
-      />
+    <div className="relative flex h-full flex-col overflow-y-auto bg-slate-50 text-slate-900">
+      <Rings />
 
       <KioskExitDialog
         isOpen={isKioskExitOpen}
@@ -220,14 +271,63 @@ export function GateAttendancePage() {
         }}
       />
 
-      <div className="flex-1 overflow-y-auto px-8 py-6 space-y-5 max-w-[1000px] mx-auto w-full">
+      {/* Top bar */}
+      <header className="relative flex flex-wrap items-center justify-between gap-4 px-10 py-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-700">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12a7 7 0 0 1 14 0M8 18c.8-1.5 1-3.5 1-6a3 3 0 0 1 6 0c0 2-.3 4-1 6" />
+            </svg>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[15px] font-semibold tracking-wider">BCAMS</span>
+            <span className="text-xs text-slate-600">Staff gate terminal</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusChip ok={scannerState === 'ready'}>
+            Sensor <span className="capitalize">{scannerState}</span>
+          </StatusChip>
+          <StatusChip ok={connectionStatus === 'online'}>
+            <span className="capitalize">{connectionStatus}</span>
+          </StatusChip>
+          <StatusChip ok={pendingQueueCount === 0}>
+            {pendingQueueCount > 0 ? `${pendingQueueCount} pending sync` : 'All records synced'}
+          </StatusChip>
+          <StatusChip ok={!leaseExpired}>
+            {leaseExpired ? 'Lease expired' : `Lease: ${leaseDays} day${leaseDays === 1 ? '' : 's'} left`}
+          </StatusChip>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsKioskExitOpen(true)}
+            className="h-11 gap-2 rounded-[10px] px-3.5 text-[13px] font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <Lock className="h-4 w-4" />
+            Exit kiosk
+          </Button>
+        </div>
+      </header>
+
+      <main className="relative flex flex-1 flex-col items-center gap-7 px-10 pb-10 pt-2">
         {/* Lease Expiry Banner (Decision O2) */}
         {leaseExpired && (
-          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-amber-900 flex items-center justify-between gap-3 text-xs">
+          <div className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
-                <strong>Offline Lease Notice:</strong> Device lease has expired. Gate Terminal continues operating offline; scans are flagged for administrator review (Decision O2).
+                <strong>Offline lease notice:</strong> this device's lease has expired. The terminal keeps
+                working offline, and scans are flagged for administrator review.
               </span>
             </div>
             <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
@@ -236,199 +336,169 @@ export function GateAttendancePage() {
           </div>
         )}
 
-        {/* Terminal Station Status Bar */}
-        <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-5">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-emerald-50 text-primary">
-                <DoorOpen className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500 font-medium">Turnstile Sensor</p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-                  <span className="text-xs font-semibold text-slate-800 capitalize">{scannerState}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="h-8 w-px bg-slate-200" />
-
-            <div>
-              <p className="text-[11px] text-slate-500 font-medium">Station Network</p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <ConnectionIndicator status={connectionStatus} />
-                <span className="text-xs font-semibold text-slate-800 capitalize">{connectionStatus}</span>
-              </div>
-            </div>
-
-            <div className="h-8 w-px bg-slate-200" />
-
-            <div>
-              <p className="text-[11px] text-slate-500 font-medium">Offline Queue</p>
-              <p className="text-xs font-semibold text-slate-800 mt-0.5">
-                {pendingQueueCount > 0 ? `${pendingQueueCount} pending sync` : 'All records synced'}
-              </p>
-            </div>
-
-            <div className="h-8 w-px bg-slate-200" />
-
-            <div>
-              <p className="text-[11px] text-slate-500 font-medium">Lease Remaining</p>
-              <p className="text-xs font-semibold text-slate-800 mt-0.5 font-mono">
-                {leaseExpired ? 'Expired' : `${Math.floor(leaseRemainingMs / (24 * 3600 * 1000))}d remaining`}
-              </p>
-            </div>
-          </div>
-
-          <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-mono text-slate-600">
-            Gate Terminal (dev-gate-01)
-          </span>
+        {/* Clock */}
+        <div className="flex flex-col items-center gap-1">
+          <span className="text-7xl font-semibold leading-none tracking-tight tabular-nums">{clockText}</span>
+          <span className="text-sm text-slate-600">{dateText}</span>
         </div>
 
-        {/* Central Scan Terminal Interactive Card */}
-        <Card className="border border-slate-200 shadow-none overflow-hidden bg-white rounded-xl">
-          <CardContent className="p-8 pb-8 flex flex-col items-center text-center">
-            <div className="relative mb-6">
-              <div className={`h-[120px] w-[120px] rounded-full flex items-center justify-center transition-all duration-300 ${isScanning
-                ? 'bg-emerald-100 text-primary animate-pulse scale-105'
-                : 'bg-emerald-50 text-primary border border-emerald-200'
-                }`}>
-                <Fingerprint className="h-16 w-16" />
-              </div>
-              {isScanning && (
-                <div className="absolute inset-0 rounded-full border-4 border-primary border-t-transparent animate-spin" />
-              )}
+        {/* Scanner */}
+        <div className="flex flex-col items-center gap-5 text-center">
+          <div className="relative flex h-[200px] w-[200px] items-center justify-center">
+            <svg
+              width="200"
+              height="200"
+              viewBox="0 0 200 200"
+              fill="none"
+              stroke="#047857"
+              strokeWidth="1.5"
+              className="absolute left-0 top-0"
+              aria-hidden="true"
+            >
+              <circle cx="100" cy="100" r="98" strokeOpacity="0.12" />
+              <circle cx="100" cy="100" r="82" strokeOpacity="0.22" />
+            </svg>
+            <div
+              className={`flex h-[136px] w-[136px] items-center justify-center rounded-full border border-emerald-200 text-primary transition-all duration-300 ${isScanning ? 'animate-pulse bg-emerald-100' : 'bg-emerald-50'
+                }`}
+            >
+              <Fingerprint className="h-16 w-16" strokeWidth={1.4} />
             </div>
+            {isScanning && (
+              <div className="absolute inset-[32px] animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            )}
+          </div>
 
-            <h2 className="text-2xl font-bold text-slate-800">
-              {isScanning ? 'Verifying Fingerprint...' : 'Place Finger on Scanner'}
-            </h2>
-            <p className="text-[13px] text-slate-600 max-w-md mt-1.5 leading-relaxed">
-              Touch your registered finger firmly onto the turnstile optical reader to clock in or clock out.
+          <div className="flex flex-col items-center gap-1.5">
+            <h1 className="text-[28px] font-semibold tracking-tight">
+              {isScanning ? 'Verifying fingerprint…' : 'Place your finger on the scanner'}
+            </h1>
+            <p className="max-w-[420px] text-sm leading-relaxed text-slate-600">
+              Touch your registered finger to the reader to clock in or clock out.
             </p>
+          </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <Button
-                size="lg"
-                onClick={handleCaptureGateScan}
-                disabled={isScanning}
-                className="h-[52px] px-7 rounded-[10px] gap-2.5 bg-primary hover:bg-primary-600 text-white text-sm font-semibold disabled:bg-slate-200 disabled:text-slate-500"
-              >
-                <Fingerprint className="h-5 w-5" />
-                {isScanning ? 'Verifying Identity...' : 'Scan Fingerprint to Clock In / Out'}
-              </Button>
-            </div>
+          <Button
+            size="lg"
+            onClick={handleCaptureGateScan}
+            disabled={isScanning}
+            className="h-[52px] gap-2.5 rounded-[10px] bg-primary px-7 text-sm font-semibold text-white hover:bg-primary-600 disabled:bg-slate-200 disabled:text-slate-500"
+          >
+            <Fingerprint className="h-5 w-5" />
+            {isScanning ? 'Verifying identity…' : 'Scan fingerprint to clock in or out'}
+          </Button>
 
-            <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
-              <Clock className="h-3.5 w-3.5" />
-              <span>Standard hours 9:00 AM – 5:00 PM (60m arrival grace period)</span>
-            </div>
-          </CardContent>
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <Clock className="h-3.5 w-3.5" />
+            <span>Standard hours 9:00 AM – 5:00 PM · 60 minute arrival grace</span>
+          </div>
+        </div>
 
-          {/* Immediate Live Scan Result Banner */}
-          {lastScanResult && (
-            <div className="border-t border-slate-200 bg-slate-50 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${lastScanResult.ignored
-                  ? 'bg-slate-200 text-slate-700'
-                  : lastScanResult.success
-                    ? 'bg-emerald-50 text-primary'
-                    : 'bg-rose-50 text-rose-700'
-                  }`}>
-                  {lastScanResult.ignored ? (
-                    <Clock className="h-5 w-5" />
-                  ) : lastScanResult.success ? (
-                    lastScanResult.type === 'clock_in' ? <LogIn className="h-5 w-5" /> : <LogOut className="h-5 w-5" />
-                  ) : (
-                    <AlertTriangle className="h-5 w-5" />
+        {/* Latest scan result */}
+        {result && (
+          <div
+            role="status"
+            className={`flex w-full max-w-[880px] flex-wrap items-center justify-between gap-4 rounded-[14px] border bg-white px-5 py-4 ${resultTone}`}
+          >
+            <div className="flex items-center gap-3.5">
+              <div className={`flex h-11 w-11 flex-none items-center justify-center rounded-xl ${resultIconTone}`}>
+                {result.ignored ? (
+                  <Clock className="h-5 w-5" />
+                ) : result.success ? (
+                  result.type === 'clock_in' ? <LogIn className="h-5 w-5" /> : <LogOut className="h-5 w-5" />
+                ) : (
+                  <AlertTriangle className="h-5 w-5" />
+                )}
+              </div>
+              <div className="text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold text-slate-900">{resultHeading}</h2>
+                  {result.ignored && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                      Third scan ignored
+                    </span>
                   )}
                 </div>
-                <div className="text-left">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-bold text-[15px] text-slate-800">{lastScanResult.staffName}</h3>
-                    <span className="font-mono text-xs text-slate-500 font-semibold">[{lastScanResult.staffId}]</span>
-                    {lastScanResult.ignored && (
-                      <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                        3rd scan ignored (L11)
-                      </span>
-                    )}
-                  </div>
-                  <p className={`text-[13px] mt-0.5 ${lastScanResult.success || lastScanResult.ignored ? 'text-slate-600' : 'text-rose-700'}`}>
-                    {lastScanResult.message}
-                  </p>
-                </div>
+                <p className="mt-0.5 text-[13px] text-slate-600">
+                  {result.staffId !== 'ERR' && (
+                    <>
+                      <span className="font-mono">{result.staffId}</span> · {result.department} ·{' '}
+                    </>
+                  )}
+                  <span className={result.success || result.ignored ? '' : 'text-rose-700'}>{result.message}</span>
+                </p>
               </div>
+            </div>
 
-              <div className="text-right">
-                {!lastScanResult.ignored && lastScanResult.punctuality && (
-                  <span className={punctualityPill(lastScanResult.punctuality)}>
-                    Provisional: {lastScanResult.punctuality === 'on-time' ? 'on time' : 'late'}
+            <div className="flex items-center gap-3.5">
+              <div className="flex flex-col items-end gap-0.5">
+                {!result.ignored && result.punctuality && (
+                  <span className={punctualityPill(result.punctuality)}>
+                    {result.type === 'clock_in' ? 'Clocked in' : 'Clocked out'} · {punctualityLabel(result.punctuality)}
                   </span>
                 )}
-                <p className="font-mono text-xs text-slate-600 mt-1.5 font-semibold">{formatTime(lastScanResult.timestamp)}</p>
                 <span className="text-[11px] text-slate-500">
-                  {lastScanResult.ignored ? 'Not Logged (L11)' : 'Provisional (Server Authoritative)'}
+                  {result.ignored ? 'Not logged' : 'Provisional, confirmed by the server'}
                 </span>
               </div>
+              <span className="font-mono text-base font-semibold">{formatTime(result.timestamp)}</span>
             </div>
-          )}
-        </Card>
+          </div>
+        )}
 
-        {/* Local Turnstile Feed (Today's local verified scans) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        {/* Recent scans at this terminal: list */}
+        <section className="flex w-full max-w-[880px] flex-col gap-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Recent terminal verifications
-              </h3>
-            </div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              Recent at this terminal
+            </h2>
             <span className="text-xs text-slate-500">
-              {recentTerminalScans.length} events recorded
+              {recentTerminalScans.length} scan{recentTerminalScans.length === 1 ? '' : 's'} today
             </span>
           </div>
 
           {recentTerminalScans.length === 0 ? (
-            <div className="text-center py-6 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500">
-              No scans captured on this terminal yet today. Press "Scan Fingerprint to Clock In / Out" above to record attendance.
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white py-6 text-center text-xs text-slate-500">
+              No scans at this terminal yet today. Scan your fingerprint above to record attendance.
             </div>
           ) : (
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+            <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
               {recentTerminalScans.map((scan) => (
-                <div key={scan.id} className="px-3.5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-slate-50">
-                  <div className="flex items-center gap-3">
-                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${scan.type === 'clock_in' ? 'bg-emerald-50 text-primary' : 'bg-slate-100 text-slate-600'}`}>
-                      {scan.type === 'clock_in' ? <LogIn className="h-4 w-4" /> : <LogOut className="h-4 w-4" />}
-                    </div>
-                    <div>
-                      <p className="font-semibold text-[13px] text-slate-800">{scan.staffName}</p>
-                      <p className="text-[11px] text-slate-500 font-mono">{scan.staffId}</p>
-                    </div>
+                <li key={scan.id} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-slate-50">
+                  <div
+                    className={`flex h-9 w-9 flex-none items-center justify-center rounded-[10px] ${scan.type === 'clock_in' ? 'bg-emerald-50 text-primary' : 'bg-slate-100 text-slate-600'
+                      }`}
+                  >
+                    {scan.type === 'clock_in' ? <LogIn className="h-[18px] w-[18px]" /> : <LogOut className="h-[18px] w-[18px]" />}
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    {scan.punctuality ? (
-                      <span className={punctualityPill(scan.punctuality)}>
-                        Provisional: {scan.punctuality === 'on-time' ? 'on time' : 'late'}
-                      </span>
-                    ) : (
-                      scan.type === 'clock_out' && (
-                        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                          Clock out
-                        </span>
-                      )
-                    )}
-                    <span className="font-mono text-xs text-slate-500">
-                      {formatTime(scan.timestamp)}
-                    </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-slate-900">{scan.staffName}</p>
+                    <p className="truncate font-mono text-[11px] text-slate-500">
+                      {scan.staffId}
+                      {scan.staffDepartment ? ` · ${scan.staffDepartment}` : ''}
+                    </p>
                   </div>
-                </div>
+
+                  {scan.punctuality ? (
+                    <span className={punctualityPill(scan.punctuality)}>{punctualityLabel(scan.punctuality)}</span>
+                  ) : (
+                    scan.type === 'clock_out' && (
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                        Clock out
+                      </span>
+                    )
+                  )}
+
+                  <span className="w-16 shrink-0 text-right font-mono text-xs text-slate-600">
+                    {formatTime(scan.timestamp)}
+                  </span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

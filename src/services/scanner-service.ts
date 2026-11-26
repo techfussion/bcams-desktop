@@ -31,7 +31,7 @@ export interface ScannerService {
 
 type StateChangeCallback = (state: ScannerState) => void;
 
-class HybridScannerService implements ScannerService {
+export class HybridScannerService implements ScannerService {
   private state: ScannerState = 'disconnected';
   private transport: DeviceTransport = 'usb';
   private model: string = 'ZKTeco SLK20R / ZK9500'; // Decision L14 / Resolving F-032
@@ -69,19 +69,30 @@ class HybridScannerService implements ScannerService {
     if (isElectron()) {
       try {
         const success = await connectNativeScanner(this.transport);
+        const status = await getNativeScannerStatus().catch(() => null);
+        if (status?.model) {
+          this.model = status.model;
+        }
         if (success) {
-          const status = await getNativeScannerStatus();
-          this.model = status.model || this.model;
           this.setState('ready');
           return true;
         }
+        this.setState('error');
+        return false;
       } catch {
-        // Fall back to ready state in test environments
+        this.setState('error');
+        return false;
       }
     }
 
-    this.setState('ready');
-    return true;
+    // Never simulate a connected sensor in production or non-test browser builds
+    if (import.meta.env.MODE === 'test' && !import.meta.env.PROD) {
+      this.setState('ready');
+      return true;
+    }
+
+    this.setState('disconnected');
+    return false;
   }
 
   disconnect(): void {
@@ -92,22 +103,31 @@ class HybridScannerService implements ScannerService {
   }
 
   async startCapture(): Promise<CaptureResult> {
-    if (this.state === 'disconnected') {
-      return { type: 'error', message: 'Scanner is not connected. Please connect the scanner and try again.' };
+    if (this.state === 'disconnected' || this.state === 'error') {
+      return {
+        type: 'error',
+        message: 'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).',
+      };
     }
 
     this.setState('scanning');
 
-    // If running in native Electron, delegate to native IPC bridge
+    // If running in native Electron, delegate strictly to native IPC bridge
     if (isElectron()) {
       try {
         const nativeResult = await startNativeScannerCapture();
         if (nativeResult) {
-          this.setState('ready');
+          this.setState(nativeResult.type === 'error' ? 'error' : 'ready');
           return nativeResult;
         }
+        this.setState('error');
+        return {
+          type: 'error',
+          message: 'Biometric scanner returned no capture payload.',
+          timestamp: new Date().toISOString(),
+        };
       } catch (err) {
-        this.setState('ready');
+        this.setState('error');
         return {
           type: 'error',
           message: err instanceof Error ? err.message : 'Biometric capture failed',
@@ -116,17 +136,25 @@ class HybridScannerService implements ScannerService {
       }
     }
 
-    // Web / Unit Test fallback flow
-    this.setState('processing');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Non-production Vitest harness helper (tree-shaken out of production Vite bundles)
+    if (import.meta.env.MODE === 'test' && !import.meta.env.PROD) {
+      this.setState('processing');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      this.setState('ready');
+      return {
+        type: 'success',
+        personId: 'test-captured-person',
+        personName: 'Captured Subject (Test)',
+        qualityScore: 85,
+        sensorModel: this.model,
+        timestamp: new Date().toISOString(),
+      };
+    }
 
-    this.setState('ready');
+    this.setState('disconnected');
     return {
-      type: 'success',
-      personId: 'stu-001',
-      personName: 'Test Student',
-      qualityScore: 85,
-      sensorModel: this.model,
+      type: 'error',
+      message: 'Native fingerprint scanner requires BCAMS Desktop Electron runtime and ZKTeco hardware.',
       timestamp: new Date().toISOString(),
     };
   }

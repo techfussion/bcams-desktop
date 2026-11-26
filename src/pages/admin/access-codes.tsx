@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { isSuperAdmin as checkIsSuperAdmin, isHOD as checkIsHod } from '@/lib/permissions';
 import { copyToClipboard } from '@/lib/clipboard';
+import { formatDisplayUsername } from '@/lib/username';
 import { Department } from '@/types';
 
 export function AccessCodesPage() {
@@ -359,17 +360,6 @@ export function AccessCodesPage() {
                   </Button>
                 </div>
               </div>
-
-              {isHod && (
-                <div className="p-3 bg-muted/40 border border-border rounded-lg text-xs text-muted-foreground flex items-start space-x-2">
-                  <Building2 className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-                  <span>
-                    Departmental Scope Enforced: You can only issue codes for students, lecturers, and staff
-                    within your department. Requests for Super Administrators, other HODs, or other departments are
-                    strictly rejected by the server.
-                  </span>
-                </div>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -402,7 +392,7 @@ export function AccessCodesPage() {
                     <ul className="list-disc list-inside space-y-0.5 text-[11px]">
                       {bulkIneligibleAccounts.map((item, idx) => (
                         <li key={idx}>
-                          <span className="font-mono">{item.username || item.accountId}</span>: {item.reason}
+                          <span className="font-mono">{formatDisplayUsername(item.username) || item.accountId}</span>: {item.reason}
                         </li>
                       ))}
                     </ul>
@@ -592,13 +582,12 @@ export function AccessCodesPage() {
                             return (
                               <tr
                                 key={cand.accountId || cand.personId || cand.identifier}
-                                className={`transition-colors ${
-                                  isDisabled
-                                    ? 'bg-muted/10 opacity-60'
-                                    : isSelected
+                                className={`transition-colors ${isDisabled
+                                  ? 'bg-muted/10 opacity-60'
+                                  : isSelected
                                     ? 'bg-primary/5 hover:bg-primary/10'
                                     : 'hover:bg-muted/40'
-                                }`}
+                                  }`}
                               >
                                 <td className="p-2.5 text-center">
                                   <input
@@ -612,7 +601,9 @@ export function AccessCodesPage() {
                                 </td>
                                 <td className="p-2.5">
                                   <div className="font-medium text-foreground">{cand.fullName}</div>
-                                  <div className="text-[11px] text-muted-foreground font-mono">{cand.username}</div>
+                                  <div className="text-[11px] text-muted-foreground font-mono">
+                                    {formatDisplayUsername((cand as any).displayUsername || cand.username, cand.identifier, cand.role)}
+                                  </div>
                                 </td>
                                 <td className="p-2.5 font-mono text-foreground">{cand.identifier}</td>
                                 <td className="p-2.5">{cand.role}</td>
@@ -688,8 +679,7 @@ export function AccessCodesPage() {
               <div className="p-3 bg-warning-50 border border-warning-200 rounded-lg text-warning-800 text-xs flex items-start space-x-2 print:hidden">
                 <p>
                   <strong>Single-Use Policy:</strong> Each access code is valid for 48 hours (activation) or 24 hours
-                  (password reset) and burns after 5 incorrect redemption attempts. Codes are never stored in browser
-                  storage or backend audit trails.
+                  (password reset) and burns after 5 incorrect redemption attempts.
                 </p>
               </div>
 
@@ -736,7 +726,9 @@ export function AccessCodesPage() {
                         <tr key={item.accountId} className="hover:bg-muted/50 print:hover:bg-transparent">
                           <td className="p-3 text-muted-foreground print:text-black">{idx + 1}</td>
                           <td className="p-3 font-medium text-foreground print:text-black">{item.identifier}</td>
-                          <td className="p-3 text-muted-foreground print:text-black font-mono">{item.username}</td>
+                          <td className="p-3 text-muted-foreground print:text-black font-mono">
+                            {formatDisplayUsername((item as any).displayUsername || item.username, item.identifier)}
+                          </td>
                           <td className="p-3 font-mono text-sm font-bold text-primary print:text-black select-all">
                             {item.code}
                           </td>

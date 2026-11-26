@@ -1,14 +1,13 @@
 /**
- * BCAMS Desktop — Clearance Passes Management & Batch Print Dialog (D4)
+ * BCAMS Desktop — Clearance Passes Management & Print Dialog (Batch 6 E4, E5, E6, E8)
  *
  * Allows Super Admin and HOD to:
- * - View existing clearance passes and their statuses (DRAFT, APPROVED, REVOKED).
- * - Generate drafts for all qualified students for a course offering.
- * - Batch-approve draft clearance passes with Step-Up verification.
- * - Batch-print approved clearance passes into official PDF with embedded HOD signature and QR codes.
+ * - Select a specific course offering when opened from "All Courses".
+ * - Generate auto-signed clearance passes for qualified students when active HOD signature exists.
+ * - Print an individual student's pass PDF or batch-print multiple approved passes.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -19,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { StepUpModal } from '@/components/auth/step-up-modal';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/api';
 import type { ClearancePass, CourseOffering } from '@/types';
 import { useToast } from '@/hooks';
@@ -27,48 +26,65 @@ import {
   FileCheck,
   Printer,
   CheckCircle2,
-  AlertTriangle,
   Loader2,
-  RefreshCw,
   Plus,
-  ShieldCheck,
-  Download,
+  PenTool,
 } from 'lucide-react';
 
 interface ClearancePassesDialogProps {
   isOpen: boolean;
   onClose: () => void;
   offering: CourseOffering | null;
+  availableOfferings?: CourseOffering[];
   departmentId?: string;
   isSuperAdmin?: boolean;
+  onOpenSignatureModal?: () => void;
 }
 
 export function ClearancePassesDialog({
   isOpen,
   onClose,
   offering,
+  availableOfferings = [],
   departmentId,
   isSuperAdmin = false,
+  onOpenSignatureModal,
 }: ClearancePassesDialogProps) {
   const { toast } = useToast();
 
   const [passes, setPasses] = useState<ClearancePass[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedCourseOfferingId, setSelectedCourseOfferingId] = useState<string>(offering?.id || '');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [isApproving, setIsApproving] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
-  const [isStepUpOpen, setIsStepUpOpen] = useState<boolean>(false);
+  const [printingPassId, setPrintingPassId] = useState<string | null>(null);
+  const [hasSignature, setHasSignature] = useState<boolean | null>(null);
+  const [blockMessage, setBlockMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedCourseOfferingId(offering?.id || '');
+      setBlockMessage(null);
+    }
+  }, [isOpen, offering?.id]);
+
+  const activeOffering = useMemo(() => {
+    if (offering) return offering;
+    if (!selectedCourseOfferingId) return null;
+    return availableOfferings.find((o) => o.id === selectedCourseOfferingId) || null;
+  }, [offering, availableOfferings, selectedCourseOfferingId]);
 
   const loadPasses = useCallback(async () => {
-    if (!offering) {
+    if (!activeOffering) {
+      setPasses([]);
       setIsLoading(false);
       return;
     }
     setIsLoading(true);
     try {
       const res = await api.getClearancePasses({
-        courseOfferingId: offering.id,
+        courseOfferingId: activeOffering.id,
         departmentId: departmentId !== 'all' ? departmentId : undefined,
       });
       setPasses(res.items);
@@ -78,13 +94,20 @@ export function ClearancePassesDialog({
     } finally {
       setIsLoading(false);
     }
-  }, [offering, departmentId, toast]);
+  }, [activeOffering, departmentId, toast]);
 
   useEffect(() => {
-    if (isOpen) {
-      loadPasses();
+    if (!isOpen) return;
+    loadPasses();
+
+    if (!isSuperAdmin && typeof api.getHodSignatureStatus === 'function') {
+      api.getHodSignatureStatus()
+        .then((res) => setHasSignature(!!res?.hasSignature))
+        .catch(() => setHasSignature(null));
+    } else {
+      setHasSignature(null);
     }
-  }, [isOpen, loadPasses]);
+  }, [isOpen, loadPasses, isSuperAdmin]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -99,7 +122,7 @@ export function ClearancePassesDialog({
   };
 
   const selectAll = (statusFilter?: 'DRAFT' | 'APPROVED') => {
-    const targets = passes.filter((p) => (!statusFilter || p.status === statusFilter));
+    const targets = passes.filter((p) => !statusFilter || p.status === statusFilter);
     setSelectedIds(new Set(targets.map((p) => p.id)));
   };
 
@@ -107,61 +130,89 @@ export function ClearancePassesDialog({
     setSelectedIds(new Set());
   };
 
-  // Generate Drafts for Qualified Students
-  const handleGenerateDrafts = async () => {
-    if (!offering) return;
+  // Generate auto-signed clearance passes for qualified students
+  const handleGeneratePasses = async () => {
+    if (!activeOffering) {
+      const msg = 'Please select a specific course offering before generating clearance passes.';
+      setBlockMessage(msg);
+      toast.warning(msg);
+      return;
+    }
+    if (!isSuperAdmin && hasSignature === false) {
+      const msg = 'No active HOD signature uploaded. Please upload an official HOD signature using "HOD Signature" before generating clearance passes.';
+      setBlockMessage(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setBlockMessage(null);
     setIsGenerating(true);
     try {
       const res = await api.generateClearanceDrafts({
-        courseOfferingId: offering.id,
+        courseOfferingId: activeOffering.id,
         departmentId: departmentId !== 'all' ? departmentId : undefined,
       });
-      toast.success(`Generated ${res.generatedCount} clearance pass draft(s).`);
+      const count = Number(
+        (res as any)?.generatedCount ??
+        (res as any)?.draftsCreated ??
+        (res as any)?.approvedCount ??
+        res?.drafts?.length ??
+        0,
+      );
+      const safeCount = Number.isFinite(count) ? count : 0;
+
+      if (safeCount > 0) {
+        toast.success(`Generated and signed ${safeCount} examination clearance ${safeCount === 1 ? 'pass' : 'passes'}.`);
+      } else if ((res as any)?.existingApprovedCount > 0) {
+        toast.info('All qualified students already have signed clearance passes.');
+      } else {
+        toast.info('No newly qualified students eligible for clearance pass generation.');
+      }
       await loadPasses();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to generate clearance drafts.');
+      const msg = err?.message || 'Failed to generate clearance passes.';
+      if (msg.toLowerCase().includes('signature')) {
+        setBlockMessage(msg);
+      }
+      toast.error(msg);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  // Batch Approve (Requires Step-Up)
-  const handleStartApprove = () => {
-    const draftCount = Array.from(selectedIds).filter(
-      (id) => passes.find((p) => p.id === id)?.status === 'DRAFT'
-    ).length;
+  const triggerPdfDownload = (blob: Blob, filename: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
 
-    if (draftCount === 0) {
-      toast.warning('Please select at least one DRAFT clearance pass to approve.');
+  // Single-student Print
+  const handlePrintSinglePass = async (pass: ClearancePass) => {
+    if (pass.status !== 'APPROVED') {
+      toast.warning('Only signed/approved clearance passes can be printed.');
       return;
     }
-
-    setIsStepUpOpen(true);
-  };
-
-  const handleStepUpApproveSuccess = async () => {
-    setIsStepUpOpen(false);
-    const draftIds = Array.from(selectedIds).filter(
-      (id) => passes.find((p) => p.id === id)?.status === 'DRAFT'
-    );
-    if (draftIds.length === 0) return;
-
-    setIsApproving(true);
+    setPrintingPassId(pass.id);
     try {
-      const res = await api.approveClearanceBatch({ passIds: draftIds });
-      toast.success(`Approved ${res.approvedCount} examination clearance pass(es).`);
-      await loadPasses();
+      const pdfBlob = await api.printClearancePass(pass.id);
+      const safeMatric = pass.matricNumber.replace(/[^a-zA-Z0-9]/g, '_');
+      triggerPdfDownload(pdfBlob, `Clearance_Pass_${activeOffering?.courseCode || pass.courseCode || 'Course'}_${safeMatric}.pdf`);
+      toast.success(`Prepared clearance pass PDF for ${pass.studentName}.`);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to approve clearance passes.');
+      toast.error(err?.message || 'Failed to print clearance pass PDF.');
     } finally {
-      setIsApproving(false);
+      setPrintingPassId(null);
     }
   };
 
-  // Batch Print
+  // Batch Print (supports 1 or many selected passes)
   const handleBatchPrint = async () => {
     const approvedIds = Array.from(selectedIds).filter(
-      (id) => passes.find((p) => p.id === id)?.status === 'APPROVED'
+      (id) => passes.find((p) => p.id === id)?.status === 'APPROVED',
     );
 
     if (approvedIds.length === 0) {
@@ -171,18 +222,12 @@ export function ClearancePassesDialog({
 
     setIsPrinting(true);
     try {
-      const pdfBlob = await api.printClearanceBatch({ passIds: approvedIds });
-      const blobUrl = URL.createObjectURL(pdfBlob);
-
-      // Create download link
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = `Clearance_Passes_${offering?.courseCode || 'Batch'}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-
-      toast.success(`Generated official print batch for ${approvedIds.length} pass(es).`);
+      const pdfBlob =
+        approvedIds.length === 1 && typeof api.printClearancePass === 'function'
+          ? await api.printClearancePass(approvedIds[0])
+          : await api.printClearanceBatch({ passIds: approvedIds });
+      triggerPdfDownload(pdfBlob, `Clearance_Passes_${activeOffering?.courseCode || 'Batch'}.pdf`);
+      toast.success(`Generated print PDF for ${approvedIds.length} clearance ${approvedIds.length === 1 ? 'pass' : 'passes'}.`);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to generate batch print PDF.');
     } finally {
@@ -190,213 +235,252 @@ export function ClearancePassesDialog({
     }
   };
 
-  const draftPasses = passes.filter((p) => p.status === 'DRAFT');
   const approvedPasses = passes.filter((p) => p.status === 'APPROVED');
 
   return (
-    <>
-      <Dialog open={isOpen && !isStepUpOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <FileCheck className="h-5 w-5 text-primary" />
-              Examination Clearance Passes — {offering?.courseCode}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Manage official examination clearance passes, approve drafts, and batch-print signed certificates.
-            </DialogDescription>
-          </DialogHeader>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            Examination Clearance Passes{activeOffering ? ` — ${activeOffering.courseCode}` : ''}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Generate HOD-signed clearance passes for qualified students and print individual or batch PDFs.
+          </DialogDescription>
+        </DialogHeader>
 
-          {/* Action Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 pt-1">
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleGenerateDrafts}
-                disabled={isGenerating || isLoading}
-                className="gap-1.5 text-xs h-8"
-              >
-                {isGenerating ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5 text-primary" />
-                )}
-                Generate Drafts
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => selectAll('DRAFT')}
-                disabled={draftPasses.length === 0}
-                className="text-xs h-8"
-              >
-                Select Drafts ({draftPasses.length})
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => selectAll('APPROVED')}
-                disabled={approvedPasses.length === 0}
-                className="text-xs h-8"
-              >
-                Select Approved ({approvedPasses.length})
-              </Button>
-              {selectedIds.size > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={clearSelection}
-                  className="text-xs h-8 text-muted-foreground hover:text-foreground"
-                >
-                  Clear Selection ({selectedIds.size})
-                </Button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                onClick={handleStartApprove}
-                disabled={isApproving || selectedIds.size === 0}
-                className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8 shadow-sm font-semibold"
-              >
-                {isApproving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                )}
-                Approve Selected
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleBatchPrint}
-                disabled={isPrinting || selectedIds.size === 0}
-                className="gap-1.5 bg-primary hover:bg-primary-600 text-white text-xs h-8 shadow-sm font-semibold"
-              >
-                {isPrinting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Printer className="h-3.5 w-3.5" />
-                )}
-                Batch Print Passes
-              </Button>
-            </div>
+        {/* Course Selector when opened from All Courses */}
+        {!offering && (
+          <div className="space-y-1.5 border rounded-lg p-3 bg-slate-50/70">
+            <label className="text-xs font-semibold text-foreground block">
+              Select Course Offering (Required)
+            </label>
+            <Select value={selectedCourseOfferingId} onValueChange={setSelectedCourseOfferingId}>
+              <SelectTrigger className="h-9 text-xs bg-white">
+                <SelectValue placeholder="Choose a specific course offering..." />
+              </SelectTrigger>
+              <SelectContent>
+                {availableOfferings.map((o) => (
+                  <SelectItem key={o.id} value={o.id}>
+                    {o.courseCode} — {o.courseTitle}{o.academicSession ? ` (${o.academicSession})` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
+        )}
 
-          {/* Passes List Table */}
-          <div className="flex-1 overflow-y-auto min-h-[300px] border rounded-lg bg-white">
-            {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-                <Loader2 className="h-8 w-8 animate-spin mb-2" />
-                <p className="text-xs">Loading clearance passes...</p>
-              </div>
-            ) : passes.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground text-center p-4">
-                <FileCheck className="h-10 w-10 text-muted-foreground/40 mb-2" />
-                <p className="text-sm font-semibold text-foreground">No Clearance Passes Issued Yet</p>
-                <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                  Click "Generate Drafts" above to evaluate attendance qualification and issue clearance passes for qualified students.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 border-b text-[11px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0">
-                  <tr>
-                    <th className="p-3 w-10 text-center">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.size === passes.length && passes.length > 0}
-                        onChange={(e) => {
-                          if (e.target.checked) selectAll();
-                          else clearSelection();
-                        }}
-                        className="rounded border-slate-300"
-                      />
-                    </th>
-                    <th className="p-3">Serial Number</th>
-                    <th className="p-3">Student Name</th>
-                    <th className="p-3">Matric No.</th>
-                    <th className="p-3">Attendance Rate</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3">Approved By</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {passes.map((pass) => {
-                    const isSelected = selectedIds.has(pass.id);
-                    return (
-                      <tr
-                        key={pass.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
-                          isSelected ? 'bg-primary/5' : ''
-                        }`}
-                      >
-                        <td className="p-3 text-center">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelect(pass.id)}
-                            className="rounded border-slate-300"
-                          />
-                        </td>
-                        <td className="p-3 font-mono text-[11px]">
-                          <span className="font-semibold text-foreground">{pass.serialNumber}</span>
-                        </td>
-                        <td className="p-3 font-semibold text-foreground">{pass.studentName}</td>
-                        <td className="p-3 font-mono text-muted-foreground">{pass.matricNumber}</td>
-                        <td className="p-3 font-mono font-semibold">
-                          <span className={pass.attendanceRate >= pass.threshold ? 'text-emerald-700' : 'text-rose-700'}>
-                            {pass.attendanceRate}%
-                          </span>
-                          <span className="text-[10px] text-muted-foreground font-normal ml-1">
-                            (min {pass.threshold}%)
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          {pass.status === 'APPROVED' ? (
-                            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px] gap-1">
-                              <CheckCircle2 className="h-2.5 w-2.5" />
-                              Approved
-                            </Badge>
-                          ) : pass.status === 'DRAFT' ? (
-                            <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 text-[10px]">
-                              Draft
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 text-[10px]">
-                              Revoked
-                            </Badge>
-                          )}
-                        </td>
-                        <td className="p-3 text-muted-foreground text-[11px]">
-                          {pass.approvedBy || '—'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+        {/* Missing HOD Signature Guidance Alert (E6) */}
+        {(blockMessage || (!isSuperAdmin && hasSignature === false)) && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span>
+                {blockMessage || 'No active HOD signature uploaded. Please upload an official HOD signature before generating clearance passes.'}
+              </span>
+            </div>
+            {onOpenSignatureModal && !isSuperAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  onOpenSignatureModal();
+                }}
+                className="h-7 text-xs gap-1.5 shrink-0 bg-white"
+              >
+                <PenTool className="h-3 w-3" />
+                Upload HOD Signature
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 pt-1">
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleGeneratePasses}
+              disabled={!activeOffering || isGenerating || isLoading}
+              className="gap-1.5 text-xs h-8"
+            >
+              {isGenerating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 text-primary" />
+              )}
+              Generate Clearance Passes
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => selectAll('APPROVED')}
+              disabled={approvedPasses.length === 0}
+              className="text-xs h-8"
+            >
+              Select Approved ({approvedPasses.length})
+            </Button>
+            {selectedIds.size > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={clearSelection}
+                className="text-xs h-8 text-muted-foreground hover:text-foreground"
+              >
+                Clear Selection ({selectedIds.size})
+              </Button>
             )}
           </div>
 
-          <DialogFooter className="border-t pt-3 flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-mono">
-              Total: {passes.length} passes ({draftPasses.length} drafts, {approvedPasses.length} approved)
-            </span>
-            <Button variant="outline" size="sm" onClick={onClose}>
-              Close
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleBatchPrint}
+              disabled={isPrinting || selectedIds.size === 0}
+              className="gap-1.5 bg-primary hover:bg-primary-600 text-white text-xs h-8 shadow-sm font-semibold"
+            >
+              {isPrinting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Printer className="h-3.5 w-3.5" />
+              )}
+              Batch Print Passes
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
 
-      <StepUpModal
-        isOpen={isStepUpOpen}
-        actionTitle="Clearance Pass Batch Approval"
-        onSuccess={handleStepUpApproveSuccess}
-        onCancel={() => setIsStepUpOpen(false)}
-      />
-    </>
+        {/* Passes List Table */}
+        <div className="flex-1 overflow-y-auto min-h-[280px] border rounded-lg bg-white">
+          {!activeOffering ? (
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground text-center p-4">
+              <FileCheck className="h-10 w-10 text-muted-foreground/40 mb-2" />
+              <p className="text-sm font-semibold text-foreground">Select a Course Offering</p>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                Please choose a specific course above or in the Reports filter before generating clearance passes.
+              </p>
+            </div>
+          ) : isLoading ? (
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+              <Loader2 className="h-8 w-8 animate-spin mb-2" />
+              <p className="text-xs">Loading clearance passes...</p>
+            </div>
+          ) : passes.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground text-center p-4">
+              <FileCheck className="h-10 w-10 text-muted-foreground/40 mb-2" />
+              <p className="text-sm font-semibold text-foreground">No Clearance Passes Issued Yet</p>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                Click "Generate Clearance Passes" above to evaluate attendance qualification and issue HOD-signed clearance passes for eligible students.
+              </p>
+            </div>
+          ) : (
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b text-[11px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0">
+                <tr>
+                  <th className="p-3 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.size === passes.length && passes.length > 0}
+                      onChange={(e) => {
+                        if (e.target.checked) selectAll();
+                        else clearSelection();
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                  </th>
+                  <th className="p-3">Serial Number</th>
+                  <th className="p-3">Student Name</th>
+                  <th className="p-3">Matric No.</th>
+                  <th className="p-3">Attendance Rate</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Signed By</th>
+                  <th className="p-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {passes.map((pass) => {
+                  const isSelected = selectedIds.has(pass.id);
+                  return (
+                    <tr
+                      key={pass.id}
+                      className={`hover:bg-slate-50/80 transition-colors ${isSelected ? 'bg-primary/5' : ''}`}
+                    >
+                      <td className="p-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(pass.id)}
+                          className="rounded border-slate-300"
+                        />
+                      </td>
+                      <td className="p-3 font-mono text-[11px]">
+                        <span className="font-semibold text-foreground">{pass.serialNumber}</span>
+                      </td>
+                      <td className="p-3 font-semibold text-foreground">{pass.studentName}</td>
+                      <td className="p-3 font-mono text-muted-foreground">{pass.matricNumber}</td>
+                      <td className="p-3 font-mono font-semibold">
+                        <span className={pass.attendanceRate >= pass.threshold ? 'text-emerald-700' : 'text-rose-700'}>
+                          {pass.attendanceRate}%
+                        </span>
+                        <span className="text-[10px] text-muted-foreground font-normal ml-1">
+                          (min {pass.threshold}%)
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {pass.status === 'APPROVED' ? (
+                          <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px] gap-1">
+                            <CheckCircle2 className="h-2.5 w-2.5" />
+                            Approved
+                          </Badge>
+                        ) : pass.status === 'DRAFT' ? (
+                          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 text-[10px]">
+                            Draft
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 text-[10px]">
+                            Revoked
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="p-3 text-muted-foreground text-[11px]">
+                        {pass.approvedBy || '—'}
+                      </td>
+                      <td className="p-3 text-right">
+                        {pass.status === 'APPROVED' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handlePrintSinglePass(pass)}
+                            disabled={printingPassId === pass.id}
+                            className="h-7 px-2.5 text-[11px] gap-1"
+                          >
+                            {printingPassId === pass.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Printer className="h-3 w-3" />
+                            )}
+                            Print
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <DialogFooter className="border-t pt-3 flex items-center justify-between">
+          <span className="text-xs text-muted-foreground font-mono">
+            Total: {passes.length} {passes.length === 1 ? 'pass' : 'passes'} ({approvedPasses.length} signed)
+          </span>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

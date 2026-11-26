@@ -27,7 +27,7 @@ import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatDateTime } from '@/lib/utils';
 import {
-  ShieldCheck, ShieldAlert, Download, RefreshCw, Search, Eye, FileText, ChevronDown,
+  Download, RefreshCw, Search, Eye, FileText, ChevronDown,
 } from 'lucide-react';
 
 interface AuditLogEntry {
@@ -246,14 +246,12 @@ export function AuditViewerPage() {
             <div className="flex items-center gap-3.5">
               <div
                 className={`flex h-11 w-11 flex-none items-center justify-center rounded-[10px] ${integrity === 'ok'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : integrity === 'failed'
-                      ? 'bg-red-50 text-red-700'
-                      : 'bg-slate-100 text-slate-600'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : integrity === 'failed'
+                    ? 'bg-red-50 text-red-700'
+                    : 'bg-slate-100 text-slate-600'
                   }`}
               >
-                {integrity === 'ok' && <ShieldCheck className="h-[22px] w-[22px]" aria-hidden="true" />}
-                {integrity === 'failed' && <ShieldAlert className="h-[22px] w-[22px]" aria-hidden="true" />}
                 {integrity === 'checking' && (
                   <RefreshCw className="h-[22px] w-[22px] animate-spin" aria-hidden="true" />
                 )}
@@ -438,8 +436,8 @@ export function AuditViewerPage() {
                         <td className="px-4 py-3">
                           <span
                             className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${SENSITIVE_ACTIONS.has(entry.action)
-                                ? 'border-red-200 bg-red-50 text-red-800'
-                                : 'border-slate-300 text-slate-700'
+                              ? 'border-red-200 bg-red-50 text-red-800'
+                              : 'border-slate-300 text-slate-700'
                               }`}
                           >
                             {actionLabel(entry.action) !== entry.action ? (

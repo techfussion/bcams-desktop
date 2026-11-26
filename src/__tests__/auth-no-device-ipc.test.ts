@@ -137,8 +137,10 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       'db:verifyOfflineCredentials': ['user', 'pass'],
       'db:getDiagnostics': [50],
       'db:exportUnsyncedEvents': [{ passkey: 'ExportPasskey123!', adminPin: '1234' }],
+      'db:wipeAndReset': [{ confirmation: 'RESET DATABASE' }],
       'device:enroll': ['ENROLL-CODE-123'],
       'device:signRequest': ['POST', '/test', {}, '2026-01-01T00:00:00Z', 'nonce'],
+      'device:signEvent': [{ eventId: 'evt-1', eventType: 'SESSION_AUTHORIZE', lecturerId: 'lec-1', challengeId: 'chal-1', claimedTime: '2026-01-01T00:00:00Z', probeHash: 'a'.repeat(64) }],
       'gate:clock': [{ payload: { type: 'IN' } }],
       'kiosk:exit': ['1234'],
       'clipboard:writeText': ['sample clipboard text'],
@@ -254,6 +256,13 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
   });
 
   it('TASK 4 & ACCEPTANCE: login against real backend with an unenrolled device works end to end', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL =
+      process.env.TEST_DATABASE_URL ||
+      'postgresql://bcams_runtime:bcams_runtime_pass@localhost:5432/bcams_test?schema=public';
+    process.env.OWNER_DATABASE_URL =
+      process.env.TEST_OWNER_DATABASE_URL ||
+      'postgresql://bcams_user:bcams_password@localhost:5432/bcams_test?schema=public';
     process.env.KEY_PROVIDER_MASTER_KEY =
       process.env.KEY_PROVIDER_MASTER_KEY ||
       'e9755c9e1ea25194ef64f9bcd1b122a2ff05b94c144d7e55ab0df0b04f4bbf3d';

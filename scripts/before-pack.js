@@ -42,8 +42,12 @@ module.exports = async function beforePack(context) {
     }
   }
 
-  // Always exclude test worker
+  // Always exclude test workers and any scanner simulator modules
   addExclusion('!electron/storage/crash-test-worker.js');
+  addExclusion('!electron/scanner/simulated-adapter.js');
+  addExclusion('!electron/scanner/simulated-adapter.d.ts');
+  addExclusion('!electron/scanner/simulator-driver.js');
+  addExclusion('!spikes/**');
 
   if (!isSmokeBuild) {
     console.log('[Packaging] Production release build: excluding smoke-proof.js from bundle.');

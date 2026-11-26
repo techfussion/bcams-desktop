@@ -13,6 +13,26 @@
 
 class SimulatedAdapter {
   constructor(initialConfig = {}) {
+    let isPackaged = false;
+    try {
+      const electron = require('electron');
+      isPackaged = Boolean(electron && electron.app && electron.app.isPackaged);
+    } catch {
+      isPackaged = false;
+    }
+
+    const isTestRunner =
+      process.env.NODE_ENV === 'test' ||
+      process.env.VITEST === 'true' ||
+      typeof process.env.VITEST_WORKER_ID === 'string';
+
+    if (isPackaged || process.env.NODE_ENV === 'production') {
+      throw new Error('SECURITY VIOLATION: SimulatedAdapter is strictly prohibited in packaged and production builds.');
+    }
+    if (!isTestRunner && process.env.BCAMS_DEV_SIMULATOR !== '1') {
+      throw new Error('SECURITY VIOLATION: SimulatedAdapter requires explicit BCAMS_DEV_SIMULATOR=1 in non-production development.');
+    }
+
     this.connected = false;
     this.transport = initialConfig.transport || 'usb';
     this.model = 'ZKTeco SLK20R (Simulated)';

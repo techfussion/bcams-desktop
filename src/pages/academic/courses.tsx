@@ -101,7 +101,7 @@ export function CoursesPage() {
       const [crs, depts, lecs] = await Promise.all([
         api.getCourses(scopeDeptId, lecturerId, sessionQuery),
         api.getDepartments(),
-        api.getLecturers(scopeDeptId),
+        canManageCourses(user) ? api.getLecturers(scopeDeptId) : Promise.resolve([]),
       ]);
       setCourses(crs);
       setDepartments(depts);
@@ -528,18 +528,11 @@ export function CoursesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">All Sessions</SelectItem>
-                    {sessions.length > 0 ? (
-                      sessions.map((s) => (
-                        <SelectItem key={s.id} value={s.name} className="text-xs">
-                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <>
-                        <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                        <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
-                      </>
-                    )}
+                    {sessions.map((s) => (
+                      <SelectItem key={s.id} value={s.name} className="text-xs">
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -896,18 +889,11 @@ export function CoursesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">All Permitted Sessions</SelectItem>
-                    {sessions.length > 0 ? (
-                      sessions.map((s) => (
-                        <SelectItem key={s.id} value={s.name} className="text-xs">
-                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <>
-                        <SelectItem value="2026/2027" className="text-xs">2026/2027 (Current)</SelectItem>
-                        <SelectItem value="2025/2026" className="text-xs">2025/2026 (Historical)</SelectItem>
-                      </>
-                    )}
+                    {sessions.map((s) => (
+                      <SelectItem key={s.id} value={s.name} className="text-xs">
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

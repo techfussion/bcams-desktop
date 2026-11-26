@@ -679,6 +679,38 @@ export const mockApi: BcamsApi = {
     return studentsStore[idx];
   },
 
+  async previewStudentBulkImport(csvText: string) {
+    await delay(100);
+    const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const preview: any[] = [];
+    const errors: any[] = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(',').map(c => c.trim());
+      const matricNumber = cols[0] || '';
+      const fullName = cols[1] || '';
+      const exists = studentsStore.some(s => s.matricNumber.trim().toLowerCase() === matricNumber.toLowerCase());
+      preview.push({
+        row: i + 1,
+        matricNumber,
+        fullName,
+        departmentCode: cols[2] || 'CSC',
+        level: Number(cols[3] || 100),
+        programme: cols[4] || 'B.Sc. Computer Science',
+        action: exists ? 'SKIP' : 'CREATE',
+        status: exists ? 'SKIP' : 'VALID',
+        reason: exists ? 'Already registered in the institutional registry' : undefined,
+      });
+    }
+    return {
+      totalRows: Math.max(0, lines.length - 1),
+      validCount: preview.filter(p => p.status === 'VALID').length,
+      errorCount: errors.length,
+      writesExecuted: 0,
+      errors,
+      preview,
+    };
+  },
+
   async bulkImportStudents(records: any[]) {
     await delay(400);
     let importedCount = 0;
@@ -2485,13 +2517,19 @@ export const mockApi: BcamsApi = {
 
   async getHodSignatureStatus() {
     await delay(50);
-    return { hasSignature: true };
+    return {
+      hasSignature: true,
+      imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      mimeType: 'image/png',
+    };
   },
 
   async generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }) {
     await delay(50);
     return {
       generatedCount: 2,
+      approvedCount: 2,
+      existingApprovedCount: 0,
       drafts: [
         {
           id: 'cl-draft-1',
@@ -2505,7 +2543,9 @@ export const mockApi: BcamsApi = {
           departmentId: payload.departmentId || 'dept-csc-01',
           attendanceRate: 85,
           threshold: 75,
-          status: 'DRAFT' as const,
+          status: 'APPROVED' as const,
+          approvedAt: new Date().toISOString(),
+          approvedBy: 'HOD Computer Science',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         },
@@ -2552,5 +2592,148 @@ export const mockApi: BcamsApi = {
   async printClearanceBatch(payload: { passIds: string[] }): Promise<Blob> {
     await delay(50);
     return new Blob(['%PDF-1.4 mock pdf content'], { type: 'application/pdf' });
+  },
+
+  async printClearancePass(passId: string): Promise<Blob> {
+    await delay(50);
+    return new Blob([`%PDF-1.4 mock single pass ${passId}`], { type: 'application/pdf' });
+  },
+
+  async getStudentAttendance(query?: {
+    search?: string;
+    studentId?: string;
+    matricNumber?: string;
+    academicSession?: string;
+    courseOfferingId?: string;
+    departmentId?: string;
+    semester?: string;
+    level?: number;
+    page?: number;
+    limit?: number;
+  }) {
+    await delay(50);
+    const activeThresholdPol = policiesStore.find((p) => p.type === 'attendance_threshold');
+    const policyThreshold = Number(activeThresholdPol?.value ?? 75);
+    const currentUser = mockUsers[currentUserId];
+    const isHodUser = currentUser?.role === 'hod';
+    const isLectUser = currentUser?.role === 'lecturer';
+
+    const scopedOfferings = mockCourseOfferings.filter((co) => {
+      if (query?.courseOfferingId && co.id !== query.courseOfferingId) return false;
+      if (query?.academicSession && co.academicSession !== query.academicSession) return false;
+      if (query?.semester && String(co.semester) !== String(query.semester)) return false;
+      if (isLectUser && currentUser) {
+        const lid = currentUser.staffPersonId || currentUser.staffId || currentUser.id;
+        const lids = resolveLecturerIdentityIds(lid);
+        return (co.primaryLecturerId && lids.has(co.primaryLecturerId)) || false;
+      }
+      return true;
+    });
+
+    const filteredStudents = studentsStore.filter((s) => {
+      if (query?.studentId && s.id !== query.studentId) return false;
+      if (query?.matricNumber && !s.matricNumber.toLowerCase().includes(query.matricNumber.toLowerCase())) return false;
+      if (isHodUser && currentUser?.departmentId && s.departmentId !== currentUser.departmentId) return false;
+      if (query?.departmentId && s.departmentId !== query.departmentId) return false;
+      if (query?.level !== undefined && (s.currentLevel || s.level) !== query.level) return false;
+      return true;
+    });
+
+    const items = filteredStudents.map((s) => {
+      const studentOfferings = scopedOfferings.filter((o) => o.departmentId === s.departmentId);
+      const courses = studentOfferings.map((o) => {
+        const courseSessions = sessionsStore.filter(
+          (cs) => cs.courseOfferingId === o.id || cs.courseCode === o.courseCode,
+        );
+        const totalSessions = courseSessions.length;
+        const attendedSessions = mockAttendanceEvents.filter(
+          (ae: AttendanceEvent) =>
+            ae.studentId === s.id && courseSessions.some((cs) => cs.id === ae.sessionId),
+        ).length;
+        const pct = totalSessions > 0 ? Number(((attendedSessions / totalSessions) * 100).toFixed(2)) : 0;
+        const noSessionsRecorded = totalSessions === 0;
+        const meetsThreshold = !noSessionsRecorded && pct >= policyThreshold;
+        return {
+          courseId: o.courseId,
+          courseCode: o.courseCode,
+          courseTitle: o.courseTitle,
+          courseOfferingId: o.id,
+          academicSession: o.academicSession,
+          semester: String(o.semester ?? '1'),
+          courseDepartment: {
+            id: o.departmentId || s.departmentId,
+            name: o.departmentName || s.departmentName || 'Department',
+            code: '',
+          },
+          isHomeDepartmentCourse: true,
+          totalSessions,
+          attendedSessions,
+          flaggedEventsCount: 0,
+          hasUnresolvedFlags: false,
+          attendancePercentage: pct,
+          policyThreshold,
+          meetsThreshold,
+          noSessionsRecorded,
+          qualificationStatus: noSessionsRecorded
+            ? 'NO_SESSION_RECORDED'
+            : meetsThreshold
+              ? 'QUALIFIED'
+              : 'NOT_QUALIFIED',
+        };
+      });
+
+      const nameParts = (s.fullName || '').split(/\s+/);
+      return {
+        studentId: s.id,
+        matricNumber: s.matricNumber,
+        studentName: s.fullName,
+        firstName: nameParts[0] || s.fullName,
+        lastName: nameParts.slice(1).join(' '),
+        programme: s.currentProgramme || s.programme || null,
+        homeDepartment: {
+          id: s.departmentId,
+          name: s.departmentName || 'Department',
+          code: '',
+        },
+        level: s.currentLevel || s.level || 100,
+        status: s.status || 'active',
+        totalEnrolledCourses: courses.length,
+        qualifiedCoursesCount: courses.filter((c) => c.meetsThreshold).length,
+        deficitCoursesCount: courses.filter((c) => !c.meetsThreshold).length,
+        courses,
+      };
+    });
+
+    return {
+      total: items.length,
+      page: 1,
+      limit: 100,
+      totalPages: 1,
+      policyThreshold,
+      items,
+    };
+  },
+
+  async getEligibleOfferings() {
+    return [];
+  },
+
+  async requestBiometricChallenge(payload) {
+    return {
+      challengeId: `mock-chal-${Date.now()}`,
+      challengeToken: 'mock-challenge-token',
+      expiresAt: new Date(Date.now() + 120000).toISOString(),
+      lecturerId: payload.lecturerId,
+      purpose: payload.purpose,
+    };
+  },
+
+  async verifyBiometricChallenge(payload) {
+    return {
+      biometricVerificationToken: `mock-verif-${payload.eventId}`,
+      lecturerId: 'mock-lecturer',
+      purpose: 'SESSION_CREATE',
+      verifiedAt: new Date().toISOString(),
+    };
   },
 };

@@ -2,13 +2,15 @@
  * BCAMS Desktop — Device Enrollment Page
  *
  * Handles first-run Crockford Base32 enrollment code entry, hardware scanner binding,
- * proof-of-possession ceremony, and live polling of Super Admin approval status.
+ * proof-of-possession ceremony, live polling of Super Admin approval status, and
+ * clean cancellation/restart when a pending registration is invalid, expired, or removed.
  */
-
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDeviceStore } from '@/stores/device-store';
+import { useAuthStore } from '@/stores/auth-store';
+import { isSessionCapturer } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -18,7 +20,6 @@ import {
   CardTitle,
   CardDescription,
 } from '@/components/ui/card';
-// import { Alert, AlertDescription } from '@/components/ui/alert';
 
 export const DeviceEnrollmentPage: React.FC = () => {
   const navigate = useNavigate();
@@ -29,12 +30,16 @@ export const DeviceEnrollmentPage: React.FC = () => {
     humanDeviceId,
     publicKeyFingerprint,
     scannerSerial: boundScannerSerial,
+    registrationIssue,
     error,
     enroll,
     pollStatus,
+    resetRegistration,
     fetchStatus,
     clearError,
   } = useDeviceStore();
+
+  const { isAuthenticated, user } = useAuthStore();
 
   const [code, setCode] = useState('');
   const [detectedScanner, setDetectedScanner] = useState(
@@ -42,6 +47,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   const handleCodeChange = (
     e: React.ChangeEvent<HTMLInputElement>
@@ -65,62 +71,71 @@ export const DeviceEnrollmentPage: React.FC = () => {
   useEffect(() => {
     fetchStatus();
 
-    if (
-      typeof window !== 'undefined' &&
-      (window as any).bcamsDesktop?.getScannerStatus
-    ) {
-      (window as any).bcamsDesktop
-        .getScannerStatus()
-        .then((info: any) => {
-          if (info?.serialNumber) {
+    const checkScanner = async () => {
+      if (
+        typeof window !== 'undefined' &&
+        (window as any).bcamsDesktop?.scanner?.getStatus
+      ) {
+        try {
+          const scanStatus =
+            await (window as any).bcamsDesktop.scanner.getStatus();
+
+          if (scanStatus?.serialNumber) {
             setDetectedScanner(
-              `${info.model || 'Scanner'} (${info.serialNumber})`
+              `${scanStatus.model || 'ZKTeco Live20R'} (${scanStatus.serialNumber})`
             );
           } else {
-            setDetectedScanner('ZK-4500-DESKTOP-01 (USB)');
+            setDetectedScanner(
+              'Hardware scanner unverified until connected'
+            );
           }
-        })
-        .catch(() => {
-          setDetectedScanner('ZK-4500-DESKTOP-01 (USB)');
-        });
-    }
+        } catch {
+          setDetectedScanner('Scanner status unavailable');
+        }
+      } else {
+        setDetectedScanner('Desktop hardware bridge unavailable');
+      }
+    };
+
+    checkScanner();
   }, [fetchStatus]);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
-
-    if (status === 'PENDING') {
-      interval = setInterval(() => {
-        pollStatus();
-      }, 3000);
+    if (status === 'ACTIVE' && deviceRole) {
+      if (deviceRole === 'GATE_TERMINAL') {
+        navigate('/gate', { replace: true });
+      } else if (isAuthenticated && isSessionCapturer(user)) {
+        navigate('/attendance/capture', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+      return;
     }
 
-    if (status === 'ACTIVE') {
-      navigate(
-        deviceRole === 'GATE_TERMINAL' ? '/gate' : '/login',
-        { replace: true }
-      );
-    }
+    if (status !== 'PENDING') return;
+
+    const interval = setInterval(() => {
+      pollStatus();
+    }, 5000);
 
     return () => {
-      if (interval) clearInterval(interval);
+      clearInterval(interval);
     };
-  }, [status, deviceRole, pollStatus, navigate]);
+  }, [status, deviceRole, isAuthenticated, user, pollStatus, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const cleanCode = code.replace(/-/g, '');
-
     if (cleanCode.length < 8 || isSubmitting) return;
 
     setIsSubmitting(true);
-
     try {
       await enroll(
-        cleanCode,
-        detectedScanner.split('(')[1]?.replace(')', '') ||
-        'ZK-4500-DESKTOP-01'
+        code.trim(),
+        detectedScanner.includes('(')
+          ? detectedScanner.split('(')[1]?.replace(')', '').trim()
+          : 'UNVERIFIED-SCANNER'
       );
     } finally {
       setIsSubmitting(false);
@@ -129,11 +144,20 @@ export const DeviceEnrollmentPage: React.FC = () => {
 
   const handleCheckStatus = async () => {
     setIsChecking(true);
-
     try {
       await pollStatus();
     } finally {
       setIsChecking(false);
+    }
+  };
+
+  const handleResetRegistration = async () => {
+    setIsResetting(true);
+    try {
+      await resetRegistration();
+      setCode('');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -146,32 +170,53 @@ export const DeviceEnrollmentPage: React.FC = () => {
           </CardTitle>
 
           <CardDescription>
-            Register this device to access BCAMS.
+            Register this workstation to authorize biometric capture operations.
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
-          {/* {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )} */}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            >
+              {error}
+            </div>
+          )}
 
           {status === 'PENDING' ? (
             <div className="space-y-6">
-              <div className="rounded-lg border bg-muted/40 p-4 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                  <p className="text-sm font-medium">
-                    Awaiting Approval
+              {registrationIssue ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 space-y-1.5 text-sm text-destructive"
+                >
+                  <p className="font-semibold">
+                    {registrationIssue.code === 'DEVICE_NOT_FOUND'
+                      ? 'Pending Registration Not Found on Server'
+                      : registrationIssue.code === 'PENDING_EXPIRED'
+                        ? 'Pending Registration Expired'
+                        : 'Unable to Confirm Approval Status'}
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    {registrationIssue.message}
                   </p>
                 </div>
+              ) : (
+                <div className="rounded-lg border bg-muted/40 p-4 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                    <p className="text-sm font-medium">
+                      Awaiting Approval
+                    </p>
+                  </div>
 
-                <p className="text-sm text-muted-foreground">
-                  Your device has been registered and is awaiting
-                  Super Administrator approval.
-                </p>
-              </div>
+                  <p className="text-sm text-muted-foreground">
+                    Your device has been registered and is awaiting
+                    Super Administrator approval.
+                  </p>
+                </div>
+              )}
 
               <div className="rounded-lg border divide-y">
                 <div className="flex justify-between gap-4 p-3 text-sm">
@@ -202,18 +247,30 @@ export const DeviceEnrollmentPage: React.FC = () => {
                 </div>
               </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={handleCheckStatus}
-                disabled={isChecking}
-              >
-                {isChecking ? 'Checking...' : 'Check Approval Status'}
-              </Button>
+              <div className="space-y-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={handleCheckStatus}
+                  disabled={isChecking || isResetting}
+                >
+                  {isChecking ? 'Checking...' : 'Check Approval Status'}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="w-full"
+                  onClick={handleResetRegistration}
+                  disabled={isResetting || isChecking}
+                >
+                  {isResetting ? 'Resetting Registration...' : 'Cancel & Restart Registration'}
+                </Button>
+              </div>
 
               <p className="text-xs text-center text-muted-foreground">
-                Approval status is checked automatically.
+                If your enrollment code expired or the pending record was removed, cancel above and enroll with a new code.
               </p>
             </div>
           ) : (
@@ -256,7 +313,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
             </form>
           )}
 
-          <div className="pt-4 text-center border-t mt-4">
+          <div className="pt-4 text-center border-t mt-4 flex items-center justify-center gap-2">
             <Button
               type="button"
               variant="ghost"

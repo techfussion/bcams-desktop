@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LogOut, Loader2 } from 'lucide-react';
 import famsasLogoWhite from '@/assets/brand/famsas-logo-white.png';
+import { formatDisplayUsername } from '@/lib/username';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -48,7 +49,10 @@ export function IdleLockModal() {
     return null;
   }
 
-  const displayName = user.username || user.email || '';
+  const displayName =
+    formatDisplayUsername(user.username, (user as any).matricNumber || (user as any).staffId, user.role) ||
+    user.email ||
+    '';
   const initials = displayName.slice(0, 2).toUpperCase();
 
   const handleUnlock = async (e: React.FormEvent) => {

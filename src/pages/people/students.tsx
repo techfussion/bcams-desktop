@@ -89,7 +89,7 @@ export function StudentsPage() {
   // Export Modal state
   const [allAcademicEnrollments, setAllAcademicEnrollments] = useState<AcademicEnrollment[]>([]);
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [exportAcademicSession, setExportAcademicSession] = useState('2026/2027');
+  const [exportAcademicSession, setExportAcademicSession] = useState('all');
   const [exportSemester, setExportSemester] = useState('all');
   const [exportDept, setExportDept] = useState('all');
   const [exportLevel, setExportLevel] = useState('all');
@@ -231,7 +231,15 @@ export function StudentsPage() {
       const updatedSession = typeof created.academicSession === 'object'
         ? (created.academicSession as any)?.name
         : (created.academicSession || studentForProgression.currentSession);
-      const isGraduated = progOutcome === 'graduated' || created.status === 'graduated';
+      const isGraduated = progOutcome === 'graduated' || created.status === 'graduated' || created.status === 'GRADUATED';
+
+      setStudentForProgression(prev => prev ? {
+        ...prev,
+        currentLevel: updatedLevel,
+        currentSession: updatedSession,
+        level: updatedLevel,
+        status: isGraduated ? 'graduated' : prev.status,
+      } : prev);
 
       setStudents(prev => prev.map(s => s.id === studentForProgression.id ? {
         ...s,
@@ -244,6 +252,7 @@ export function StudentsPage() {
 
       toast.success(`Recorded academic progression for ${studentForProgression.fullName}: ${progOutcome.toUpperCase()}`);
       setProgRemarks('');
+      await loadData(true);
     } catch (err: any) {
       const msg = err?.message || 'Failed to record academic progression';
       toast.error(msg);
@@ -263,10 +272,13 @@ export function StudentsPage() {
         api.getCourseOfferings(scopeDeptId),
         api.getStudentCourseEnrollments(student.id),
       ]);
-      const currSession = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
-      const activeOfferings = allOfferings.filter((o: CourseOffering) =>
-        !o.academicSession || o.academicSession === currSession || o.academicSession === (academicSessions.find(s => s.isCurrent)?.id)
-      );
+      const currSessionObj = academicSessions.find(s => s.isCurrent);
+      const currSession = currSessionObj?.name;
+      const activeOfferings = currSessionObj
+        ? allOfferings.filter((o: CourseOffering) =>
+            !o.academicSession || o.academicSession === currSession || o.academicSession === currSessionObj.id
+          )
+        : allOfferings;
       setActiveSessionOfferings(activeOfferings);
       setStudentEnrolledOfferings(enrolled);
       if (activeOfferings.length > 0) {
@@ -394,7 +406,7 @@ export function StudentsPage() {
         { header: 'Level', accessor: s => `${s.currentLevel || s.level}L` },
         { header: 'Department', accessor: s => s.departmentName },
         { header: 'Programme', accessor: s => s.currentProgramme || s.programme },
-        { header: 'Academic Session', accessor: s => s.currentSession || s.academicSession || '2026/2027' },
+        { header: 'Academic Session', accessor: s => s.currentSession || s.academicSession || '—' },
         { header: 'Biometric Status', accessor: s => s.biometricStatus },
         { header: 'Enrolled Fingers', accessor: s => `${s.enrolledFingers}/10` },
         { header: 'Capability', accessor: s => s.captureCapability || 'None' },
@@ -678,6 +690,7 @@ export function StudentsPage() {
         description="Upload a CSV spreadsheet to register new students into institutional records."
         templateFilename="BCAMS_Student_Import_Template.csv"
         sampleCSV={SAMPLE_STUDENT_CSV}
+        onPreview={(csvText) => api.previewStudentBulkImport(csvText)}
         onImport={async (validRecords) => {
           return await api.bulkImportStudents(validRecords);
         }}
@@ -806,36 +819,66 @@ export function StudentsPage() {
               {isLoadingEnrollments ? (
                 <p className="text-xs text-muted-foreground py-2">Loading enrollment sequence...</p>
               ) : studentEnrollments.length > 0 ? (
-                <div className="border border-border rounded-lg divide-y divide-border bg-slate-50/50">
-                  {studentEnrollments.map((ae) => (
-                    <div key={ae.id} className="p-3 flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold font-mono text-foreground text-xs">
-                            {typeof ae.academicSession === 'object' && ae.academicSession !== null
-                              ? (ae.academicSession as any).name
-                              : (ae.academicSession ?? (ae as any).academicSessionName ?? 'Unknown Session')}
-                          </span>
-                          <Badge variant="secondary" className="font-mono text-[10px]">{ae.level}L</Badge>
-                          {ae.outcome && (
-                            <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                              {ae.outcome}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{ae.programme} • {ae.departmentName}</p>
-                        {ae.remarks && (
-                          <p className="text-[10px] text-muted-foreground italic mt-0.5">Remarks: {ae.remarks}</p>
-                        )}
-                      </div>
-                      <Badge
-                        variant={ae.status === 'active' || ae.status === 'ACTIVE' ? 'success' : 'outline'}
-                        className="text-[10px] uppercase font-mono"
-                      >
-                        {ae.status}
-                      </Badge>
-                    </div>
-                  ))}
+                <div className="border border-border rounded-lg overflow-hidden bg-slate-50/50">
+                  <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/50 border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <span className="col-span-1">#</span>
+                    <span className="col-span-4">Session</span>
+                    <span className="col-span-2">Level</span>
+                    <span className="col-span-3">Outcome</span>
+                    <span className="col-span-2 text-right">Status</span>
+                  </div>
+                  <div className="divide-y divide-border">
+                    {[...studentEnrollments]
+                      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+                      .map((ae, idx) => {
+                        const seqNum = ae.sequence ?? idx + 1;
+                        const sessionLabel = typeof ae.academicSession === 'object' && ae.academicSession !== null
+                          ? (ae.academicSession as any).name
+                          : (ae.academicSession ?? (ae as any).academicSessionName ?? 'Unknown Session');
+                        const deptLabel = ae.departmentName || studentForProgression?.departmentName;
+                        const progLabel = ae.programme || studentForProgression?.programme || studentForProgression?.currentProgramme;
+                        const metaText = [progLabel, deptLabel].filter(Boolean).join(' • ');
+                        const isActiveRow = ae.status === 'active' || ae.status === 'ACTIVE';
+                        return (
+                          <div key={ae.id} className="px-3 py-2.5 space-y-1">
+                            <div className="grid grid-cols-12 gap-2 items-center">
+                              <span className="col-span-1 font-mono text-[11px] font-semibold text-muted-foreground">
+                                {seqNum}
+                              </span>
+                              <span className="col-span-4 font-bold font-mono text-foreground text-xs truncate">
+                                {sessionLabel}
+                              </span>
+                              <div className="col-span-2">
+                                <Badge variant="secondary" className="font-mono text-[10px]">{ae.level}L</Badge>
+                              </div>
+                              <div className="col-span-3">
+                                {ae.outcome ? (
+                                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                                    {ae.outcome}
+                                  </Badge>
+                                ) : (
+                                  <span className="text-[11px] text-muted-foreground">—</span>
+                                )}
+                              </div>
+                              <div className="col-span-2 flex justify-end">
+                                <Badge
+                                  variant={isActiveRow ? 'success' : 'outline'}
+                                  className="text-[10px] uppercase font-mono"
+                                >
+                                  {ae.status}
+                                </Badge>
+                              </div>
+                            </div>
+                            {metaText && (
+                              <p className="text-[11px] text-muted-foreground pl-7">{metaText}</p>
+                            )}
+                            {ae.remarks && (
+                              <p className="text-[10px] text-muted-foreground italic pl-7">Remarks: {ae.remarks}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
                 </div>
               ) : (
                 <div className="p-3 border border-dashed rounded-lg text-center text-muted-foreground text-xs">
@@ -878,7 +921,7 @@ export function StudentsPage() {
                 <div>
                   <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">To Session</span>
                   <span className="text-xs font-mono font-bold text-blue-700">
-                    {academicSessions.find(s => s.isCurrent)?.name || '2026/2027'}
+                    {academicSessions.find(s => s.isCurrent)?.name || 'No active session'}
                   </span>
                 </div>
                 <div>
@@ -929,13 +972,13 @@ export function StudentsPage() {
 
               {(() => {
                 const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                const toSess = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
+                const toSess = academicSessions.find(s => s.isCurrent)?.name || '';
                 const fromSess = curr
                   ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
                       ? (curr.academicSession as any).name
                       : (curr.academicSession || studentForProgression?.currentSession))
                   : null;
-                if (fromSess === toSess) {
+                if (toSess && fromSess === toSess) {
                   return (
                     <p className="text-[11px] text-amber-700 font-medium">
                       Student is already enrolled in the active session ({toSess}).
@@ -953,13 +996,13 @@ export function StudentsPage() {
                     isAddingProgression ||
                     (() => {
                       const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                      const toSess = academicSessions.find(s => s.isCurrent)?.name || '2026/2027';
+                      const toSess = academicSessions.find(s => s.isCurrent)?.name || '';
                       const fromSess = curr
                         ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
                             ? (curr.academicSession as any).name
                             : (curr.academicSession || studentForProgression?.currentSession))
                         : null;
-                      return fromSess === toSess;
+                      return !toSess || fromSess === toSess;
                     })()
                   }
                   className="bg-blue-700 hover:bg-blue-800 text-white text-xs h-7"
@@ -1132,18 +1175,11 @@ export function StudentsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Sessions</SelectItem>
-                    {academicSessions.length > 0 ? (
-                      academicSessions.map((s) => (
-                        <SelectItem key={s.id} value={s.name}>
-                          {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <>
-                        <SelectItem value="2026/2027">2026/2027 (Current)</SelectItem>
-                        <SelectItem value="2025/2026">2025/2026 (Historical)</SelectItem>
-                      </>
-                    )}
+                    {academicSessions.map((s) => (
+                      <SelectItem key={s.id} value={s.name}>
+                        {s.name} {s.isCurrent ? '(Current)' : '(Historical)'}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

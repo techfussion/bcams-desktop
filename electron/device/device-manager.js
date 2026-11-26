@@ -91,6 +91,7 @@ class DeviceManager {
     this.cachedRecord = null;
     this.updateRequired = false;
     this.minVersion = null;
+    this.registrationIssue = null;
   }
 
   /**
@@ -129,6 +130,7 @@ class DeviceManager {
         updateRequired: this.updateRequired,
         minVersion: this.minVersion,
         appVersion: this.appVersion,
+        registrationIssue: this.registrationIssue,
       };
     }
 
@@ -144,6 +146,7 @@ class DeviceManager {
       updateRequired: this.updateRequired,
       minVersion: this.minVersion,
       appVersion: this.appVersion,
+      registrationIssue: this.registrationIssue,
     };
   }
 
@@ -290,10 +293,20 @@ class DeviceManager {
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Enrollment submission rejected: ${res.status} ${err}`);
+      const errText = await res.text();
+      let friendlyMsg = `Enrollment submission rejected (${res.status})`;
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed?.message) {
+          friendlyMsg = Array.isArray(parsed.message) ? parsed.message.join(', ') : parsed.message;
+        }
+      } catch {
+        if (errText) friendlyMsg = errText;
+      }
+      throw new Error(friendlyMsg);
     }
 
+    this.registrationIssue = null;
     const result = await res.json();
     // Expected result: { deviceId, humanDeviceId, status: 'PENDING', publicKeyFingerprint, pendingExpiresAt }
 
@@ -343,16 +356,48 @@ class DeviceManager {
     });
 
     if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {}
+
+      if (res.status === 404 || errBody?.code === 'DEVICE_NOT_FOUND') {
+        this.registrationIssue = {
+          code: 'DEVICE_NOT_FOUND',
+          message:
+            errBody?.message ||
+            'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.',
+        };
+        this._notifyRendererStatusChanged();
+        return this.getState();
+      }
+
+      this.registrationIssue = {
+        code: 'STATUS_CHECK_FAILED',
+        message: errBody?.message || `Unable to verify device status with server (HTTP ${res.status}).`,
+      };
+      this._notifyRendererStatusChanged();
       return this.getState();
     }
 
     const data = await res.json();
-    const serverStatus = data.status; // 'PENDING', 'ACTIVE', 'SUSPENDED', 'REVOKED'
+    const serverStatus = data.status; // 'PENDING', 'EXPIRED', 'ACTIVE', 'SUSPENDED', 'REVOKED'
 
+    if (data.expired || data.code === 'PENDING_EXPIRED' || serverStatus === 'EXPIRED') {
+      this.registrationIssue = {
+        code: 'PENDING_EXPIRED',
+        message: 'Pending registration approval window has expired. Cancel and restart registration with a fresh enrollment code.',
+      };
+      this._notifyRendererStatusChanged();
+      return this.getState();
+    }
+
+    this.registrationIssue = null;
     const db = this.getRawDb();
 
     // Handle transition to ACTIVE
     if (serverStatus === 'ACTIVE' && record.status !== 'ACTIVE') {
+      this.registrationIssue = null;
       // 1. Issue device token
       const tokenResult = await this.issueDeviceToken(apiBaseUrl, deviceId, record.scanner_serial);
 
@@ -558,6 +603,26 @@ class DeviceManager {
     }
 
     this.cachedRecord = null;
+    this.registrationIssue = null;
+    this._notifyRendererStatusChanged();
+    return this.getState();
+  }
+
+  /**
+   * Cancels and resets a local pending or invalid device registration so the workstation
+   * can cleanly restart enrollment with a fresh enrollment code.
+   */
+  async resetRegistration() {
+    this.logger.warn('[DeviceManager] Resetting local pending/invalid device registration.');
+    this.keyManager.wipeKey();
+    try {
+      const db = this.getRawDb();
+      if (db) {
+        db.prepare('DELETE FROM device_identity').run();
+      }
+    } catch {}
+    this.cachedRecord = null;
+    this.registrationIssue = null;
     this._notifyRendererStatusChanged();
     return this.getState();
   }

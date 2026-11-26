@@ -261,6 +261,8 @@ export interface Session {
   createdByName?: string; // Student Session Capturer Name
   lecturerId: string; // Authorized lecturer
   lecturerName: string;
+  authorizingLecturerId?: string;
+  authorizingLecturerName?: string;
   authorizationType?: SessionAuthorizationType;
   substituteLecturerId?: string;
   substituteLecturerName?: string;
@@ -574,7 +576,7 @@ export interface AuditEntry {
 
 // ─── Scanner Hardware & Biometrics ──────────────────────────────────────────
 
-export type ScannerState = 'disconnected' | 'ready' | 'scanning' | 'processing';
+export type ScannerState = 'disconnected' | 'ready' | 'scanning' | 'processing' | 'error';
 
 export type CaptureResult =
   | {

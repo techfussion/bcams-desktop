@@ -155,13 +155,13 @@ const sidebarItems: SidebarItem[] = [
     visible: user => (isSuperAdmin(user) || isHOD(user) || isLecturer(user)) && !isSessionCapturer(user),
   },
 
-  // Fleet Sync Health & Anomaly Monitoring (Super Admin & HOD)
+  // Fleet Sync Health & Anomaly Monitoring (Super Admin ONLY — Batch 6 B2)
   {
     label: 'Sync Health',
     path: '/sync-health',
     icon: <Activity className="h-[18px] w-[18px]" />,
     group: 'Operations',
-    visible: user => (isSuperAdmin(user) || isHOD(user)) && !isSessionCapturer(user),
+    visible: user => isSuperAdmin(user) && !isSessionCapturer(user),
   },
 
   // Device Fleet Console (Super Admin ONLY)

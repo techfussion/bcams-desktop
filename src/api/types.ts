@@ -19,14 +19,19 @@ export interface BcamsApi {
   setupMfa(): Promise<{ secret: string; otpauthUrl: string; recoveryCodes: string[] }>;
   confirmMfa(totpCode: string): Promise<{ message: string; accessToken?: string; refreshToken?: string; user?: any }>;
   redeemCode(payload: { identifier: string; code: string; password?: string; newPassword?: string }): Promise<{ message: string; accountId: string; username: string }>;
-  issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }>;
-  bulkIssueCodes(payload: { accountIds: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; replacedCount?: number; results: Array<{ accountId: string; username: string; identifier: string; code: string; expiresAt: string; status: string }> }>;
-  searchCandidates(params: { q?: string; role?: string; departmentId?: string; status?: string; onlyInvited?: boolean }): Promise<{
+  issueCode(payload: { accountId?: string; personId?: string; username?: string; role?: string }): Promise<{ accountId: string; username: string; displayUsername?: string; identifier?: string; role: string; status: string; isReset: boolean; code: string; expiresAt: string }>;
+  bulkIssueCodes(payload: { accountIds: string[]; departmentId?: string; role?: string; onlyInvited?: boolean }): Promise<{ count: number; replacedCount?: number; results: Array<{ accountId: string; username: string; displayUsername?: string; identifier: string; code: string; expiresAt: string; status: string }> }>;
+  searchCandidates(params: { q?: string; role?: string; departmentId?: string; status?: string; onlyInvited?: boolean; page?: number; limit?: number }): Promise<{
     count: number;
+    total?: number;
+    page?: number;
+    limit?: number;
+    totalPages?: number;
     results: Array<{
       personId?: string;
       accountId?: string;
       username?: string;
+      displayUsername?: string;
       fullName: string;
       identifier: string;
       departmentName?: string;
@@ -71,6 +76,7 @@ export interface BcamsApi {
   getStudent(id: string): Promise<Student>;
   createStudent(student: Partial<Student>): Promise<Student>;
   updateStudent(id: string, updates: Partial<Student>): Promise<Student>;
+  previewStudentBulkImport(csvText: string): Promise<any>;
   bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; skippedCount?: number; skippedDuplicates?: number; errors: any[] }>;
   assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult>;
 
@@ -106,11 +112,32 @@ export interface BcamsApi {
   // Sessions
   getSessions(courseOfferingId?: string, lecturerId?: string): Promise<Session[]>;
   getSession(id: string): Promise<Session>;
-  createSession(session: Partial<Session>): Promise<Session>;
+  getEligibleOfferings(): Promise<any[]>;
+  requestBiometricChallenge(payload: {
+    purpose: 'SESSION_CREATE' | 'SESSION_CLOSE';
+    lecturerId: string;
+    courseOfferingId?: string;
+    sessionId?: string;
+  }): Promise<any>;
+  verifyBiometricChallenge(payload: {
+    challengeToken: string;
+    eventId: string;
+    probe: string;
+    probeHash: string;
+    claimedTime: string;
+    signature: string;
+    scannerSerial?: string;
+    qualityScore?: number;
+  }): Promise<any>;
+  createSession(session: Partial<Session> & Record<string, any>): Promise<Session>;
   authorizeSession(sessionId: string, lecturerId: string): Promise<Session>;
   activateSession(sessionId: string): Promise<Session>;
   closeSession(sessionId: string): Promise<Session>;
-  closeSessionWithLecturer(sessionId: string, lecturerFingerprintId: string): Promise<{ success: boolean; session?: Session; error?: string }>;
+  closeSessionWithLecturer(
+    sessionId: string,
+    lecturerFingerprintId: string,
+    biometricVerificationToken?: string
+  ): Promise<{ success: boolean; session?: Session; error?: string }>;
 
   // Attendance
   getAttendanceEvents(sessionId: string): Promise<AttendanceEvent[]>;
@@ -189,9 +216,11 @@ export interface BcamsApi {
     active: boolean;
     uploadedAt: string;
   }>;
-  getHodSignatureStatus(): Promise<{ hasSignature: boolean }>;
+  getHodSignatureStatus(): Promise<{ hasSignature: boolean; imageDataUrl?: string | null; mimeType?: string | null }>;
   generateClearanceDrafts(payload: { courseOfferingId: string; departmentId?: string }): Promise<{
     generatedCount: number;
+    approvedCount?: number;
+    existingApprovedCount?: number;
     drafts: ClearancePass[];
   }>;
   getClearancePasses(query?: {
@@ -205,6 +234,26 @@ export interface BcamsApi {
   }): Promise<PaginatedClearancePasses>;
   approveClearanceBatch(payload: { passIds: string[] }): Promise<{ approvedCount: number }>;
   printClearanceBatch(payload: { passIds: string[] }): Promise<Blob>;
+  printClearancePass(passId: string): Promise<Blob>;
+  getStudentAttendance(query?: {
+    search?: string;
+    studentId?: string;
+    matricNumber?: string;
+    academicSession?: string;
+    courseOfferingId?: string;
+    departmentId?: string;
+    semester?: string;
+    level?: number;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    policyThreshold: number;
+    items: any[];
+  }>;
 }
 
 export interface PaginatedClearancePasses {
@@ -245,12 +294,16 @@ export interface AdminUserItem {
   id: string;
   email: string;
   username?: string;
+  displayUsername?: string;
+  identifier?: string | null;
   fullName: string;
   role: string;
+  storedRole?: string;
+  isHod?: boolean;
   status: 'ACTIVE' | 'PENDING' | 'DEACTIVATED' | 'SUSPENDED' | string;
   isActive?: boolean;
-  departmentId?: string;
-  departmentName?: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
   createdAt?: string;
   lastLoginAt?: string;
   person?: {

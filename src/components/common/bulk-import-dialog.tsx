@@ -198,7 +198,14 @@ export interface BulkImportDialogProps {
   description: string;
   templateFilename: string;
   sampleCSV: string;
-  onImport: (validRecords: any[]) => Promise<{ importedCount: number; updatedEnrollments?: number; errors: any[] }>;
+  onImport: (validRecords: any[]) => Promise<{ importedCount: number; updatedEnrollments?: number; errors: any[]; skippedCount?: number; skippedRows?: any[] }>;
+  onPreview?: (csvText: string) => Promise<{
+    totalRows: number;
+    validCount: number;
+    errorCount: number;
+    errors: Array<{ row: number; matricNumber?: string; code?: string; staffNumber?: string; reason: string }>;
+    preview: Array<Record<string, any>>;
+  }>;
   onSuccess: () => void;
   existingData: {
     students?: Student[];
@@ -266,6 +273,7 @@ export function BulkImportDialog({
   templateFilename,
   sampleCSV,
   onImport,
+  onPreview,
   onSuccess,
   existingData,
   userRole,
@@ -329,10 +337,13 @@ export function BulkImportDialog({
     setImportSummary(null);
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result as string;
-      parseAndValidate(text);
-      setIsParsing(false);
+      try {
+        await parseAndValidate(text);
+      } finally {
+        setIsParsing(false);
+      }
     };
     reader.onerror = () => {
       setFileError('Failed to read the selected file. Please ensure it is a valid CSV spreadsheet.');
@@ -352,7 +363,7 @@ export function BulkImportDialog({
     e.target.value = '';
   };
 
-  const parseAndValidate = (csvText: string) => {
+  const parseAndValidate = async (csvText: string) => {
     setFileError(null);
     setSecurityViolation(null);
 
@@ -429,6 +440,104 @@ export function BulkImportDialog({
     const titleIdx = getIndex('title');
     const unitsIdx = getIndex('creditUnits');
     const isGeneralIdx = getIndex('isGeneral');
+
+    if (entityType === 'student' && onPreview) {
+      // Capture incoming CSV labels per row so backend errors can show row context without reading cross-dept DB records
+      const csvRowInfo = new Map<number, { identifier: string; name: string; detail: string }>();
+      for (let i = 1; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        if (!line) continue;
+        const cols = parseCSVLine(line);
+        const rowNumber = i + 1;
+        const matric = (matricIdx >= 0 ? cols[matricIdx] : cols[0] || '').trim();
+        let incomingName = (nameIdx >= 0 ? cols[nameIdx] : '').trim();
+        if (!incomingName) {
+          incomingName = [
+            firstNameIdx >= 0 ? cols[firstNameIdx]?.trim() : '',
+            middleNameIdx >= 0 ? cols[middleNameIdx]?.trim() : '',
+            lastNameIdx >= 0 ? cols[lastNameIdx]?.trim() : '',
+          ].filter(Boolean).join(' ');
+        }
+        const lvl = (levelIdx >= 0 ? cols[levelIdx] : '').trim();
+        const deptVal = (deptIdx >= 0 ? cols[deptIdx] : '').trim();
+        csvRowInfo.set(rowNumber, {
+          identifier: matric || `ROW #${rowNumber}`,
+          name: incomingName || '—',
+          detail: [lvl ? `Level ${lvl}` : null, deptVal || null].filter(Boolean).join(' • ') || 'Student record',
+        });
+      }
+
+      try {
+        const backendPreview = await onPreview(csvText);
+        const backendRows: ParsedImportRow[] = [];
+
+        for (const err of backendPreview.errors || []) {
+          const info = csvRowInfo.get(err.row);
+          const isScopeErr = String(err.reason || '').toLowerCase().includes('scope');
+          backendRows.push({
+            rowNumber: err.row,
+            identifier: err.matricNumber || info?.identifier || `ROW #${err.row}`,
+            name: info?.name || '—',
+            detail: info?.detail || 'Validation error',
+            status: 'error',
+            statusLabel: isScopeErr ? 'Scope Mismatch' : 'Invalid Row',
+            reason: err.reason,
+            payload: null,
+          });
+        }
+
+        for (const item of backendPreview.preview || []) {
+          if (item.action === 'SKIP' || item.status === 'SKIP') {
+            backendRows.push({
+              rowNumber: item.row,
+              identifier: item.matricNumber,
+              name: item.fullName,
+              detail: `Level ${item.level}`,
+              status: 'duplicate_db',
+              statusLabel: 'Already Registered',
+              reason: item.reason,
+              payload: null,
+            });
+          } else {
+            backendRows.push({
+              rowNumber: item.row,
+              identifier: item.matricNumber,
+              name: item.fullName,
+              detail: `Level ${item.level} • ${item.departmentName || item.departmentCode}`,
+              status: 'valid_new',
+              statusLabel: 'New Student',
+              reason: 'Valid new student registration (biometric enrollment pending)',
+              payload: {
+                matricNumber: item.matricNumber,
+                fullName: item.fullName,
+                firstName: item.firstName,
+                middleName: item.middleName,
+                lastName: item.lastName,
+                level: item.level,
+                departmentId: item.departmentId,
+                departmentCode: item.departmentCode,
+                departmentName: item.departmentName,
+                programme: item.programme,
+                email: item.email,
+                contactEmail: item.email,
+                phone: item.phone,
+                contactPhone: item.phone,
+              },
+            });
+          }
+        }
+
+        backendRows.sort((a, b) => a.rowNumber - b.rowNumber);
+        setPreviewRows(backendRows);
+        return;
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to validate uploaded CSV against backend preview service';
+        setFileError(msg);
+        toast.error(msg);
+        setPreviewRows([]);
+        return;
+      }
+    }
 
     const rows: ParsedImportRow[] = [];
     const seenIdentifiersInFile = new Map<string, number>();
@@ -571,7 +680,8 @@ export function BulkImportDialog({
           if (deptVal) {
             const matchDept = departments.find(d =>
               d.id.toLowerCase() === deptVal.toLowerCase() ||
-              d.code.toLowerCase() === deptVal.toLowerCase()
+              d.code.toLowerCase() === deptVal.toLowerCase() ||
+              d.name.toLowerCase() === deptVal.toLowerCase()
             );
             if (matchDept && matchDept.id !== hodDeptId) {
               rows.push({
@@ -750,7 +860,8 @@ export function BulkImportDialog({
           if (deptVal) {
             const matchDept = departments.find(d =>
               d.id.toLowerCase() === deptVal.toLowerCase() ||
-              d.code.toLowerCase() === deptVal.toLowerCase()
+              d.code.toLowerCase() === deptVal.toLowerCase() ||
+              d.name.toLowerCase() === deptVal.toLowerCase()
             );
             if (matchDept && matchDept.id !== hodDeptId) {
               rows.push({
@@ -930,7 +1041,8 @@ export function BulkImportDialog({
           if (deptVal) {
             const matchDept = departments.find(d =>
               d.id.toLowerCase() === deptVal.toLowerCase() ||
-              d.code.toLowerCase() === deptVal.toLowerCase()
+              d.code.toLowerCase() === deptVal.toLowerCase() ||
+              d.name.toLowerCase() === deptVal.toLowerCase()
             );
             if (matchDept && matchDept.id !== hodDeptId) {
               rows.push({
@@ -1343,11 +1455,23 @@ export function BulkImportDialog({
       const successCount = result?.importedCount ?? payloads.length;
       const skippedFile = previewRows.filter(r => r.status === 'duplicate_file');
       const skippedDb = previewRows.filter(r => r.status === 'duplicate_db');
-      const skippedRows = [...skippedFile, ...skippedDb].map(r => ({
+      const previewSkipped = [...skippedFile, ...skippedDb].map(r => ({
         rowNumber: r.rowNumber,
         identifier: r.identifier,
         reason: r.reason,
       }));
+      const backendSkipped = Array.isArray(result?.skippedRows)
+        ? result.skippedRows.map((s: any) => ({
+            rowNumber: s.rowNumber ?? s.row,
+            identifier: s.matricNumber || s.identifier || '',
+            reason: s.reason,
+          }))
+        : [];
+      const seenSkipIds = new Set(previewSkipped.map(s => String(s.identifier).toUpperCase()));
+      const skippedRows = [
+        ...previewSkipped,
+        ...backendSkipped.filter((s: any) => !seenSkipIds.has(String(s.identifier).toUpperCase())),
+      ];
 
       const parseErrors = previewRows.filter(r => r.status === 'error').map(r => ({
         row: r.rowNumber,

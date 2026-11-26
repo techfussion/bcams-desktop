@@ -509,25 +509,26 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       });
     });
 
-    it('ClearancePassesDialog allows generating drafts, approving drafts with step-up, and batch printing PDF', async () => {
+    it('ClearancePassesDialog auto-signs on generation without Approve Selected button and supports single + batch printing', async () => {
+      vi.spyOn(api, 'getHodSignatureStatus').mockResolvedValue({
+        hasSignature: true,
+        imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      });
       vi.spyOn(api, 'getClearancePasses').mockResolvedValue({
-        items: mockClearancePasses,
+        items: mockClearancePasses.map((p) => ({ ...p, status: 'APPROVED' as const })),
         total: 2,
       });
       const generateSpy = vi.spyOn(api, 'generateClearanceDrafts').mockResolvedValue({
         generatedCount: 2,
-        drafts: mockClearancePasses,
+        approvedCount: 2,
+        drafts: mockClearancePasses.map((p) => ({ ...p, status: 'APPROVED' as const })),
       });
-      const approveSpy = vi.spyOn(api, 'approveClearanceBatch').mockResolvedValue({
-        approvedCount: 1,
-      });
+      const singlePrintSpy = vi.spyOn(api, 'printClearancePass').mockResolvedValue(
+        new Blob(['mock-single-pdf'], { type: 'application/pdf' })
+      );
       const printSpy = vi.spyOn(api, 'printClearanceBatch').mockResolvedValue(
         new Blob(['mock-pdf-bytes'], { type: 'application/pdf' })
       );
-      vi.spyOn(api, 'stepUp').mockResolvedValue({
-        stepUpToken: 'mock-stepup-jwt',
-        expiresAt: Date.now() + 300000,
-      });
 
       const onClose = vi.fn();
 
@@ -547,8 +548,11 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
         expect(screen.getByText(/Chiamaka Nwosu/i)).toBeTruthy();
       });
 
-      // 1. Generate Drafts
-      const genBtn = screen.getByRole('button', { name: /Generate Drafts/i });
+      // E6: Approve Selected button removed cleanly
+      expect(screen.queryByRole('button', { name: /Approve Selected/i })).toBeNull();
+
+      // 1. Generate Auto-Signed Clearance Passes
+      const genBtn = screen.getByRole('button', { name: /Generate Clearance Passes/i });
       fireEvent.click(genBtn);
 
       await waitFor(() => {
@@ -558,23 +562,12 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
         });
       });
 
-      // 2. Select Drafts and Batch Approve (with Step-Up)
-      const selectDraftsBtn = screen.getByRole('button', { name: /Select Drafts/i });
-      fireEvent.click(selectDraftsBtn);
-
-      const approveBtn = screen.getByRole('button', { name: /Approve Selected/i });
-      fireEvent.click(approveBtn);
-
+      // 2. Single-student pass print action
+      const rowPrintBtns = screen.getAllByRole('button', { name: /^Print$/i });
+      expect(rowPrintBtns.length).toBe(2);
+      fireEvent.click(rowPrintBtns[0]);
       await waitFor(() => {
-        expect(screen.getAllByText(/Step-Up Re-Authentication/i).length).toBeGreaterThan(0);
-      });
-
-      const pwdInput = screen.getAllByPlaceholderText('••••••••••••')[0];
-      fireEvent.change(pwdInput, { target: { value: 'CorrectPassword123!' } });
-      fireEvent.click(screen.getAllByRole('button', { name: /Confirm & Proceed/i })[0]);
-
-      await waitFor(() => {
-        expect(approveSpy).toHaveBeenCalledWith({ passIds: ['cl-1'] });
+        expect(singlePrintSpy).toHaveBeenCalledWith('cl-1');
       });
 
       // 3. Select Approved passes and Batch Print PDF
@@ -585,7 +578,7 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       fireEvent.click(printBtn);
 
       await waitFor(() => {
-        expect(printSpy).toHaveBeenCalledWith({ passIds: ['cl-2'] });
+        expect(printSpy).toHaveBeenCalledWith({ passIds: ['cl-1', 'cl-2'] });
       });
     });
   });

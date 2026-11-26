@@ -155,7 +155,7 @@ export function SessionDetailsPage() {
     try {
       const csv = generateCSV(exportMatchingEvents, [
         { header: 'Session ID', accessor: () => session.id },
-        { header: 'Academic Session', accessor: () => session.academicSession || '2026/2027' },
+        { header: 'Academic Session', accessor: () => session.academicSession || '—' },
         { header: 'Semester', accessor: () => session.semester ? `Semester ${session.semester}` : 'Semester 1' },
         { header: 'Department', accessor: () => session.departmentName || 'Computer Science' },
         { header: 'Course Code', accessor: () => session.courseCode },
@@ -307,7 +307,7 @@ export function SessionDetailsPage() {
               </div>
               <div className="pt-1.5 border-t border-border/60 text-xs space-y-0.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-foreground">{session.academicSession || '2026/2027'}</span>
+                  <span className="font-semibold text-foreground">{session.academicSession || '—'}</span>
                   <Badge variant="secondary" className="text-[9px] py-0 px-1 font-mono">
                     Sem {session.semester || 1}
                   </Badge>
@@ -463,7 +463,7 @@ export function SessionDetailsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Academic Context:</span>
-                <span className="font-medium text-foreground">{session.academicSession || '2026/2027'} (Sem {session.semester || 1})</span>
+                <span className="font-medium text-foreground">{session.academicSession || '—'} (Sem {session.semester || 1})</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Authorizing Lecturer:</span>

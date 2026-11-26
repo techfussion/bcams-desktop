@@ -99,6 +99,28 @@ export interface BcamsDesktopBridge {
   clipboard?: {
     writeText: (text: string) => Promise<{ success: boolean }>;
   };
+
+  // Encrypted Local DB Bridge
+  db?: {
+    getOutboxStatus?: () => Promise<any>;
+    getReferenceData?: (collection: string, itemId?: string) => Promise<any>;
+    verifyOfflineCredentials?: (username: string, password: string) => Promise<any>;
+    getDiagnostics?: (limit?: number) => Promise<any>;
+    exportUnsyncedEvents?: (passkey: string, exportPath?: string) => Promise<any>;
+    wipeAndReset?: (confirmation: string) => Promise<{ success: boolean; status?: string; redirectTo?: string }>;
+  };
+
+  // Device Identity, Mode & Enrollment Bridge
+  device?: {
+    getStatus: () => Promise<any>;
+    enroll: (enrollmentCode: string, scannerSerial?: string) => Promise<any>;
+    pollStatus: () => Promise<any>;
+    resetRegistration?: () => Promise<any>;
+    signRequest: (method: string, path: string, body: any, timestamp: string, nonce: string) => Promise<any>;
+    signEvent?: (payload: Record<string, any>) => Promise<{ signature: string; deviceId: string; scannerSerial?: string | null }>;
+    onStatusChanged: (callback: (state: any) => void) => () => void;
+    onUpdateRequired: (callback: (info: any) => void) => () => void;
+  };
 }
 
 declare global {
