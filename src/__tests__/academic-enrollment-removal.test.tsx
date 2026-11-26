@@ -64,8 +64,8 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
     });
   });
 
-  describe('2. Student Registry Academic Progression & Course Enrolment Workflow Preservation', () => {
-    it('preserves the Student Registry academic progression modal and course registration', async () => {
+  describe('2. Student Registry Individual Progression Removal & Course Enrolment / History Preservation', () => {
+    it('removes individual Academic Progression button and modal while preserving Course Enrolment', async () => {
       render(
         <MemoryRouter initialEntries={['/people/students']}>
           <StudentsPage />
@@ -76,22 +76,15 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
         expect(screen.getByText('Student Registry')).toBeTruthy();
       });
 
-      // Find the Progression action button on student rows
-      const progressionButtons = screen.getAllByTitle(/Academic Progression/);
-      expect(progressionButtons.length).toBeGreaterThan(0);
+      // Individual Academic Progression action and modal are permanently removed
+      expect(screen.queryByTitle(/Academic Progression/)).toBeNull();
+      expect(screen.queryByText('Record Academic Progression')).toBeNull();
 
-      // Click to open progression modal
-      fireEvent.click(progressionButtons[0]);
-
-      // Verify the progression dialog opens with complete history and progression forms
-      await waitFor(() => {
-        expect(screen.getByText('Academic Progression & Course History')).toBeTruthy();
-        expect(screen.getByText('Academic Progression Sequence')).toBeTruthy();
-        expect(screen.getByText('Record Academic Progression')).toBeTruthy();
-      });
+      // Course Enrolment & Edit actions remain cleanly intact
+      expect(screen.getAllByTitle('Course Enrolment').length).toBeGreaterThan(0);
     });
 
-    it('preserves academic progression API methods and underlying domain data', async () => {
+    it('preserves read-only academic enrollment history API methods and underlying domain data', async () => {
       // Retrieve student and check historical academic enrollments
       const students = await api.getStudents();
       expect(students.length).toBeGreaterThan(0);
@@ -99,6 +92,8 @@ describe('BCAMS — Academic Enrollment Page Removal & Workflow Preservation', (
       const targetStudent = students[0];
       const enrollments = await api.getAcademicEnrollments(targetStudent.id);
       expect(Array.isArray(enrollments)).toBe(true);
+      expect((api as any).createAcademicEnrollment).toBeUndefined();
+      expect((api as any).recordProgression).toBeUndefined();
 
       // Domain data integrity
       if (enrollments.length > 0) {

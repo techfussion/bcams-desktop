@@ -131,6 +131,9 @@ class DeviceManager {
         minVersion: this.minVersion,
         appVersion: this.appVersion,
         registrationIssue: this.registrationIssue,
+        hasExitCode: false,
+        exitCodeVersion: 0,
+        exitCodeLockedUntil: null,
       };
     }
 
@@ -147,6 +150,9 @@ class DeviceManager {
       minVersion: this.minVersion,
       appVersion: this.appVersion,
       registrationIssue: this.registrationIssue,
+      hasExitCode: Boolean(record.exit_code_hash),
+      exitCodeVersion: Number(record.exit_code_version ?? 0),
+      exitCodeLockedUntil: record.exit_code_locked_until || null,
     };
   }
 
@@ -421,6 +427,16 @@ class DeviceManager {
         );
       }
 
+      if (tokenResult.exitCode || tokenResult.exitPinHash) {
+        this.applySyncedExitCode(
+          tokenResult.exitCode || {
+            configured: Boolean(tokenResult.exitPinHash),
+            hash: tokenResult.exitPinHash,
+            version: 1,
+          },
+        );
+      }
+
       this.cachedRecord = null;
       this._notifyRendererStatusChanged();
       return this.getState();
@@ -550,6 +566,25 @@ class DeviceManager {
       await this.wipeDevice(apiBaseUrl);
     }
 
+    if (
+      data.exitCodeVersion !== undefined &&
+      record &&
+      Number(data.exitCodeVersion) !== Number(record.exit_code_version ?? 0) &&
+      record.device_role === 'GATE_TERMINAL' &&
+      this.keyManager.hasKey()
+    ) {
+      try {
+        const refreshed = await this.issueDeviceToken(
+          apiBaseUrl,
+          record.device_id,
+          record.scanner_serial,
+        );
+        if (refreshed?.exitCode) {
+          this.applySyncedExitCode(refreshed.exitCode);
+        }
+      } catch { }
+    }
+
     return data;
   }
 
@@ -613,6 +648,20 @@ class DeviceManager {
    * can cleanly restart enrollment with a fresh enrollment code.
    */
   async resetRegistration() {
+    const record = this.getDeviceRecord();
+    const state = this.getState();
+    const isPending = state.status === 'PENDING' || record?.status === 'PENDING';
+    const isFailed =
+      state.status === 'FAILED' ||
+      record?.status === 'FAILED' ||
+      Boolean(this.registrationIssue);
+
+    if (!isPending && !isFailed) {
+      throw new Error(
+        `Cannot reset device registration: device is not in a pending or failed state (current status: ${state.status}).`
+      );
+    }
+
     this.logger.warn('[DeviceManager] Resetting local pending/invalid device registration.');
     this.keyManager.wipeKey();
     try {
@@ -628,16 +677,219 @@ class DeviceManager {
   }
 
   /**
-   * Verifies Admin PIN for kiosk exit.
-   * Compares against hashed offline credentials or admin PIN verifier.
+   * Ensures exit code columns exist on device_identity (backward compatibility if DB wasn't opened via Migrator).
+   * @private
+   */
+  _ensureExitCodeColumns(db) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info('device_identity')`).all();
+      const names = new Set((cols || []).map((c) => c.name));
+      const addCol = (name, defSql) => {
+        if (!names.has(name)) {
+          db.prepare(`ALTER TABLE device_identity ADD COLUMN ${name} ${defSql}`).run();
+        }
+      };
+      addCol('exit_code_hash', 'TEXT');
+      addCol('exit_code_salt', 'TEXT');
+      addCol('exit_code_version', 'INTEGER NOT NULL DEFAULT 0');
+      addCol('exit_code_set_at', 'TEXT');
+      addCol('exit_code_failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
+      addCol('exit_code_locked_until', 'TEXT');
+    } catch { }
+  }
+
+  /**
+   * Applies server-synced Gate Terminal exit code hash/salt/version into encrypted local SQLite.
+   * Rejects downgrade when incoming version < current local version.
+   * @param {object|null} exitCodeMeta
+   * @returns {boolean} True if applied cleanly
+   */
+  applySyncedExitCode(exitCodeMeta) {
+    if (!exitCodeMeta || typeof exitCodeMeta !== 'object') return false;
+    const db = this.getRawDb();
+    if (!db) return false;
+    this._ensureExitCodeColumns(db);
+
+    const record = this.getDeviceRecord();
+    if (!record) return false;
+
+    const currentVersion = Number(record.exit_code_version ?? 0);
+    const incomingVersion = Number(exitCodeMeta.version ?? (exitCodeMeta.hash ? 1 : 0));
+    const configured =
+      exitCodeMeta.configured !== undefined
+        ? Boolean(exitCodeMeta.configured && exitCodeMeta.hash)
+        : Boolean(exitCodeMeta.hash);
+
+    if (incomingVersion < currentVersion) {
+      return false;
+    }
+    if (
+      incomingVersion === currentVersion &&
+      Boolean(record.exit_code_hash) === configured &&
+      (!configured || record.exit_code_hash === exitCodeMeta.hash)
+    ) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const versionChanged = incomingVersion !== currentVersion || !configured;
+
+    db.prepare(`
+      UPDATE device_identity SET
+        exit_code_hash = ?,
+        exit_code_salt = ?,
+        exit_code_version = ?,
+        exit_code_set_at = ?,
+        exit_code_failed_attempts = CASE WHEN ? = 1 THEN 0 ELSE exit_code_failed_attempts END,
+        exit_code_locked_until = CASE WHEN ? = 1 THEN NULL ELSE exit_code_locked_until END,
+        updated_at = ?
+      WHERE device_id = ?
+    `).run(
+      configured ? exitCodeMeta.hash : null,
+      configured ? (exitCodeMeta.salt || null) : null,
+      incomingVersion,
+      configured ? (exitCodeMeta.setAt || now) : null,
+      versionChanged ? 1 : 0,
+      versionChanged ? 1 : 0,
+      now,
+      record.device_id
+    );
+
+    this.cachedRecord = null;
+    this._notifyRendererStatusChanged();
+    return true;
+  }
+
+  /**
+   * Queues a tamper-evident security audit event in the outbox (never contains plaintext exit code).
+   * @private
+   */
+  async _queueKioskExitAuditEvent(db, eventType, metadata) {
+    if (!db || !this.keyManager?.hasKey?.()) return;
+    try {
+      const record = this.getDeviceRecord();
+      if (!record?.device_id) return;
+      const { appendOutboxEventTransaction } = require('../storage/repositories/outbox.repository');
+      const claimedTime = new Date().toISOString();
+      await appendOutboxEventTransaction(db, {
+        deviceId: record.device_id,
+        eventType,
+        aggregateId: record.device_id,
+        claimedTime,
+        payload: {
+          claimedTime,
+          bootId: `kiosk-${os.hostname()}`,
+          metadata,
+        },
+        signer: (canonical) => this.keyManager.sign(canonical),
+      });
+    } catch { }
+  }
+
+  /**
+   * Verifies Gate Terminal Exit Code with offline Argon2id verification,
+   * 5-attempt lockout (15m), and signed outbox audit telemetry on failures.
    *
    * @param {string} pin
-   * @returns {boolean}
+   * @returns {Promise<{ valid: boolean, locked?: boolean, remainingLockMs?: number, notConfigured?: boolean, failedAttempts?: number, exitCodeVersion?: number, reason?: string }>}
+   */
+  async verifyKioskExitCode(pin) {
+    const MAX_ATTEMPTS = 5;
+    const LOCKOUT_MS = 15 * 60 * 1000;
+
+    if (!pin || typeof pin !== 'string') {
+      return { valid: false, reason: 'Exit code is required.' };
+    }
+
+    const db = this.getRawDb();
+    if (!db) {
+      return { valid: false, notConfigured: true, reason: 'Local security store unavailable.' };
+    }
+    this._ensureExitCodeColumns(db);
+
+    const record = this.getDeviceRecord();
+    if (!record || !record.exit_code_hash) {
+      return {
+        valid: false,
+        notConfigured: true,
+        reason: 'Exit code not configured. Contact your Super Administrator.',
+      };
+    }
+
+    const nowMs = Date.now();
+    if (record.exit_code_locked_until) {
+      const lockUntilMs = Date.parse(record.exit_code_locked_until);
+      if (Number.isFinite(lockUntilMs) && lockUntilMs > nowMs) {
+        return {
+          valid: false,
+          locked: true,
+          remainingLockMs: lockUntilMs - nowMs,
+          reason: 'Kiosk exit is temporarily locked after repeated invalid attempts. Try again later.',
+        };
+      }
+    }
+
+    const { verifyOfflinePassword } = require('../storage/credential-verifier');
+    const matched = await verifyOfflinePassword(pin.trim(), record.exit_code_hash);
+    const version = Number(record.exit_code_version ?? 0);
+
+    if (matched) {
+      db.prepare(`
+        UPDATE device_identity
+        SET exit_code_failed_attempts = 0, exit_code_locked_until = NULL, updated_at = ?
+        WHERE device_id = ?
+      `).run(new Date().toISOString(), record.device_id);
+      this.cachedRecord = null;
+      await this._queueKioskExitAuditEvent(db, 'KIOSK_EXIT_SUCCESS', { exitCodeVersion: version });
+      return { valid: true, exitCodeVersion: version };
+    }
+
+    const nextAttempts = Number(record.exit_code_failed_attempts ?? 0) + 1;
+    const triggerLock = nextAttempts >= MAX_ATTEMPTS;
+    const lockedUntil = triggerLock ? new Date(nowMs + LOCKOUT_MS).toISOString() : null;
+
+    db.prepare(`
+      UPDATE device_identity
+      SET exit_code_failed_attempts = ?, exit_code_locked_until = ?, updated_at = ?
+      WHERE device_id = ?
+    `).run(triggerLock ? 0 : nextAttempts, lockedUntil, new Date().toISOString(), record.device_id);
+    this.cachedRecord = null;
+
+    await this._queueKioskExitAuditEvent(db, 'KIOSK_EXIT_FAILED', {
+      exitCodeVersion: version,
+      failedAttempts: nextAttempts,
+      lockedUntil,
+      reason: triggerLock ? 'LOCKOUT_TRIGGERED' : 'INVALID_EXIT_CODE',
+    });
+
+    return {
+      valid: false,
+      locked: triggerLock,
+      remainingLockMs: triggerLock ? LOCKOUT_MS : 0,
+      failedAttempts: nextAttempts,
+      exitCodeVersion: version,
+      reason: triggerLock
+        ? 'Too many failed exit attempts. Kiosk exit locked for 15 minutes.'
+        : `Invalid exit code (${nextAttempts}/${MAX_ATTEMPTS} failed attempts).`,
+    };
+  }
+
+  /**
+   * Verifies Admin PIN / Gate Exit Code for kiosk exit.
+   *
+   * @param {string} pin
+   * @returns {Promise<boolean>}
    */
   async verifyAdminPin(pin) {
     if (!pin || typeof pin !== 'string') return false;
 
-    // Default emergency offline administrative PIN or verifier in offline_credentials
+    const record = this.getDeviceRecord();
+    if (record?.exit_code_hash) {
+      const res = await this.verifyKioskExitCode(pin);
+      return Boolean(res.valid);
+    }
+
+    // Legacy fallback: explicit hashed offline admin credential (never hardcoded PINs)
     try {
       const db = this.getRawDb();
       if (db) {

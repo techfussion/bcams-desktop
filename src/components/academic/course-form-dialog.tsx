@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { getDepartmentLevels } from '@/lib/department-levels';
 import type { Course, Department } from '@/types';
 
 const courseSchema = z.object({
@@ -48,11 +49,15 @@ export function CourseFormDialog({
   const [title, setTitle] = useState('');
   const [creditUnits, setCreditUnits] = useState(3);
   const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
-  const [level, setLevel] = useState(300);
+  const initialLevels = getDepartmentLevels(departments.find((d) => d.id === (departments[0]?.id || '')));
+  const [level, setLevel] = useState<number>(initialLevels.includes(300) ? 300 : (initialLevels[0] ?? 0));
   const [semester, setSemester] = useState<'1' | '2'>('1');
   const [isGeneral, setIsGeneral] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const selectedDepartment = departments.find((d) => d.id === departmentId);
+  const departmentLevels = getDepartmentLevels(selectedDepartment);
 
   React.useEffect(() => {
     if (!departmentId && departments.length > 0) {
@@ -60,12 +65,27 @@ export function CourseFormDialog({
     }
   }, [departments, departmentId]);
 
+  React.useEffect(() => {
+    if (departmentLevels.length === 0) {
+      setLevel(0);
+    } else if (!departmentLevels.includes(level)) {
+      setLevel(departmentLevels.includes(300) ? 300 : departmentLevels[0]);
+    }
+  }, [departmentId, departmentLevels.join(',')]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
     setIsSubmitting(true);
 
     try {
+      if (selectedDepartment && departmentLevels.length === 0) {
+        setErrors({
+          level: `Department '${selectedDepartment.name}' has no levels configured. Configure levels in Academia > Departments.`,
+        });
+        return;
+      }
+
       const validated = courseSchema.parse({
         code: code.trim().toUpperCase(),
         title: title.trim(),
@@ -77,6 +97,12 @@ export function CourseFormDialog({
       });
 
       const dept = departments.find((d) => d.id === validated.departmentId);
+      if (dept && !departmentLevels.includes(validated.level)) {
+        setErrors({
+          level: `Level ${validated.level} is not allowed for ${dept.name} (${departmentLevels.join(', ')}).`,
+        });
+        return;
+      }
 
       const newCourse: Course = {
         id: `crs-${validated.code.replace(/\s+/g, '').toLowerCase()}`,
@@ -209,20 +235,31 @@ export function CourseFormDialog({
                   Academic Level
                 </label>
                 <Select
-                  value={String(level)}
+                  value={level ? String(level) : ''}
                   onValueChange={(v) => setLevel(Number(v))}
+                  disabled={departmentLevels.length === 0}
                 >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue placeholder={departmentLevels.length === 0 ? 'Levels not configured' : 'Select level'} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="100">100 Level</SelectItem>
-                    <SelectItem value="200">200 Level</SelectItem>
-                    <SelectItem value="300">300 Level</SelectItem>
-                    <SelectItem value="400">400 Level</SelectItem>
-                    <SelectItem value="500">500 Level</SelectItem>
+                    {departmentLevels.map((lvl) => (
+                      <SelectItem key={lvl} value={String(lvl)}>
+                        {lvl} Level
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
+                {errors.level && (
+                  <p className="text-destructive text-[10px] mt-1">
+                    {errors.level}
+                  </p>
+                )}
+                {!errors.level && selectedDepartment && departmentLevels.length === 0 && (
+                  <p className="text-amber-700 text-[10px] mt-1">
+                    Selected department has no configured levels.
+                  </p>
+                )}
               </div>
 
               <div>

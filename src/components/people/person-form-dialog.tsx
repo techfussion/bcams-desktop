@@ -17,6 +17,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useAcademicSessionStore } from '@/stores/academic-session-store';
+import {
+  ALLOWED_FINAL_LEVEL_OPTIONS,
+  computeDepartmentLevels,
+  getDepartmentLevels,
+} from '@/lib/department-levels';
 import { Loader2, Plus } from 'lucide-react';
 import type { Department, Student, Lecturer, Staff } from '@/types';
 
@@ -64,7 +69,7 @@ const studentSchema = z.object({
   phone: z.string().optional(),
   departmentId: z.string().min(1, 'Please select a department'),
   programme: z.string().min(2, 'Degree programme is required'),
-  level: z.number().int().min(100).max(600),
+  level: z.number().int().min(100).max(900),
 });
 
 const staffSchema = z.object({
@@ -121,7 +126,11 @@ export function PersonFormDialog({
     isHod && hodDeptId ? hodDeptId : departments[0]?.id || ''
   );
   const [programme, setProgramme] = useState('');
-  const [level, setLevel] = useState<number>(300);
+  const initialStudentDept = departments.find((d) => d.id === (isHod && hodDeptId ? hodDeptId : departments[0]?.id || ''));
+  const initialDeptLevels = getDepartmentLevels(initialStudentDept);
+  const [level, setLevel] = useState<number>(
+    initialDeptLevels.includes(300) ? 300 : (initialDeptLevels[0] ?? 0),
+  );
   const [designation, setDesignation] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -131,8 +140,12 @@ export function PersonFormDialog({
   const [newDeptName, setNewDeptName] = useState('');
   const [newDeptCode, setNewDeptCode] = useState('');
   const [newDeptFaculty, setNewDeptFaculty] = useState('');
+  const [newDeptFinalLevel, setNewDeptFinalLevel] = useState('');
   const [isCreatingDept, setIsCreatingDept] = useState(false);
   const [deptCreationError, setDeptCreationError] = useState<string | null>(null);
+
+  const selectedDeptObj = deptList.find((d) => d.id === departmentId);
+  const selectedDeptLevels = getDepartmentLevels(selectedDeptObj);
 
   useEffect(() => {
     setDeptList(departments);
@@ -142,6 +155,15 @@ export function PersonFormDialog({
       setDepartmentId(departments[0].id);
     }
   }, [departments, isHod, hodDeptId]);
+
+  useEffect(() => {
+    if (personType !== 'student') return;
+    if (selectedDeptLevels.length === 0) {
+      setLevel(0);
+    } else if (!selectedDeptLevels.includes(level)) {
+      setLevel(selectedDeptLevels.includes(300) ? 300 : selectedDeptLevels[0]);
+    }
+  }, [personType, departmentId, selectedDeptLevels.join(',')]);
 
   const resetForm = () => {
     setFullName('');
@@ -163,6 +185,16 @@ export function PersonFormDialog({
       setDeptCreationError('Department code is required');
       return;
     }
+    if (!newDeptFinalLevel) {
+      setDeptCreationError('Department final level is required');
+      return;
+    }
+    const parsedFinalLevel = Number(newDeptFinalLevel);
+    const derivedLevels = computeDepartmentLevels(parsedFinalLevel);
+    if (derivedLevels.length === 0) {
+      setDeptCreationError('Department final level must be between 100 and 900 in steps of 100');
+      return;
+    }
 
     setIsCreatingDept(true);
     setDeptCreationError(null);
@@ -171,6 +203,8 @@ export function PersonFormDialog({
         name: newDeptName.trim(),
         code: newDeptCode.trim().toUpperCase(),
         faculty: newDeptFaculty.trim() || undefined,
+        finalLevel: parsedFinalLevel,
+        levels: derivedLevels,
       });
 
       setDeptList((prev) => [...prev, created]);
@@ -180,6 +214,7 @@ export function PersonFormDialog({
       setNewDeptName('');
       setNewDeptCode('');
       setNewDeptFaculty('');
+      setNewDeptFinalLevel('');
     } catch (err: any) {
       setDeptCreationError(err?.message || 'Failed to create department');
     } finally {
@@ -197,6 +232,13 @@ export function PersonFormDialog({
       const departmentName = dept ? dept.name : 'Computer Science';
 
       if (personType === 'student') {
+        if (dept && selectedDeptLevels.length === 0) {
+          setErrors({
+            level: `Department '${dept.name}' has no levels configured. Configure levels in Academia > Departments.`,
+          });
+          return;
+        }
+
         const validated = studentSchema.parse({
           fullName,
           matricNumber: identifier,
@@ -206,6 +248,13 @@ export function PersonFormDialog({
           programme: programme || `${departmentName}`,
           level,
         });
+
+        if (dept && !selectedDeptLevels.includes(validated.level)) {
+          setErrors({
+            level: `Level ${validated.level} is not allowed for ${dept.name} (${selectedDeptLevels.join(', ')}).`,
+          });
+          return;
+        }
 
         const now = new Date().toISOString();
         const activeSessionName = useAcademicSessionStore.getState().activeSession?.name || '2025/2026';
@@ -491,20 +540,29 @@ export function PersonFormDialog({
                     Academic Level
                   </label>
                   <Select
-                    value={String(level)}
+                    value={level ? String(level) : ''}
                     onValueChange={(v) => setLevel(Number(v))}
+                    disabled={selectedDeptLevels.length === 0}
                   >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue placeholder={selectedDeptLevels.length === 0 ? 'Levels not configured' : 'Select level'} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="100">100 Level</SelectItem>
-                      <SelectItem value="200">200 Level</SelectItem>
-                      <SelectItem value="300">300 Level</SelectItem>
-                      <SelectItem value="400">400 Level</SelectItem>
-                      <SelectItem value="500">500 Level</SelectItem>
+                      {selectedDeptLevels.map((lvl) => (
+                        <SelectItem key={lvl} value={String(lvl)}>
+                          {lvl} Level
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
+                  {errors.level && (
+                    <p className="text-destructive text-[11px] mt-1">{errors.level}</p>
+                  )}
+                  {!errors.level && selectedDeptObj && selectedDeptLevels.length === 0 && (
+                    <p className="text-amber-700 text-[11px] mt-1">
+                      Selected department has no configured levels.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -615,6 +673,30 @@ export function PersonFormDialog({
                   onChange={(e) => setNewDeptFaculty(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="font-medium text-foreground block mb-1">
+                Final Graduation Level *
+              </label>
+              <Select
+                value={newDeptFinalLevel}
+                onValueChange={(v) => {
+                  setNewDeptFinalLevel(v);
+                  if (deptCreationError) setDeptCreationError(null);
+                }}
+              >
+                <SelectTrigger data-testid="inline-dept-final-level-trigger">
+                  <SelectValue placeholder="Select final level (100L – 900L)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALLOWED_FINAL_LEVEL_OPTIONS.map((lvl) => (
+                    <SelectItem key={lvl} value={String(lvl)}>
+                      {lvl} Level (100L – {lvl}L)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 

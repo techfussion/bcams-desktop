@@ -157,7 +157,10 @@ export interface Department {
   name: string;
   code: string;
   faculty?: string;
-  finalLevel?: number;
+  finalLevel?: number | null;
+  levels?: number[];
+  hasConfiguredLevels?: boolean;
+  levelsWarning?: string | null;
   hodId?: string;
   hodName?: string;
   hodStaffId?: string;
@@ -302,7 +305,7 @@ export interface AttendanceEvent {
 // ─── Staff Gate Attendance ──────────────────────────────────────────────────
 
 export type ClockEventType = 'clock_in' | 'clock_out';
-export type PunctualityClassification = 'on-time' | 'late';
+export type PunctualityClassification = 'on-time' | 'late' | 'late-arrival' | 'late-leave';
 
 export interface ClockEvent {
   id: string; // Event ID
@@ -311,7 +314,7 @@ export interface ClockEvent {
   staffDepartment: string;
   type: ClockEventType;
   timestamp: string;
-  punctuality?: PunctualityClassification; // Only for clock_in
+  punctuality?: PunctualityClassification;
   deviceId: string;
   clockIntegrity: ClockIntegrityStatus;
   syncStatus: SyncStatus;
@@ -419,6 +422,7 @@ export interface PolicyPunctualityValue {
   expectedStart: string; // "09:00"
   expectedEnd: string;   // "17:00"
   graceMinutes: number;  // 60 minutes
+  clockOutGraceMinutes?: number; // 60 minutes
 }
 
 export interface PolicyGeofenceValue {
@@ -458,9 +462,13 @@ export interface BulkProgressionStudentPreview {
   departmentId?: string;
   departmentName?: string;
   departmentCode?: string;
-  currentLevel: number;
+  previousLevel?: number;
+  newLevel?: number;
+  previousStatus?: string;
+  newStatus?: string;
+  currentLevel?: number;
   currentSession?: string;
-  targetLevel: number;
+  targetLevel?: number;
   targetSession?: string;
   targetSemester?: number;
   currentStatus?: string;

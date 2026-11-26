@@ -12,6 +12,9 @@ export interface DeviceState {
   updateRequired: boolean;
   minVersion: string | null;
   appVersion: string;
+  hasExitCode?: boolean;
+  exitCodeVersion?: number;
+  exitCodeLockedUntil?: string | null;
 }
 
 export interface DeviceManagerOptions {
@@ -48,6 +51,16 @@ export declare class DeviceManager {
   issueDeviceToken(apiBaseUrl: string, deviceId: string, scannerSerial?: string): Promise<any>;
   sendHeartbeat(apiBaseUrl: string, metrics?: any): Promise<any>;
   wipeDevice(apiBaseUrl?: string): Promise<DeviceState>;
+  applySyncedExitCode(exitCodeMeta: any): boolean;
+  verifyKioskExitCode(pin: string): Promise<{
+    valid: boolean;
+    locked?: boolean;
+    remainingLockMs?: number;
+    notConfigured?: boolean;
+    failedAttempts?: number;
+    exitCodeVersion?: number;
+    reason?: string;
+  }>;
   verifyAdminPin(pin: string): Promise<boolean>;
 }
 

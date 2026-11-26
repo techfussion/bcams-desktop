@@ -509,7 +509,7 @@ describe('BCAMS — Sessions Export, Registry Cleanup, Courses, Reports & Lectur
         isAuthenticated: true,
       });
 
-      const printSpy = vi.spyOn(exportUtils, 'printTable').mockImplementation(() => {});
+      const printSpy = vi.spyOn(exportUtils, 'printTable').mockResolvedValue({ success: true, method: 'browser' });
 
       render(
         <MemoryRouter>

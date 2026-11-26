@@ -129,11 +129,16 @@ export function ClockIntegrityBadge({ status }: { status: ClockIntegrityStatus }
 // ─── Punctuality ────────────────────────────────────────────────────────────
 
 export function PunctualityBadge({ classification }: { classification: PunctualityClassification }) {
-  return classification === 'on-time' ? (
-    <Badge variant="success">✓ On-time</Badge>
-  ) : (
-    <Badge variant="warning">! Late</Badge>
-  );
+  if (classification === 'on-time') {
+    return <Badge variant="success">✓ On-time</Badge>;
+  }
+  if (classification === 'late-arrival') {
+    return <Badge variant="warning">! Late on Arrival</Badge>;
+  }
+  if (classification === 'late-leave') {
+    return <Badge variant="warning">! Late on Leave</Badge>;
+  }
+  return <Badge variant="warning">! Late</Badge>;
 }
 
 // ─── Scanner Status ─────────────────────────────────────────────────────────

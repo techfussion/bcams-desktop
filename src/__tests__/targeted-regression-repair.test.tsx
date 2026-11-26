@@ -24,8 +24,8 @@ const mockSuperAdminUser = {
 };
 
 const mockDepartments = [
-  { id: 'dept-csc', name: 'Computer Science', code: 'CSC' },
-  { id: 'dept-eee', name: 'Electrical Engineering', code: 'EEE' },
+  { id: 'dept-csc', name: 'Computer Science', code: 'CSC', finalLevel: 400, levels: [100, 200, 300, 400] },
+  { id: 'dept-eee', name: 'Electrical Engineering', code: 'EEE', finalLevel: 500, levels: [100, 200, 300, 400, 500] },
 ];
 
 describe('BCAMS Targeted Regression Repair Suite', () => {

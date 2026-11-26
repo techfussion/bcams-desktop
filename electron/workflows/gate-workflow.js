@@ -53,6 +53,7 @@ class GateWorkflow {
     this.pushEngine = pushEngine;
     this.isOnline = isOnline;
     this.timezone = timezone || policy?.timezone || null;
+    this.policy = policy || null;
 
     this._ensureTables();
   }
@@ -267,16 +268,23 @@ class GateWorkflow {
    * @param {object} scanRequest
    * @param {string} [scanRequest.probeMinutiae] Raw minutiae probe from sensor
    * @param {number} [scanRequest.qualityScore] Fingerprint capture quality (0-100)
-   * @param {string} [scanRequest.personId] Direct person ID (if pre-identified or simulated)
    * @param {string} [scanRequest.scannerSerial] Connected scanner hardware serial
    * @returns {Promise<object>} Outcome response for the UI presentation layer
    */
   async processGateScan(scanRequest) {
     // 1. Device Mode Boundary Assertion (Locked Decision L4)
     if (this.deviceManager) {
-      const mode = this.deviceManager.getMode() || this.deviceManager.getState().deviceRole;
+      const state = this.deviceManager.getState();
+      const mode = this.deviceManager.getMode() || state.deviceRole;
       if (mode && mode !== 'GATE_TERMINAL') {
         throw new Error(`DEVICE_MODE_VIOLATION: Gate scan is prohibited on ${mode} devices.`);
+      }
+      if (state.hasExitCode === false) {
+        return {
+          success: false,
+          status: 'EXIT_CODE_NOT_CONFIGURED',
+          message: 'Exit code not configured. Contact your Super Administrator.',
+        };
       }
     }
 
@@ -296,11 +304,11 @@ class GateWorkflow {
       };
     }
 
-    // 3. 1:N Biometric Identification against loaded scoped roster
-    let staffPersonId = scanRequest.personId || null;
+    // 3. 1:N Biometric Identification against loaded scoped roster (no direct personId bypass)
+    let staffPersonId = null;
     let matchScore = 100;
 
-    if (!staffPersonId && scanRequest.probeMinutiae) {
+    if (scanRequest.probeMinutiae) {
       const matchResult = await this.templateCacheManager.identify(scanRequest.probeMinutiae);
       if (!matchResult || !matchResult.matched || !matchResult.personId) {
         return {
@@ -351,17 +359,44 @@ class GateWorkflow {
     const clockType = !hasClockIn ? 'IN' : 'OUT';
     const eventType = clockType === 'IN' ? 'CLOCK_IN' : 'CLOCK_OUT';
 
-    // 8. Provisional Punctuality Evaluation for Clock-In
-    // Expected hours: 9:00 AM, 60-minute grace period (until 10:00 AM) in institutional timezone.
+    // 8. Provisional Punctuality Evaluation for Clock-In and Clock-Out
+    // Uses injected policy or locally cached gate_snapshot policy (defaulting to 09:00-17:00, 60m arrival & departure grace).
+    let activePolicy = this.policy;
+    if (!activePolicy && this.encDb?.getRawDb) {
+      try {
+        const snapRow = this.encDb
+          .getRawDb()
+          .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'gate_snapshot' AND item_id = 'current' LIMIT 1")
+          .get();
+        if (snapRow?.data) {
+          activePolicy = JSON.parse(snapRow.data);
+        }
+      } catch { }
+    }
+
+    const parseHm = (str, fallbackMins) => {
+      if (typeof str !== 'string') return fallbackMins;
+      const m = str.trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return fallbackMins;
+      return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    };
+    const startMins = parseHm(activePolicy?.hours?.start || activePolicy?.expectedStart, 9 * 60);
+    const endMins = parseHm(activePolicy?.hours?.end || activePolicy?.expectedEnd, 17 * 60);
+    const inGraceMins = Number(activePolicy?.clockInGraceMinutes ?? activePolicy?.grace ?? 60);
+    const outGraceMins = Number(activePolicy?.clockOutGraceMinutes ?? 60);
+    const currentMins = hours * 60 + minutes;
+
     let provisionalPunctuality = null;
     let message = '';
 
     if (clockType === 'IN') {
-      const isLate = hours > 10 || (hours === 10 && minutes > 0);
+      const isLate = currentMins > startMins + inGraceMins;
       provisionalPunctuality = isLate ? 'late' : 'on_time';
       message = `Clock In Recorded • Provisional (${provisionalPunctuality === 'on_time' ? 'On-Time Arrival' : 'Late Arrival'}) — Server Authoritative`;
     } else {
-      message = 'Clock Out Recorded • Provisional Departure — Server Authoritative';
+      const isLateOut = currentMins > endMins + outGraceMins;
+      provisionalPunctuality = isLateOut ? 'late_leave' : 'on_time';
+      message = `Clock Out Recorded • Provisional Departure (${provisionalPunctuality === 'on_time' ? 'On-Time Leave' : 'Late on Leave'}) — Server Authoritative`;
     }
 
     // 9. Check lease status

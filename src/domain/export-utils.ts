@@ -11,6 +11,7 @@ import {
   appendFamsasWatermark,
   appendFamsasFooter,
 } from './letterhead';
+import { printDocument, type PrintResult } from '@/lib/print';
 
 export interface ExportColumn<T> {
   header: string;
@@ -144,10 +145,11 @@ export function printTable<T>(
   data: T[],
   columns: ExportColumn<T>[],
   metadata?: PrintMetadata
-): void {
-  const printWindow = window.open('', '_blank', 'width=800,height=600');
-  if (!printWindow) return;
-  renderPrintDocument(printWindow.document, title, data, columns, metadata);
-  printWindow.focus();
-  printWindow.print();
+): Promise<PrintResult> {
+  const html = buildPrintDocument(title, data, columns, metadata);
+  return printDocument(
+    (doc) => renderPrintDocument(doc, title, data, columns, metadata),
+    html,
+    title,
+  );
 }

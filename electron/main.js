@@ -38,7 +38,9 @@ const { TokenManager } = require('./auth/token-manager');
 const { verifyStepUpToken } = require('./auth/step-up-verifier');
 const { DeviceKeyManager, canonicalJson } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
-const { wipeAndResetLocalDatabase } = require('./storage/db-recovery');
+const {
+  wipeAndResetIfLockedOrFailed,
+} = require('./storage/db-recovery');
 const { ZkAdapter } = require('./scanner/zk-adapter');
 const { TemplateCacheManager } = require('./scanner/template-cache-manager');
 const { ElectronClockPort } = require('./core-adapters/electron-clock-port');
@@ -842,13 +844,12 @@ registerSecureIpcHandler(ipcMain, 'db:wipeAndReset', async (_, data) => {
   const tokenPath = path.join(dbDir, 'keys', 'refresh.token.enc');
   const deviceKeyPath = path.join(dbDir, 'keys', 'device-key.enc');
 
-  if (!data || data.confirmation !== 'RESET DATABASE') {
-    throw new Error('Explicit confirmation RESET DATABASE is required.');
-  }
+  logger.warn('[DB Recovery] Evaluating db:wipeAndReset request.');
 
-  logger.warn('[DB Recovery] Executing user-confirmed local encrypted DB wipe & device reset.');
-
-  wipeAndResetLocalDatabase({
+  wipeAndResetIfLockedOrFailed({
+    isDatabaseLocked,
+    encDb,
+    confirmation: data?.confirmation,
     dbPath,
     keyPath,
     deviceKeyPath,
@@ -980,15 +981,17 @@ registerSecureIpcHandler(ipcMain, 'device:signEvent', (_, payload) => {
 
 registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {
   if (!deviceManager) throw new Error('Device manager not initialized');
-  const valid = await deviceManager.verifyAdminPin(data.adminPin);
-  if (!valid) {
-    throw new Error('Invalid Admin PIN');
+  const res = typeof deviceManager.verifyKioskExitCode === 'function'
+    ? await deviceManager.verifyKioskExitCode(data.adminPin)
+    : { valid: await deviceManager.verifyAdminPin(data.adminPin) };
+  if (!res?.valid) {
+    throw new Error(res?.reason || 'Invalid exit code');
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setKiosk(false);
     mainWindow.setFullScreen(false);
   }
-  logger.info('Kiosk mode exited via authorized Admin PIN');
+  logger.info('Kiosk mode exited via authorized Gate Exit Code');
   return { success: true };
 }, logger);
 
@@ -1018,10 +1021,16 @@ registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
   const state = deviceManager.getState();
   const lease = gateWorkflow ? gateWorkflow.checkLeaseStatus() : { isExpired: false, remainingMs: 0 };
   let pendingCount = 0;
+  let gatePolicy = null;
   if (encDb) {
     try {
       const diag = outboxRepo.getOutboxDiagnostics(encDb.getRawDb());
       pendingCount = (diag.pending || 0) + (diag.sending || 0);
+      const snapRow = encDb
+        .getRawDb()
+        .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'gate_snapshot' AND item_id = 'current' LIMIT 1")
+        .get();
+      if (snapRow?.data) gatePolicy = JSON.parse(snapRow.data);
     } catch { }
   }
   return {
@@ -1032,12 +1041,108 @@ registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
     leaseRemainingMs: lease.remainingMs,
     leaseExpired: lease.isExpired,
     pendingEventsCount: pendingCount,
+    hasExitCode: Boolean(state.hasExitCode),
+    exitCodeVersion: Number(state.exitCodeVersion ?? 0),
+    exitCodeLockedUntil: state.exitCodeLockedUntil || null,
+    gatePolicy,
   };
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'clipboard:writeText', async (_, text) => {
   clipboard.writeText(text);
   return { success: true };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'print:document', async (event, payload = {}) => {
+  let senderWindow = mainWindow;
+  try {
+    if (event?.sender && typeof BrowserWindow.fromWebContents === 'function') {
+      senderWindow = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    }
+  } catch {
+    senderWindow = mainWindow;
+  }
+
+  const printTarget = async (targetContents) => {
+    return new Promise((resolve) => {
+      try {
+        targetContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+          const reason = failureReason ? String(failureReason) : undefined;
+          const cancelled =
+            !success && (!reason || reason.toLowerCase() === 'cancelled' || /cancel/i.test(reason));
+          resolve({
+            success: Boolean(success),
+            cancelled,
+            reason,
+          });
+        });
+      } catch (err) {
+        resolve({
+          success: false,
+          cancelled: false,
+          reason: err?.message || 'Failed to invoke print dialog',
+        });
+      }
+    });
+  };
+
+  if (!payload || (!payload.html && !payload.pdfBase64)) {
+    if (!senderWindow || senderWindow.isDestroyed()) {
+      return { success: false, cancelled: false, reason: 'No active window available to print' };
+    }
+    return await printTarget(senderWindow.webContents);
+  }
+
+  let printWin = null;
+  let tempPdfPath = null;
+  try {
+    printWin = new BrowserWindow({
+      show: false,
+      title: payload.title || 'BCAMS Print',
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        plugins: Boolean(payload.pdfBase64),
+      },
+    });
+
+    await new Promise((resolve, reject) => {
+      printWin.webContents.once('did-finish-load', () => resolve());
+      printWin.webContents.once('did-fail-load', (_, _code, desc) =>
+        reject(new Error(desc || 'Failed to load print content'))
+      );
+
+      if (payload.pdfBase64) {
+        tempPdfPath = path.join(os.tmpdir(), `bcams-print-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.pdf`);
+        fs.writeFileSync(tempPdfPath, Buffer.from(payload.pdfBase64, 'base64'));
+        printWin.loadFile(tempPdfPath).catch(reject);
+      } else {
+        const htmlUrl = `data:text/html;charset=utf-8,${encodeURIComponent(payload.html)}`;
+        printWin.loadURL(htmlUrl).catch(reject);
+      }
+    });
+
+    if (payload.pdfBase64) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    return await printTarget(printWin.webContents);
+  } catch (err) {
+    logger?.warn?.(`Print document error: ${err?.message || err}`);
+    return {
+      success: false,
+      cancelled: false,
+      reason: err?.message || 'Failed to prepare print document',
+    };
+  } finally {
+    if (printWin && !printWin.isDestroyed()) {
+      printWin.destroy();
+    }
+    if (tempPdfPath && fs.existsSync(tempPdfPath)) {
+      try { fs.unlinkSync(tempPdfPath); } catch {}
+    }
+  }
 }, logger);
 
 // 7. App Initialization & Security Setup

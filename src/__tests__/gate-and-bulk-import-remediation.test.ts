@@ -433,13 +433,13 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
       const recordsToImport = [
         {
           rowNumber: 2,
-          code: 'CSC 501',
+          code: 'EEE 501',
           title: 'Advanced Machine Learning & Neural Networks',
           creditUnits: 4,
           level: 500,
           semester: 1,
-          departmentId: 'dept-cs',
-          departmentName: 'Computer Science',
+          departmentId: 'dept-ee',
+          departmentName: 'Electrical Engineering',
           isGeneral: false,
         },
         {
@@ -461,7 +461,7 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
 
       // Verify records are persisted in the active curriculum store
       const allCourses = await api.getCourses();
-      const imported501 = allCourses.find(c => c.code === 'CSC 501');
+      const imported501 = allCourses.find(c => c.code === 'EEE 501');
       expect(imported501).toBeDefined();
       expect(imported501?.title).toBe('Advanced Machine Learning & Neural Networks');
       expect(imported501?.creditUnits).toBe(4);
@@ -477,23 +477,23 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
         // Valid row
         {
           rowNumber: 2,
-          code: 'CSC 502',
+          code: 'EEE 502',
           title: 'Distributed Systems & Cloud Architecture',
           creditUnits: 3,
           level: 500,
           semester: 2,
-          departmentId: 'dept-cs',
+          departmentId: 'dept-ee',
           isGeneral: false,
         },
-        // Duplicate row (CSC 501 was imported in previous test)
+        // Duplicate row (EEE 501 was imported in previous test)
         {
           rowNumber: 3,
-          code: 'CSC 501',
-          title: 'Duplicate CSC 501 Attempt',
+          code: 'EEE 501',
+          title: 'Duplicate EEE 501 Attempt',
           creditUnits: 3,
           level: 500,
           semester: 1,
-          departmentId: 'dept-cs',
+          departmentId: 'dept-ee',
         },
         // Missing required field
         {
@@ -523,7 +523,7 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
       // Errors captured safely without crashing
       expect(result.errors.length).toBe(3);
 
-      const dupError = result.errors.find(e => e.identifier === 'CSC 501');
+      const dupError = result.errors.find(e => e.identifier === 'EEE 501');
       expect(dupError).toBeDefined();
       expect(dupError?.reason).toContain('already exists in curriculum');
 
@@ -534,9 +534,9 @@ describe('BCAMS Gate Attendance & Bulk Import Remediation Suite', () => {
       expect(deptError).toBeDefined();
       expect(deptError?.reason).toContain('does not exist in registry');
 
-      // Verify CSC 502 was successfully saved
+      // Verify EEE 502 was successfully saved
       const allCourses = await api.getCourses();
-      expect(allCourses.some(c => c.code === 'CSC 502')).toBe(true);
+      expect(allCourses.some(c => c.code === 'EEE 502')).toBe(true);
     });
   });
 });

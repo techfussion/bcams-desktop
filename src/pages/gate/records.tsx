@@ -43,7 +43,9 @@ export function GateRecordsPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [deptFilter, setDeptFilter] = useState<string>('all');
-  const [punctualityFilter, setPunctualityFilter] = useState<'all' | 'on-time' | 'late'>('all');
+  const [punctualityFilter, setPunctualityFilter] = useState<
+    'all' | 'on-time' | 'late-arrival' | 'late-leave' | 'late'
+  >('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Export Modal state
@@ -89,8 +91,15 @@ export function GateRecordsPage() {
       if (endDate && r.date > endDate) return false;
 
       // Punctuality filter
-      if (punctualityFilter === 'on-time' && r.clockIn?.punctuality !== 'on-time') return false;
-      if (punctualityFilter === 'late' && r.clockIn?.punctuality !== 'late') return false;
+      const inP = r.clockIn?.punctuality;
+      const outP = r.clockOut?.punctuality;
+      const isLateArrival = inP === 'late-arrival' || inP === 'late';
+      const isLateLeave = outP === 'late-leave';
+
+      if (punctualityFilter === 'on-time' && (inP !== 'on-time' || isLateLeave)) return false;
+      if (punctualityFilter === 'late-arrival' && !isLateArrival) return false;
+      if (punctualityFilter === 'late-leave' && !isLateLeave) return false;
+      if (punctualityFilter === 'late' && !isLateArrival && !isLateLeave) return false;
 
       // Search query
       if (searchQuery.trim()) {
@@ -121,7 +130,20 @@ export function GateRecordsPage() {
         { header: 'Department', accessor: r => r.staffDepartment },
         { header: 'Clock In Time', accessor: r => r.clockIn ? formatTime(r.clockIn.timestamp) : '—' },
         { header: 'Clock Out Time', accessor: r => r.clockOut ? formatTime(r.clockOut.timestamp) : '—' },
-        { header: 'Punctuality', accessor: r => r.clockIn ? (r.clockIn.punctuality === 'late' ? 'Late' : 'On Time') : 'Unrecorded' },
+        {
+          header: 'Punctuality',
+          accessor: (r) => {
+            const inP = r.clockIn?.punctuality;
+            const outP = r.clockOut?.punctuality;
+            const inLate = inP === 'late-arrival' || inP === 'late';
+            const outLate = outP === 'late-leave';
+            if (inLate && outLate) return 'Late on Arrival; Late on Leave';
+            if (inLate) return 'Late on Arrival';
+            if (outLate) return 'Late on Leave';
+            if (inP === 'on-time' || outP === 'on-time') return 'On Time';
+            return 'Unrecorded';
+          },
+        },
         { header: 'Clock Integrity', accessor: r => (r.clockIn?.clockIntegrity || r.clockOut?.clockIntegrity || 'VERIFIED').toUpperCase() },
       ]);
 
@@ -202,20 +224,42 @@ export function GateRecordsPage() {
       key: 'punctuality',
       header: 'Punctuality Classification',
       render: (r) => {
-        if (!r.clockIn) {
+        if (!r.clockIn && !r.clockOut) {
           return <Badge variant="outline" className="text-[10px] text-muted-foreground">Absent</Badge>;
         }
-        const isLate = r.clockIn.punctuality === 'late';
+        const inLate = r.clockIn?.punctuality === 'late-arrival' || r.clockIn?.punctuality === 'late';
+        const outLate = r.clockOut?.punctuality === 'late-leave';
+
+        if (!inLate && !outLate) {
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono gap-1 border-emerald-300 bg-emerald-50 text-emerald-800"
+            >
+              On Time
+            </Badge>
+          );
+        }
+
         return (
-          <Badge
-            variant="outline"
-            className={`text-[10px] font-mono gap-1 ${isLate
-              ? 'border-amber-400 bg-amber-50 text-amber-900'
-              : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-              }`}
-          >
-            {isLate ? 'Late' : 'On Time'}
-          </Badge>
+          <div className="flex flex-wrap gap-1">
+            {inLate && (
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono gap-1 border-amber-400 bg-amber-50 text-amber-900"
+              >
+                Late on Arrival
+              </Badge>
+            )}
+            {outLate && (
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono gap-1 border-amber-400 bg-amber-50 text-amber-900"
+              >
+                Late on Leave
+              </Badge>
+            )}
+          </div>
         );
       },
     },
@@ -313,15 +357,16 @@ export function GateRecordsPage() {
             )}
 
             {/* Punctuality Filter */}
-            <div className="w-[140px]">
+            <div className="w-[175px]">
               <Select value={punctualityFilter} onValueChange={(v) => setPunctualityFilter(v as any)}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-9 text-xs" aria-label="Filter by punctuality">
                   <SelectValue placeholder="Punctuality" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="on-time">On-Time Only</SelectItem>
-                  <SelectItem value="late">Late Only</SelectItem>
+                  <SelectItem value="on-time">On Time</SelectItem>
+                  <SelectItem value="late-arrival">Late on Arrival</SelectItem>
+                  <SelectItem value="late-leave">Late on Leave</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -336,8 +381,8 @@ export function GateRecordsPage() {
         <div className="bg-white border border-border rounded-lg shadow-sm">
           <DataTable
             columns={columns}
-            data={filteredRecords}
-            keyField="staffId"
+            data={filteredRecords.map((r) => ({ ...r, rowKey: `${r.staffId}_${r.date}` }))}
+            keyField="rowKey"
             pageSize={25}
             pageSizeOptions={[10, 25, 50, 100]}
             emptyTitle="No Gate Records Found"

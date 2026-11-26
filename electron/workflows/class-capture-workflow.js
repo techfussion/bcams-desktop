@@ -30,6 +30,24 @@ function calculateHaversineDistanceMeters(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function isPackagedOrElectronGuiRuntime() {
+  if (process.type === 'browser' || process.type === 'renderer') {
+    return true;
+  }
+  try {
+    const electron = require('electron');
+    if (
+      electron &&
+      typeof electron === 'object' &&
+      electron.app &&
+      (electron.app.isPackaged || typeof electron.app.whenReady === 'function')
+    ) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 class ClassCaptureWorkflow {
   /**
    * @param {object} params
@@ -42,6 +60,8 @@ class ClassCaptureWorkflow {
    * @param {import('../device/device-manager').DeviceManager} [params.deviceManager]
    * @param {object} [params.pushEngine]
    * @param {() => boolean} [params.isOnline]
+   * @param {(req: object) => Promise<string | { personId?: string; score?: number } | null> | string | { personId?: string; score?: number } | null} [params.resolveStudentForTest]
+   * @param {() => boolean} [params.runtimeGuiChecker]
    */
   constructor({
     encDb,
@@ -53,11 +73,24 @@ class ClassCaptureWorkflow {
     deviceManager = null,
     pushEngine = null,
     isOnline = () => true,
+    resolveStudentForTest = null,
+    runtimeGuiChecker = isPackagedOrElectronGuiRuntime,
   }) {
     if (!encDb) throw new Error('ClassCaptureWorkflow requires encDb');
     if (!clockPort) throw new Error('ClassCaptureWorkflow requires clockPort');
     if (!keyStorePort) throw new Error('ClassCaptureWorkflow requires keyStorePort');
     if (!templateCacheManager) throw new Error('ClassCaptureWorkflow requires templateCacheManager');
+
+    if (resolveStudentForTest != null) {
+      if (runtimeGuiChecker()) {
+        throw new Error(
+          'SECURITY VIOLATION: Test student resolver seam cannot be attached in packaged or Electron GUI runtime.'
+        );
+      }
+      if (typeof resolveStudentForTest !== 'function') {
+        throw new Error('resolveStudentForTest seam must be a function when provided');
+      }
+    }
 
     this.encDb = encDb;
     this.clockPort = clockPort;
@@ -68,6 +101,7 @@ class ClassCaptureWorkflow {
     this.deviceManager = deviceManager;
     this.pushEngine = pushEngine;
     this.isOnline = isOnline;
+    this.resolveStudentForTest = resolveStudentForTest;
   }
 
   /**
@@ -285,21 +319,24 @@ class ClassCaptureWorkflow {
       };
     }
 
-    // 6. Biometric Identification: Local 1:N matching with Online Server Fallback
-    // Production/Electron GUI runtime never permits bypassing fingerprint matching via req.studentPersonId.
-    let isPackagedApp = false;
-    try {
-      isPackagedApp = Boolean(require('electron')?.app?.isPackaged);
-    } catch {}
-    const isTestRunnerContext =
-      process.env.NODE_ENV === 'test' &&
-      (Boolean(process.env.VITEST) || !process.versions?.electron);
-    const allowTestPersonIdShortcut =
-      !isPackagedApp &&
-      isTestRunnerContext &&
-      Boolean(req.studentPersonId);
-    let studentId = allowTestPersonIdShortcut ? req.studentPersonId : null;
+    // 6. Biometric Identification: Local 1:N matching with Online Server Fallback.
+    // Production/Electron GUI runtime never bypasses fingerprint matching via req.studentPersonId.
+    let studentId = null;
     let matchScore = 100;
+
+    if (typeof this.resolveStudentForTest === 'function') {
+      const testResolved = await this.resolveStudentForTest(req);
+      if (testResolved) {
+        studentId =
+          typeof testResolved === 'string'
+            ? testResolved
+            : testResolved.personId || null;
+        matchScore =
+          typeof testResolved === 'object' && typeof testResolved.score === 'number'
+            ? testResolved.score
+            : 100;
+      }
+    }
 
     if (!studentId && req.probeMinutiae) {
       // 6a. Attempt local 1:N match against scoped session roster

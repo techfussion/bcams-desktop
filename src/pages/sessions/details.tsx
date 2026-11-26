@@ -1,14 +1,9 @@
 /**
  * Session Details Page
- * 
- * Session lifecycle state machine & attendance records:
- * - Information parity with Sessions ledger: Course, Venue, Academic Session, Semester, Lecturer, Capturer, Schedule, Attendance Progress
- * - Biometric student attendance capture audit ledger
  */
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/header';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
@@ -38,13 +33,22 @@ import { formatDate, formatTime, computeAttendancePercentage } from '@/lib/utils
 import { generateCSV, downloadCSV } from '@/domain';
 import { useToast } from '@/hooks';
 import type { Session, AttendanceEvent } from '@/types';
-import {
-  ArrowLeft,
-  PlayCircle,
-  KeyRound,
-  ShieldCheck,
-  Download,
-} from 'lucide-react';
+import { ArrowLeft, KeyRound, Download, MapPin } from 'lucide-react';
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+
+const SummaryCard: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="flex flex-col gap-2.5 rounded-[14px] border border-slate-200 bg-white p-[18px]">
+    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-600">{label}</p>
+    {children}
+  </div>
+);
 
 export function SessionDetailsPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -54,7 +58,6 @@ export function SessionDetailsPage() {
   const [events, setEvents] = useState<AttendanceEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthorizing, setIsAuthorizing] = useState(false);
-  const [authSuccessMessage, setAuthSuccessMessage] = useState<string | null>(null);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportIntegrity, setExportIntegrity] = useState<string>('all');
   const [isExporting, setIsExporting] = useState(false);
@@ -91,7 +94,6 @@ export function SessionDetailsPage() {
   // FR-9.2: Lecturer Biometric Authorization
   const handleAuthorizeLecturer = async () => {
     setIsAuthorizing(true);
-    setAuthSuccessMessage(null);
     try {
       const result = await scannerService.startCapture();
       if (result.type === 'success' || result.type === 'duplicate') {
@@ -100,7 +102,6 @@ export function SessionDetailsPage() {
           state: 'authorized',
         };
         setSession(updatedSession);
-        setAuthSuccessMessage(`Authorized: Lecturer biometric verified for ${session.courseCode}.`);
         toast({
           title: 'Lecturer Verified',
           description: `Biometric authentication confirmed for ${session.lecturerName}. Session is now authorized to start.`,
@@ -121,24 +122,7 @@ export function SessionDetailsPage() {
       });
     } finally {
       setIsAuthorizing(false);
-      setTimeout(() => setAuthSuccessMessage(null), 5000);
     }
-  };
-
-  // Start Session (Authorized → Active)
-  const handleStartSession = () => {
-    const updatedSession: Session = {
-      ...session,
-      state: 'active',
-      actualStart: new Date().toISOString(),
-    };
-    setSession(updatedSession);
-    toast({
-      title: 'Class Session Started',
-      description: `Attendance scanner open for ${session.courseCode}. Students may touch sensor.`,
-      variant: 'success',
-    });
-    navigate(`/attendance/capture/${session.id}`);
   };
 
   const handleExecuteExport = () => {
@@ -196,9 +180,14 @@ export function SessionDetailsPage() {
       sortable: true,
       sortFn: (a, b) => a.studentName.localeCompare(b.studentName),
       render: (e) => (
-        <div>
-          <p className="font-semibold text-foreground text-xs">{e.studentName}</p>
-          <p className="text-xs text-muted-foreground font-mono">{e.matricNumber}</p>
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700">
+            {initials(e.studentName)}
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-slate-900">{e.studentName}</p>
+            <p className="font-mono text-xs text-slate-500">{e.matricNumber}</p>
+          </div>
         </div>
       ),
     },
@@ -208,223 +197,151 @@ export function SessionDetailsPage() {
       sortable: true,
       sortFn: (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
       render: (e) => (
-        <span className="font-mono text-xs text-foreground">
-          {formatTime(e.timestamp)}
-        </span>
+        <span className="font-mono text-[13px] text-slate-900">{formatTime(e.timestamp)}</span>
       ),
     },
     {
       key: 'clockIntegrity',
-      header: 'Clock Integrity',
-      render: (e) => <ClockIntegrityBadge status={e.clockIntegrity} />,
+      header: 'Clock Check',
+      // The wrapper keeps the status pill sized to its text instead of stretching across the cell.
+      render: (e) => (
+        <div className="flex justify-start">
+          <div className="w-fit">
+            <ClockIntegrityBadge status={e.clockIntegrity} />
+          </div>
+        </div>
+      ),
     },
   ];
 
   return (
-    <div className="flex flex-col min-h-full">
+    <div className="flex min-h-full flex-col">
       <Header
         title={`${session.courseCode} — Class Session`}
         subtitle={`${session.courseTitle} (${session.enrolledCount} enrolled)`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <Button
               variant="outline"
-              size="sm"
               onClick={() => setIsExportOpen(true)}
-              className="gap-1.5 text-xs shadow-xs"
-              title="Export Individual Session Attendance Records"
+              className="h-11 gap-2 rounded-[10px] border-slate-300 text-[13px] font-semibold text-slate-700"
+              title="Export individual session attendance records"
             >
-              <Download className="h-3.5 w-3.5" />
-              Export Attendance
+              <Download className="h-4 w-4" />
+              Export attendance
             </Button>
 
             {/* Draft: Requires Lecturer Biometric Match (FR-9.2) */}
             {session.state === 'draft' && (
               <Button
-                size="sm"
                 onClick={handleAuthorizeLecturer}
                 disabled={isAuthorizing}
-                className="gap-2 shadow-sm"
+                className="h-11 gap-2 rounded-[10px] bg-primary text-sm font-semibold text-white hover:bg-primary-600"
               >
                 <KeyRound className="h-4 w-4" />
-                {isAuthorizing ? 'Scanning Lecturer Fingerprint...' : 'Authorize via Biometrics'}
+                {isAuthorizing ? 'Scanning lecturer fingerprint…' : 'Authorize via biometrics'}
               </Button>
             )}
 
-            {/* Authorized: Can Start Attendance */}
-            {session.state === 'authorized' && (
-              <Button
-                size="sm"
-                onClick={handleStartSession}
-                className="gap-2 shadow-sm"
-              >
-                <PlayCircle className="h-4 w-4" />
-                Start Class & Open Scanner
-              </Button>
-            )}
-
-            {/* Active Session Status Badge */}
             {session.state === 'active' && (
-              <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs px-2.5 py-1">
-                Session Active & In Progress
+              <Badge variant="outline" className="border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800">
+                Session active and in progress
               </Badge>
             )}
 
             {session.state === 'closed' && (
-              <Badge variant="outline" className="bg-muted text-muted-foreground border-border text-xs px-2.5 py-1">
-                Session Completed & Locked
+              <Badge variant="outline" className="border-border bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+                Session completed and locked
               </Badge>
             )}
           </div>
         }
       />
 
-      <div className="flex-1 p-6 space-y-6">
-        {/* Back button */}
-        <div className="flex items-center">
-          <Button variant="ghost" size="sm" onClick={() => navigate('/sessions')} className="gap-1 text-xs">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Sessions
-          </Button>
-        </div>
+      <div className="flex-1 space-y-5 p-6">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/sessions')}
+          className="-ml-2 gap-1.5 text-[13px] font-medium text-slate-600"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back to sessions
+        </Button>
 
-        {authSuccessMessage && (
-          <div className="p-3.5 rounded-xl border border-primary-200 bg-primary-50 text-xs font-semibold text-primary-900 flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-primary" />
-            {authSuccessMessage}
-          </div>
-        )}
-
-        {/* Session Overview Cards — Information Parity with Sessions Ledger */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* 1. Lifecycle & Academic Context */}
-          <Card className="shadow-xs">
-            <CardContent className="p-4 space-y-2">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                Session Lifecycle
-              </p>
-              <div className="pt-0.5">
-                <SessionStatusBadge state={session.state} />
-              </div>
-              <div className="pt-1.5 border-t border-border/60 text-xs space-y-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-foreground">{session.academicSession || '—'}</span>
-                  <Badge variant="secondary" className="text-[9px] py-0 px-1 font-mono">
-                    Sem {session.semester || 1}
-                  </Badge>
-                </div>
-                <p className="text-[11px] text-muted-foreground truncate" title={session.departmentName || 'Computer Science'}>
-                  {session.departmentName || 'Computer Science'}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 2. Attendance Progress Visualization */}
-          <Card className="shadow-xs">
-            <CardContent className="p-4 space-y-2">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                Attendance Recorded
-              </p>
-              <div className="flex items-baseline gap-2 pt-0.5">
-                <span className="text-2xl font-bold text-foreground">
-                  {session.attendanceCount}
-                </span>
-                <span className="text-xs text-muted-foreground">/ {session.enrolledCount} enrolled</span>
-                <Badge variant="outline" className="text-[10px] ml-auto font-mono">
-                  {attendancePercentage}%
-                </Badge>
-              </div>
-              <div className="space-y-1 pt-1">
-                <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full bg-primary rounded-full transition-all duration-300"
-                    style={{ width: `${Math.min(attendancePercentage, 100)}%` }}
-                  />
-                </div>
-                <p className="text-[10px] text-muted-foreground">
-                  {session.attendanceCount} of {session.enrolledCount} enrolled students verified
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 3. Venue & Schedule Timing */}
-          <Card className="shadow-xs">
-            <CardContent className="p-4 space-y-2">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                Venue & Timing
-              </p>
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <Badge variant="outline" className="text-xs bg-slate-50 border-slate-200 font-medium">
-                  {session.venue || 'Allocated Hall'}
-                </Badge>
-              </div>
-              <div className="pt-1.5 border-t border-border/60 text-xs space-y-0.5 font-mono">
-                <div className="text-foreground font-medium">
-                  {formatTime(session.actualStart || session.scheduledStart || session.createdAt)}
-                  {session.actualEnd && ` – ${formatTime(session.actualEnd)}`}
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  {formatDate(session.createdAt)}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 4. Lecturer & Capturer Identity */}
-          <Card className="shadow-xs">
-            <CardContent className="p-4 space-y-2">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                Lecturer & Capturer
-              </p>
-              <div className="pt-0.5">
-                <p className="text-sm font-semibold text-foreground truncate" title={session.lecturerName}>
-                  {session.lecturerName}
-                </p>
-                {session.substituteLecturerName && (
-                  <p className="text-[11px] text-amber-700 font-medium">
-                    Substitute: {session.substituteLecturerName}
-                  </p>
-                )}
-              </div>
-              <div className="pt-1.5 border-t border-border/60 text-[11px] text-muted-foreground">
-                <span>Capturer: </span>
-                <span className="font-medium text-foreground">
-                  {session.createdByName || 'Student Capturer'}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Attendance Records Table */}
-        <Card className="shadow-xs">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base font-bold text-foreground">
-                  Verified Student Attendance Records
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  {events.length} biometric scan(s) recorded for this session.
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsExportOpen(true)}
-                className="gap-1.5 text-xs shadow-xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export Attendance
-              </Button>
+        {/* Session overview — information parity with Sessions ledger */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <SummaryCard label="Session status">
+            <div className="flex">
+              <SessionStatusBadge state={session.state} />
             </div>
-          </CardHeader>
-          <CardContent>
+            <div className="space-y-0.5 border-t border-slate-100 pt-2.5 text-[13px] text-slate-600">
+              <p>
+                <span className="font-semibold text-slate-900">{session.academicSession || '—'}</span>
+                {' · '}Semester {session.semester || 1}
+              </p>
+              <p className="truncate" title={session.departmentName || 'Computer Science'}>
+                {session.departmentName || 'Computer Science'}
+              </p>
+            </div>
+          </SummaryCard>
+
+          <SummaryCard label="Attendance recorded">
+            <div className="flex items-baseline gap-2">
+              <span className="text-[28px] font-bold tracking-tight text-slate-900">{session.attendanceCount}</span>
+              <span className="text-[13px] text-slate-600">of {session.enrolledCount} enrolled</span>
+              <span className="ml-auto text-xs font-semibold text-emerald-900">{attendancePercentage}%</span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${Math.min(attendancePercentage, 100)}%` }}
+              />
+            </div>
+          </SummaryCard>
+
+          <SummaryCard label="Venue and time">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <MapPin className="h-4 w-4 shrink-0 text-primary" />
+              <span className="truncate">{session.venue || 'Allocated Hall'}</span>
+            </div>
+            <div className="space-y-0.5 border-t border-slate-100 pt-2.5 font-mono text-[13px] text-slate-600">
+              <p>
+                {formatTime(session.actualStart || session.scheduledStart || session.createdAt)}
+                {session.actualEnd && ` – ${formatTime(session.actualEnd)}`}
+              </p>
+              <p>{formatDate(session.createdAt)}</p>
+            </div>
+          </SummaryCard>
+
+          <SummaryCard label="Lecturer and capturer">
+            <div>
+              <p className="truncate text-sm font-semibold text-slate-900" title={session.lecturerName}>
+                {session.lecturerName}
+              </p>
+              {session.substituteLecturerName && (
+                <p className="text-xs font-medium text-amber-800">Substitute: {session.substituteLecturerName}</p>
+              )}
+            </div>
+            <p className="border-t border-slate-100 pt-2.5 text-[13px] text-slate-600">
+              Capturer:{' '}
+              <span className="font-semibold text-slate-900">{session.createdByName || 'Student Capturer'}</span>
+            </p>
+          </SummaryCard>
+        </div>
+
+        {/* Attendance records */}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-4">
+            <h2 className="text-[15px] font-semibold text-slate-900">Verified student attendance</h2>
+            <p className="mt-0.5 text-[13px] text-slate-600">
+              {events.length} biometric scan{events.length === 1 ? '' : 's'} recorded for this session
+            </p>
+          </div>
+          <div className="p-4">
             <DataTable
               columns={eventColumns}
               data={events}
-              searchPlaceholder="Search student by name or matric number..."
+              searchPlaceholder="Search name or matric number"
               searchFn={(e, q) =>
                 e.studentName.toLowerCase().includes(q) ||
                 e.matricNumber.toLowerCase().includes(q)
@@ -433,86 +350,80 @@ export function SessionDetailsPage() {
               emptyTitle="No attendance records"
               emptyDescription="No students have been scanned for this session yet."
             />
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
 
-      {/* Configurable Session Attendance Export Modal */}
+      {/* Configurable session attendance export dialog */}
       <Dialog open={isExportOpen} onOpenChange={setIsExportOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <Download className="h-4 w-4 text-primary" />
-              Export Session Attendance
+        <DialogContent className="rounded-2xl p-7 sm:max-w-[460px]">
+          <DialogHeader className="space-y-1">
+            <DialogTitle className="text-xl font-semibold tracking-tight text-slate-900">
+              Export attendance
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Export student attendance ledger for {session.courseCode} ({session.courseTitle}).
+            <DialogDescription className="text-[13px] text-slate-600">
+              {session.courseCode} · {session.courseTitle}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2 text-xs">
-            {/* Session Metadata Context Card */}
-            <div className="p-3 bg-muted/40 border border-border rounded-lg space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Course:</span>
-                <span className="font-semibold text-foreground">{session.courseCode} — {session.courseTitle}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Venue & Date:</span>
-                <span className="font-medium text-foreground">{session.venue || 'Allocated Hall'} • {formatDate(session.createdAt)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Academic Context:</span>
-                <span className="font-medium text-foreground">{session.academicSession || '—'} (Sem {session.semester || 1})</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Authorizing Lecturer:</span>
-                <span className="font-medium text-foreground">{session.lecturerName}</span>
-              </div>
-            </div>
+          <div className="space-y-4 py-1">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl bg-slate-50 px-4 py-3.5 text-[13px]">
+              <dt className="text-slate-600">Venue and date</dt>
+              <dd className="text-right font-semibold text-slate-900">
+                {session.venue || 'Allocated Hall'} · {formatDate(session.createdAt)}
+              </dd>
+              <dt className="text-slate-600">Academic session</dt>
+              <dd className="text-right font-semibold text-slate-900">
+                {session.academicSession || '—'} · Sem {session.semester || 1}
+              </dd>
+              <dt className="text-slate-600">Lecturer</dt>
+              <dd className="text-right font-semibold text-slate-900">{session.lecturerName}</dd>
+            </dl>
 
-            {/* Filter by Clock Integrity */}
             <div className="space-y-1.5">
-              <label className="text-muted-foreground font-medium block">Clock Integrity Filter</label>
+              <label className="block text-xs font-medium text-slate-700">Include records with clock check</label>
               <Select value={exportIntegrity} onValueChange={setExportIntegrity}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Verification States" />
+                <SelectTrigger className="h-11 rounded-[10px] text-sm">
+                  <SelectValue placeholder="All records" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Verification States</SelectItem>
-                  <SelectItem value="verified">Verified Only</SelectItem>
-                  <SelectItem value="tampered">Tamper Flagged</SelectItem>
+                  <SelectItem value="all">All records</SelectItem>
+                  <SelectItem value="verified">Verified only</SelectItem>
+                  <SelectItem value="tampered">Tamper flagged</SelectItem>
                   <SelectItem value="suspicious">Suspicious</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            {/* Export Summary */}
-            <div className="p-3 bg-primary-50/60 border border-primary-200 rounded-lg text-primary-950 text-xs">
+            <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-[13px] text-emerald-900">
               {events.length === 0 ? (
-                <p className="text-amber-800 font-medium">
+                <p className="font-medium text-amber-800">
                   No student attendance records captured for this session yet.
                 </p>
               ) : (
-                <p className="font-medium">
-                  <strong>{exportMatchingEvents.length}</strong> of <strong>{events.length}</strong> attendance record(s) will be exported.
+                <p>
+                  <strong>{exportMatchingEvents.length}</strong> of <strong>{events.length}</strong> attendance
+                  record(s) will be exported.
                 </p>
               )}
             </div>
           </div>
 
-          <DialogFooter className="pt-2 flex items-center justify-between sm:justify-between w-full">
-            <Button variant="outline" size="sm" onClick={() => setIsExportOpen(false)}>
+          <DialogFooter className="flex w-full gap-2.5 pt-1 sm:justify-between">
+            <Button
+              variant="outline"
+              onClick={() => setIsExportOpen(false)}
+              className="h-11 flex-1 rounded-[10px] border-slate-300 text-[13px] font-semibold text-slate-700"
+            >
               Cancel
             </Button>
             <Button
-              size="sm"
               disabled={isExporting || exportMatchingEvents.length === 0}
               onClick={handleExecuteExport}
-              className="gap-2 bg-primary hover:bg-primary-600 text-white text-xs"
+              className="h-11 flex-[1.4] gap-2 rounded-[10px] bg-primary text-[13px] font-semibold text-white hover:bg-primary-600"
             >
-              <Download className="h-3.5 w-3.5" />
-              {isExporting ? 'Exporting...' : 'Download Attendance CSV'}
+              <Download className="h-4 w-4" />
+              {isExporting ? 'Exporting…' : 'Download CSV'}
             </Button>
           </DialogFooter>
         </DialogContent>

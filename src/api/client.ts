@@ -632,13 +632,20 @@ export class RealApiClient implements BcamsApi {
       name: department.name?.trim(),
       code: department.code?.trim().toUpperCase(),
       faculty: department.faculty?.trim() || undefined,
-      finalLevel: (department as any).finalLevel,
+      finalLevel: department.finalLevel,
+      levels: department.levels,
     };
     return this.request('/departments', { method: 'POST', body: JSON.stringify(payload) });
   }
 
   async updateDepartment(id: string, updates: Partial<Department>): Promise<Department> {
-    return this.request(`/departments/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+    const payload: Record<string, any> = {
+      name: updates.name,
+      faculty: updates.faculty,
+    };
+    if (updates.finalLevel !== undefined) payload.finalLevel = updates.finalLevel;
+    if (updates.levels !== undefined) payload.levels = updates.levels;
+    return this.request(`/departments/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
   }
 
   // ─── COURSES ────────────────────────────────────────────────────────────
@@ -922,38 +929,6 @@ export class RealApiClient implements BcamsApi {
     }));
   }
 
-  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment> | any): Promise<AcademicEnrollment> {
-    const payload: any = {
-      studentId: enrollment.studentId,
-    };
-    if (enrollment.outcome) payload.outcome = enrollment.outcome;
-    if (enrollment.remarks) payload.remarks = enrollment.remarks;
-    if (enrollment.academicSessionId || enrollment.academicSession) {
-      payload.academicSessionId = enrollment.academicSessionId || enrollment.academicSession;
-    }
-    if (enrollment.level) payload.level = Number(enrollment.level);
-
-    const res = await this.request<any>('/academic-enrollments', { method: 'POST', body: JSON.stringify(payload) });
-    return {
-      ...res,
-      academicSession: typeof res.academicSession === 'object' && res.academicSession !== null
-        ? res.academicSession.name
-        : (res.academicSession || res.academicSessionRef?.name || enrollment.academicSession || ''),
-      academicSessionId: res.academicSessionId || (typeof res.academicSession === 'object' ? res.academicSession?.id : undefined),
-      sequence: res.sequence,
-      outcome: res.outcome,
-      remarks: res.remarks,
-    };
-  }
-
-  async recordProgression(data: { studentId: string; outcome: string; remarks?: string }): Promise<AcademicEnrollment> {
-    return this.createAcademicEnrollment(data);
-  }
-
-  async updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
-    return this.request(`/academic-enrollments/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
-  }
-
   // ─── ACADEMIC SESSIONS & PROGRESSION ────────────────────────────────────
 
   async getAcademicSessions(): Promise<AcademicSession[]> {
@@ -979,10 +954,20 @@ export class RealApiClient implements BcamsApi {
     const payload = typeof toSessionId === 'number'
       ? { fromSessionId, toSessionId: fromSessionId, departmentId, targetSemester: toSessionId }
       : { fromSessionId, toSessionId: toSessionId || fromSessionId, departmentId };
-    return this.request('/academics/progression/preview', {
+    const res = await this.request<BulkProgressionPreview>('/academics/progression/preview', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    return {
+      ...res,
+      students: (res?.students || []).map((item) => ({
+        ...item,
+        previousLevel: item.previousLevel ?? item.currentLevel,
+        newLevel: item.newLevel ?? item.targetLevel,
+        currentLevel: item.currentLevel ?? item.previousLevel,
+        targetLevel: item.targetLevel ?? item.newLevel,
+      })),
+    };
   }
 
   async executeBulkProgression(fromSessionId: string, toSessionId?: string | number, idempotencyKey?: string, departmentId?: string): Promise<BulkProgressionResult> {
@@ -1399,6 +1384,7 @@ export class RealApiClient implements BcamsApi {
               expectedStart: p.config.expectedStart || String(p.config.expectedStartHour).padStart(2, '0') + ':00',
               expectedEnd: p.config.expectedEnd || String(p.config.expectedEndHour).padStart(2, '0') + ':00',
               graceMinutes: p.config.gracePeriodMinutes ?? 60,
+              clockOutGraceMinutes: p.config.clockOutGraceMinutes ?? 60,
             } : p.config
           )
         )
@@ -1654,7 +1640,13 @@ export class RealApiClient implements BcamsApi {
   // ─── DEVICE CONSOLE  ───────────────────────────────────────────────
 
   async getAdminDevices(): Promise<any[]> {
-    return this.request('/admin/devices');
+    const res = await this.request<any[]>('/admin/devices');
+    return (res || []).map((d: any) => ({
+      ...d,
+      humanDeviceId: d.humanDeviceId || d.deviceId,
+      hasExitCode: Boolean(d.hasExitCode),
+      exitCodeVersion: Number(d.exitCodeVersion ?? 0),
+    }));
   }
 
   async createDeviceEnrollmentCode(payload: CreateDeviceEnrollmentCodePayload): Promise<DeviceEnrollmentCodeResult> {
@@ -1697,6 +1689,32 @@ export class RealApiClient implements BcamsApi {
     return this.request(`/admin/devices/${deviceId}/revoke`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
+    });
+  }
+
+  async setDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string },
+  ): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/exit-code`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async rotateDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string },
+  ): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/exit-code`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async clearDeviceExitCode(deviceId: string): Promise<any> {
+    return this.request(`/admin/devices/${deviceId}/exit-code`, {
+      method: 'DELETE',
     });
   }
 

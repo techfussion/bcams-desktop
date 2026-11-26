@@ -28,6 +28,12 @@ import { DepartmentFormDialog } from '@/components/academic/department-form-dial
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
+import {
+  ALLOWED_FINAL_LEVEL_OPTIONS,
+  computeDepartmentLevels,
+  formatDepartmentLevelsSummary,
+  hasConfiguredDepartmentLevels,
+} from '@/lib/department-levels';
 import type { Department, Staff } from '@/types';
 import {
   Building2, Plus, Search, UserCheck, UserX,
@@ -50,6 +56,8 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
   const [editFaculty, setEditFaculty] = useState('');
+  const [editFinalLevel, setEditFinalLevel] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Assign/Replace HOD modal state
@@ -99,16 +107,32 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
     setEditName(dept.name);
     setEditCode(dept.code);
     setEditFaculty(dept.faculty || '');
+    setEditFinalLevel(dept.finalLevel ? String(dept.finalLevel) : '');
+    setEditError(null);
   };
 
   const handleSaveEdit = async () => {
     if (!editingDept) return;
+    if (!editFinalLevel) {
+      setEditError('Please select the final graduation level / levels for this department.');
+      return;
+    }
+    const parsedFinalLevel = Number(editFinalLevel);
+    const levels = computeDepartmentLevels(parsedFinalLevel);
+    if (levels.length === 0) {
+      setEditError('Final level must be a valid multiple of 100 between 100 and 900.');
+      return;
+    }
+
+    setEditError(null);
     setIsSavingEdit(true);
     try {
       await api.updateDepartment(editingDept.id, {
         name: editName.trim(),
         code: editCode.trim().toUpperCase(),
         faculty: editFaculty.trim(),
+        finalLevel: parsedFinalLevel,
+        levels,
       });
       toast({
         title: 'Department Updated',
@@ -118,9 +142,11 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
       setEditingDept(null);
       await onRefresh();
     } catch (err: any) {
+      const msg = err?.message || 'Failed to update department';
+      setEditError(msg);
       toast({
         title: 'Error',
-        description: err?.message || 'Failed to update department',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -252,6 +278,11 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
                           </Badge>
                         </h3>
                         <p className="text-xs text-muted-foreground mt-0.5">{dept.faculty}</p>
+                        <p className={`text-[11px] mt-1 ${hasConfiguredDepartmentLevels(dept) ? 'text-muted-foreground' : 'text-amber-700 font-medium'}`}>
+                          {hasConfiguredDepartmentLevels(dept)
+                            ? `Levels: ${formatDepartmentLevelsSummary(dept)}`
+                            : 'Levels not configured — edit department to set final level'}
+                        </p>
                       </div>
                     </div>
                     <Button
@@ -392,12 +423,41 @@ export function DepartmentsTab({ departments, staff, onRefresh }: DepartmentsTab
                 placeholder="Faculty name"
               />
             </div>
+            <div>
+              <label className="font-medium text-foreground block mb-1">Final Graduation Level *</label>
+              <Select
+                value={editFinalLevel}
+                onValueChange={(v) => {
+                  setEditFinalLevel(v);
+                  setEditError(null);
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select final level (100L – 900L)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALLOWED_FINAL_LEVEL_OPTIONS.map((lvl) => (
+                    <SelectItem key={lvl} value={String(lvl)}>
+                      {lvl} Level (100L – {lvl}L)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {editFinalLevel && (
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Active levels: {computeDepartmentLevels(Number(editFinalLevel)).map((l) => `${l}L`).join(', ')}
+                </p>
+              )}
+            </div>
+            {editError && (
+              <p className="text-destructive text-[11px]">{editError}</p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setEditingDept(null)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={handleSaveEdit} disabled={isSavingEdit || !editName || !editCode}>
+            <Button size="sm" onClick={handleSaveEdit} disabled={isSavingEdit || !editName || !editCode || !editFinalLevel}>
               {isSavingEdit ? 'Saving...' : 'Save Changes'}
             </Button>
           </DialogFooter>

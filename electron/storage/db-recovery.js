@@ -90,7 +90,52 @@ function wipeAndResetLocalDatabase({
   };
 }
 
+/**
+ * Returns true strictly when the main process knows the local database
+ * is in a locked or failed-to-open state.
+ *
+ * @param {object} params
+ * @param {boolean} [params.isDatabaseLocked]
+ * @param {object|null} [params.encDb]
+ * @returns {boolean}
+ */
+function isLocalDatabaseLockedOrUnopened({ isDatabaseLocked = false, encDb = null } = {}) {
+  const hasHealthyOpenDb = Boolean(
+    encDb && typeof encDb.getRawDb === 'function' && encDb.getRawDb()
+  );
+  return Boolean(isDatabaseLocked === true || !hasHealthyOpenDb);
+}
+
+/**
+ * Guards and executes db:wipeAndReset so it only acts when the local
+ * database is locked or failed to open.
+ *
+ * @param {object} options
+ * @param {boolean} [options.isDatabaseLocked]
+ * @param {object|null} [options.encDb]
+ * @param {string} options.confirmation
+ * @returns {object}
+ */
+function wipeAndResetIfLockedOrFailed({
+  isDatabaseLocked = false,
+  encDb = null,
+  confirmation,
+  ...wipeOptions
+}) {
+  if (!isLocalDatabaseLockedOrUnopened({ isDatabaseLocked, encDb })) {
+    throw new Error(
+      'Database wipe refused: local database is healthy and open. Wipe and reset is only permitted when the database is locked or failed to open.'
+    );
+  }
+  if (confirmation !== 'RESET DATABASE') {
+    throw new Error('Explicit confirmation RESET DATABASE is required.');
+  }
+  return wipeAndResetLocalDatabase(wipeOptions);
+}
+
 module.exports = {
+  isLocalDatabaseLockedOrUnopened,
+  wipeAndResetIfLockedOrFailed,
   wipeAndResetLocalDatabase,
 };
 

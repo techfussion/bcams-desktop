@@ -20,6 +20,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { downloadCSV } from '@/domain';
+import { getDepartmentLevels } from '@/lib/department-levels';
 import { useToast } from '@/hooks';
 import type { Student, Staff, Lecturer, Department, Course } from '@/types';
 
@@ -612,23 +613,102 @@ export function BulkImportDialog({
           continue;
         }
 
-        // 2. Validate Level (100-900)
-        if (rawLevel && rawLevel.trim()) {
-          const parsedLevel = Number(rawLevel.trim());
-          if (isNaN(parsedLevel) || parsedLevel < 100 || parsedLevel > 900) {
+        // 2. Department resolution & scoping check (must happen before validating level against department)
+        let resolvedDept = departments[0];
+        let resolvedDeptId = departments[0]?.id || '';
+        let resolvedDeptName = departments[0]?.name || 'Unassigned';
+        let resolvedDeptCode = departments[0]?.code || '';
+        if (deptVal) {
+          const matchDept = departments.find(d =>
+            d.id.toLowerCase() === deptVal.toLowerCase() ||
+            d.code.toLowerCase() === deptVal.toLowerCase() ||
+            d.name.toLowerCase() === deptVal.toLowerCase()
+          );
+          if (matchDept) {
+            resolvedDept = matchDept;
+            resolvedDeptId = matchDept.id;
+            resolvedDeptName = matchDept.name;
+            resolvedDeptCode = matchDept.code;
+          } else {
             rows.push({
               rowNumber,
               identifier: cleanMatric,
               name: cleanName,
-              detail: `Invalid Level: ${rawLevel} • ${prog}`,
+              detail: `Level ${rawLevel || '?'} • ${deptVal}`,
+              status: 'error',
+              statusLabel: 'Invalid Department',
+              reason: `Department "${deptVal}" does not exist in institutional registry`,
+              payload: null,
+            });
+            continue;
+          }
+        }
+        if (isHOD && hodDeptId) {
+          const hodDeptObj = departments.find(d => d.id === hodDeptId);
+          if (hodDeptObj) resolvedDept = hodDeptObj;
+          resolvedDeptId = hodDeptId;
+          resolvedDeptName = userDepartmentName || resolvedDept?.name || 'Department';
+          if (deptVal) {
+            const matchDept = departments.find(d =>
+              d.id.toLowerCase() === deptVal.toLowerCase() ||
+              d.code.toLowerCase() === deptVal.toLowerCase() ||
+              d.name.toLowerCase() === deptVal.toLowerCase()
+            );
+            if (matchDept && matchDept.id !== hodDeptId) {
+              rows.push({
+                rowNumber,
+                identifier: cleanMatric,
+                name: cleanName,
+                detail: `Level ${rawLevel || '?'} • ${deptVal}`,
+                status: 'error',
+                statusLabel: 'Scope Mismatch',
+                reason: `Department (${deptVal}) is outside authorized HOD scope (${userDepartmentName})`,
+                payload: null,
+              });
+              continue;
+            }
+          }
+        }
+
+        // 2b. Validate Level strictly against resolved department's configured levels
+        const studentDeptLevels = getDepartmentLevels(resolvedDept);
+        if (resolvedDept && studentDeptLevels.length === 0) {
+          rows.push({
+            rowNumber,
+            identifier: cleanMatric,
+            name: cleanName,
+            detail: `${resolvedDeptName} • Levels Unconfigured`,
+            status: 'error',
+            statusLabel: 'Levels Unconfigured',
+            reason: `Department "${resolvedDeptName}" has no academic levels configured.`,
+            payload: null,
+          });
+          continue;
+        }
+        if (rawLevel && rawLevel.trim()) {
+          const parsedLevel = Number(rawLevel.trim());
+          if (
+            isNaN(parsedLevel) ||
+            (resolvedDept && !studentDeptLevels.includes(parsedLevel)) ||
+            (!resolvedDept && (parsedLevel < 100 || parsedLevel > 900))
+          ) {
+            rows.push({
+              rowNumber,
+              identifier: cleanMatric,
+              name: cleanName,
+              detail: `Invalid Level: ${rawLevel} • ${resolvedDeptName}`,
               status: 'error',
               statusLabel: 'Invalid Level',
-              reason: `Academic level must be an integer between 100 and 900 (received: "${rawLevel}")`,
+              reason: resolvedDept
+                ? `Level ${rawLevel} is not configured for ${resolvedDeptName} (allowed: ${studentDeptLevels.join(', ')})`
+                : `Academic level must be an integer between 100 and 900 (received: "${rawLevel}")`,
               payload: null,
             });
             continue;
           }
           lvl = parsedLevel;
+        } else if (studentDeptLevels.length > 0 && !studentDeptLevels.includes(lvl)) {
+          lvl = studentDeptLevels[0];
         }
 
         // 3. Email format validation (if provided)
@@ -644,59 +724,6 @@ export function BulkImportDialog({
             payload: null,
           });
           continue;
-        }
-
-        // 2. Department scoping check (HOD scope enforcement)
-        let resolvedDeptId = departments[0]?.id || 'dept-cs';
-        let resolvedDeptName = departments[0]?.name || 'Computer Science';
-        let resolvedDeptCode = departments[0]?.code || 'CSC';
-        if (deptVal) {
-          const matchDept = departments.find(d =>
-            d.id.toLowerCase() === deptVal.toLowerCase() ||
-            d.code.toLowerCase() === deptVal.toLowerCase() ||
-            d.name.toLowerCase() === deptVal.toLowerCase()
-          );
-          if (matchDept) {
-            resolvedDeptId = matchDept.id;
-            resolvedDeptName = matchDept.name;
-            resolvedDeptCode = matchDept.code;
-          } else {
-            rows.push({
-              rowNumber,
-              identifier: cleanMatric,
-              name: cleanName,
-              detail: `Level ${lvl} • ${deptVal}`,
-              status: 'error',
-              statusLabel: 'Invalid Department',
-              reason: `Department "${deptVal}" does not exist in institutional registry`,
-              payload: null,
-            });
-            continue;
-          }
-        }
-        if (isHOD && hodDeptId) {
-          resolvedDeptId = hodDeptId;
-          resolvedDeptName = userDepartmentName || 'Department';
-          if (deptVal) {
-            const matchDept = departments.find(d =>
-              d.id.toLowerCase() === deptVal.toLowerCase() ||
-              d.code.toLowerCase() === deptVal.toLowerCase() ||
-              d.name.toLowerCase() === deptVal.toLowerCase()
-            );
-            if (matchDept && matchDept.id !== hodDeptId) {
-              rows.push({
-                rowNumber,
-                identifier: cleanMatric,
-                name: cleanName,
-                detail: `Level ${lvl} • ${deptVal}`,
-                status: 'error',
-                statusLabel: 'Scope Mismatch',
-                reason: `Department (${deptVal}) is outside authorized HOD scope (${userDepartmentName})`,
-                payload: null,
-              });
-              continue;
-            }
-          }
         }
 
         // 3. Duplicate within uploaded file check
@@ -729,7 +756,7 @@ export function BulkImportDialog({
             detail: `Level ${lvl} • ${existingStudent.departmentName}`,
             status: 'duplicate_db',
             statusLabel: 'Already Registered',
-            reason: `Student '${cleanMatric}' already exists in institutional registry. Use Academic Progression to update level or enrollments.`,
+            reason: `Student '${cleanMatric}' is already registered in the institutional registry.`,
             payload: null,
           });
         } else {
@@ -1259,10 +1286,11 @@ export function BulkImportDialog({
         }
         const semesterNum = (cleanSem === '2' || cleanSem === 'second' || cleanSem === 'semester 2' || cleanSem === 'rain') ? 2 : 1;
 
-        // 5. Department scoping check (HOD scope enforcement)
-        let resolvedDeptId = departments[0]?.id || 'dept-cs';
-        let resolvedDeptName = departments[0]?.name || 'Computer Science';
-        let resolvedDeptCode = departments[0]?.code || 'CSC';
+        // 5. Department resolution & level check
+        let resolvedDept = departments[0];
+        let resolvedDeptId = departments[0]?.id || '';
+        let resolvedDeptName = departments[0]?.name || 'Unassigned';
+        let resolvedDeptCode = departments[0]?.code || '';
         if (deptVal) {
           const matchDept = departments.find(d =>
             d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -1270,6 +1298,7 @@ export function BulkImportDialog({
             d.name.toLowerCase() === deptVal.toLowerCase()
           );
           if (matchDept) {
+            resolvedDept = matchDept;
             resolvedDeptId = matchDept.id;
             resolvedDeptName = matchDept.name;
             resolvedDeptCode = matchDept.code;
@@ -1289,8 +1318,10 @@ export function BulkImportDialog({
         }
 
         if (isHOD && hodDeptId && !isGeneral) {
+          const hodDeptObj = departments.find(d => d.id === hodDeptId);
+          if (hodDeptObj) resolvedDept = hodDeptObj;
           resolvedDeptId = hodDeptId;
-          resolvedDeptName = userDepartmentName || 'Department';
+          resolvedDeptName = userDepartmentName || resolvedDept?.name || 'Department';
           if (deptVal) {
             const matchDept = departments.find(d =>
               d.id.toLowerCase() === deptVal.toLowerCase() ||
@@ -1310,6 +1341,34 @@ export function BulkImportDialog({
               continue;
             }
           }
+        }
+
+        const courseDeptLevels = getDepartmentLevels(resolvedDept);
+        if (resolvedDept && courseDeptLevels.length === 0) {
+          rows.push({
+            rowNumber,
+            identifier: cleanCode,
+            name: cleanTitle,
+            detail: `${creditUnits} CU • ${resolvedDeptName}`,
+            status: 'error',
+            statusLabel: 'Levels Unconfigured',
+            reason: `Department "${resolvedDeptName}" has no academic levels configured.`,
+            payload: null,
+          });
+          continue;
+        }
+        if (resolvedDept && !courseDeptLevels.includes(levelNum)) {
+          rows.push({
+            rowNumber,
+            identifier: cleanCode,
+            name: cleanTitle,
+            detail: `${creditUnits} CU • Level ${levelNum}`,
+            status: 'error',
+            statusLabel: 'Invalid Level',
+            reason: `Level ${levelNum} is not configured for ${resolvedDeptName} (allowed: ${courseDeptLevels.join(', ')})`,
+            payload: null,
+          });
+          continue;
         }
 
         // 6. Duplicate offering within uploaded file check

@@ -17,11 +17,12 @@ import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useToast } from '@/hooks';
 import { canManageStudents } from '@/lib/permissions';
+import { getScopedAvailableLevels } from '@/lib/department-levels';
 import { generateCSV, downloadCSV } from '@/domain';
 import { BulkImportDialog } from '@/components/common/bulk-import-dialog';
 import type { Student, Department, AcademicEnrollment, AcademicSession, Course, CourseEnrollment, CourseOffering } from '@/types';
 import {
-  Plus, Upload, Download, Search, Building2, Edit2, History, BookOpen, Trash2
+  Plus, Upload, Download, Search, Building2, Edit2, BookOpen, Trash2
 } from 'lucide-react';
 
 const statusVariants: Record<string, 'success' | 'warning' | 'muted' | 'destructive'> = {
@@ -66,15 +67,7 @@ export function StudentsPage() {
   const [editStatus, setEditStatus] = useState<string>('active');
   const [isUpdatingStudent, setIsUpdatingStudent] = useState(false);
 
-  // Academic Progression Modal State
-  const [isProgressionModalOpen, setIsProgressionModalOpen] = useState(false);
-  const [studentForProgression, setStudentForProgression] = useState<Student | null>(null);
-  const [studentEnrollments, setStudentEnrollments] = useState<AcademicEnrollment[]>([]);
-  const [isLoadingEnrollments, setIsLoadingEnrollments] = useState(false);
   const [academicSessions, setAcademicSessions] = useState<AcademicSession[]>([]);
-  const [progOutcome, setProgOutcome] = useState<'promote' | 'repeat' | 'graduated'>('promote');
-  const [progRemarks, setProgRemarks] = useState('');
-  const [isAddingProgression, setIsAddingProgression] = useState(false);
   const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
 
   // Course Enrolment Modal State
@@ -196,71 +189,6 @@ export function StudentsPage() {
     }
   };
 
-  // Open Progression & Enrollment Modal
-  const handleOpenProgression = async (student: Student) => {
-    setStudentForProgression(student);
-    setIsProgressionModalOpen(true);
-    setIsLoadingEnrollments(true);
-    setProgOutcome('promote');
-    setProgRemarks('');
-    try {
-      const enrollments = await api.getAcademicEnrollments(student.id);
-      setStudentEnrollments(enrollments || []);
-    } catch (err) {
-      toast.error('Failed to load student academic enrollment history');
-    } finally {
-      setIsLoadingEnrollments(false);
-    }
-  };
-
-  // Add Academic Progression (Section 20 & 21)
-  const handleAddProgression = async () => {
-    if (!studentForProgression) return;
-    setIsAddingProgression(true);
-    try {
-      const created = await api.recordProgression({
-        studentId: studentForProgression.id,
-        outcome: progOutcome,
-        remarks: progRemarks || undefined,
-      });
-
-      const updatedHistory = await api.getAcademicEnrollments(studentForProgression.id);
-      setStudentEnrollments(updatedHistory || [created, ...studentEnrollments]);
-
-      const updatedLevel = created.level || studentForProgression.level;
-      const updatedSession = typeof created.academicSession === 'object'
-        ? (created.academicSession as any)?.name
-        : (created.academicSession || studentForProgression.currentSession);
-      const isGraduated = progOutcome === 'graduated' || created.status === 'graduated' || created.status === 'GRADUATED';
-
-      setStudentForProgression(prev => prev ? {
-        ...prev,
-        currentLevel: updatedLevel,
-        currentSession: updatedSession,
-        level: updatedLevel,
-        status: isGraduated ? 'graduated' : prev.status,
-      } : prev);
-
-      setStudents(prev => prev.map(s => s.id === studentForProgression.id ? {
-        ...s,
-        currentLevel: updatedLevel,
-        currentSession: updatedSession,
-        level: updatedLevel,
-        status: isGraduated ? 'graduated' : s.status,
-        academicSession: updatedSession,
-      } : s));
-
-      toast.success(`Recorded academic progression for ${studentForProgression.fullName}: ${progOutcome.toUpperCase()}`);
-      setProgRemarks('');
-      await loadData(true);
-    } catch (err: any) {
-      const msg = err?.message || 'Failed to record academic progression';
-      toast.error(msg);
-    } finally {
-      setIsAddingProgression(false);
-    }
-  };
-
   // Open Course Enrolment Modal
   const handleOpenCourseEnrol = async (student: Student) => {
     setStudentForCourseEnrol(student);
@@ -326,6 +254,28 @@ export function StudentsPage() {
   };
 
   // Filtered dataset
+  const scopedDeptForFilter = user?.role === 'hod' ? user.departmentId : deptFilter;
+  const availableFilterLevels = useMemo(
+    () => getScopedAvailableLevels(departments, scopedDeptForFilter),
+    [departments, scopedDeptForFilter],
+  );
+  const availableExportLevels = useMemo(
+    () => getScopedAvailableLevels(departments, user?.role === 'hod' ? user.departmentId : exportDept),
+    [departments, user?.role, user?.departmentId, exportDept],
+  );
+
+  useEffect(() => {
+    if (levelFilter !== 'all' && availableFilterLevels.length > 0 && !availableFilterLevels.includes(Number(levelFilter))) {
+      setLevelFilter('all');
+    }
+  }, [availableFilterLevels, levelFilter]);
+
+  useEffect(() => {
+    if (exportLevel !== 'all' && availableExportLevels.length > 0 && !availableExportLevels.includes(Number(exportLevel))) {
+      setExportLevel('all');
+    }
+  }, [availableExportLevels, exportLevel]);
+
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
       if (levelFilter !== 'all' && (s.currentLevel || s.level) !== Number(levelFilter)) return false;
@@ -542,15 +492,6 @@ export function StudentsPage() {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => handleOpenProgression(s)}
-            className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 hover:bg-blue-50"
-            title="Academic Progression"
-          >
-            <History className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
             onClick={() => handleOpenCourseEnrol(s)}
             className="h-7 w-7 p-0 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50"
             title="Course Enrolment"
@@ -624,11 +565,13 @@ export function StudentsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Levels</SelectItem>
-                  <SelectItem value="100">100 Level</SelectItem>
-                  <SelectItem value="200">200 Level</SelectItem>
-                  <SelectItem value="300">300 Level</SelectItem>
-                  <SelectItem value="400">400 Level</SelectItem>
-                  <SelectItem value="500">500 Level</SelectItem>
+                  {availableFilterLevels.length === 0 ? (
+                    <SelectItem value="__none__" disabled>No levels configured</SelectItem>
+                  ) : (
+                    availableFilterLevels.map((lvl) => (
+                      <SelectItem key={lvl} value={String(lvl)}>{lvl} Level</SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -787,235 +730,6 @@ export function StudentsPage() {
               className="bg-primary hover:bg-primary-600 text-white"
             >
               {isUpdatingStudent ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Progression & Course Enrollment Dialog */}
-      <Dialog open={isProgressionModalOpen} onOpenChange={setIsProgressionModalOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base text-foreground">
-              Academic Progression & Course History
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Student: <strong>{studentForProgression?.fullName}</strong> ({studentForProgression?.matricNumber}) • {studentForProgression?.departmentName}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-5 py-2 text-xs">
-            {/* 1. Academic Progression History (Section 20 & 21) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-1.5">
-                  Academic Progression Sequence
-                </h4>
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  Current: {studentForProgression?.currentLevel || studentForProgression?.level}L
-                </Badge>
-              </div>
-
-              {isLoadingEnrollments ? (
-                <p className="text-xs text-muted-foreground py-2">Loading enrollment sequence...</p>
-              ) : studentEnrollments.length > 0 ? (
-                <div className="border border-border rounded-lg overflow-hidden bg-slate-50/50">
-                  <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/50 border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    <span className="col-span-1">#</span>
-                    <span className="col-span-4">Session</span>
-                    <span className="col-span-2">Level</span>
-                    <span className="col-span-3">Outcome</span>
-                    <span className="col-span-2 text-right">Status</span>
-                  </div>
-                  <div className="divide-y divide-border">
-                    {[...studentEnrollments]
-                      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
-                      .map((ae, idx) => {
-                        const seqNum = ae.sequence ?? idx + 1;
-                        const sessionLabel = typeof ae.academicSession === 'object' && ae.academicSession !== null
-                          ? (ae.academicSession as any).name
-                          : (ae.academicSession ?? (ae as any).academicSessionName ?? 'Unknown Session');
-                        const deptLabel = ae.departmentName || studentForProgression?.departmentName;
-                        const progLabel = ae.programme || studentForProgression?.programme || studentForProgression?.currentProgramme;
-                        const metaText = [progLabel, deptLabel].filter(Boolean).join(' • ');
-                        const isActiveRow = ae.status === 'active' || ae.status === 'ACTIVE';
-                        return (
-                          <div key={ae.id} className="px-3 py-2.5 space-y-1">
-                            <div className="grid grid-cols-12 gap-2 items-center">
-                              <span className="col-span-1 font-mono text-[11px] font-semibold text-muted-foreground">
-                                {seqNum}
-                              </span>
-                              <span className="col-span-4 font-bold font-mono text-foreground text-xs truncate">
-                                {sessionLabel}
-                              </span>
-                              <div className="col-span-2">
-                                <Badge variant="secondary" className="font-mono text-[10px]">{ae.level}L</Badge>
-                              </div>
-                              <div className="col-span-3">
-                                {ae.outcome ? (
-                                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                                    {ae.outcome}
-                                  </Badge>
-                                ) : (
-                                  <span className="text-[11px] text-muted-foreground">—</span>
-                                )}
-                              </div>
-                              <div className="col-span-2 flex justify-end">
-                                <Badge
-                                  variant={isActiveRow ? 'success' : 'outline'}
-                                  className="text-[10px] uppercase font-mono"
-                                >
-                                  {ae.status}
-                                </Badge>
-                              </div>
-                            </div>
-                            {metaText && (
-                              <p className="text-[11px] text-muted-foreground pl-7">{metaText}</p>
-                            )}
-                            {ae.remarks && (
-                              <p className="text-[10px] text-muted-foreground italic pl-7">Remarks: {ae.remarks}</p>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 border border-dashed rounded-lg text-center text-muted-foreground text-xs">
-                  No historical academic enrollments found. Add a progression below.
-                </div>
-              )}
-            </div>
-
-            {/* 2. Add New Progression Form (Section 21) */}
-            <div className="p-3.5 bg-blue-50/60 border border-blue-200/80 rounded-lg space-y-3">
-              <h4 className="font-bold text-blue-950 text-xs">Record Academic Progression</h4>
-              <p className="text-[11px] text-blue-800">
-                Advances the student into a new academic session and level while strictly preserving historical academic records.
-              </p>
-
-              {/* Read-Only Progression Context */}
-              <div className="grid grid-cols-4 gap-2 bg-white/80 p-2.5 rounded border border-blue-100">
-                <div>
-                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">From Session</span>
-                  <span className="text-xs font-mono font-bold text-foreground">
-                    {(() => {
-                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                      return curr
-                        ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
-                            ? (curr.academicSession as any).name
-                            : (curr.academicSession || studentForProgression?.currentSession || 'Unknown'))
-                        : (studentForProgression?.currentSession || 'None');
-                    })()}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">From Level</span>
-                  <span className="text-xs font-mono font-bold text-foreground">
-                    {(() => {
-                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                      return curr?.level || studentForProgression?.currentLevel || studentForProgression?.level || 100;
-                    })()}L
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">To Session</span>
-                  <span className="text-xs font-mono font-bold text-blue-700">
-                    {academicSessions.find(s => s.isCurrent)?.name || 'No active session'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block uppercase tracking-wider font-semibold">To Level</span>
-                  <span className="text-xs font-mono font-bold text-blue-700">
-                    {(() => {
-                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                      const fLvl = curr?.level || studentForProgression?.currentLevel || studentForProgression?.level || 100;
-                      const sDept = departments.find(d => d.id === studentForProgression?.departmentId);
-                      const finLvl = sDept?.finalLevel || 400;
-                      if (progOutcome === 'promote') {
-                        return fLvl >= finLvl ? 'Graduated' : `${fLvl + 100}L`;
-                      } else if (progOutcome === 'repeat') {
-                        return `${fLvl}L`;
-                      }
-                      return 'Graduated';
-                    })()}
-                  </span>
-                </div>
-              </div>
-
-              {/* Interactive Inputs: Outcome & Optional Remarks Only */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="font-semibold text-blue-950 text-[11px]">Outcome</label>
-                  <Select value={progOutcome} onValueChange={(val: any) => setProgOutcome(val)}>
-                    <SelectTrigger className="h-8 text-xs bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="promote" className="text-xs">Promote (Next Level)</SelectItem>
-                      <SelectItem value="repeat" className="text-xs">Repeat (Same Level)</SelectItem>
-                      <SelectItem value="graduated" className="text-xs">Graduate (Final Level)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-semibold text-blue-950 text-[11px]">Remarks (Optional)</label>
-                  <Input
-                    placeholder="e.g. Academic board approval"
-                    value={progRemarks}
-                    onChange={(e) => setProgRemarks(e.target.value)}
-                    className="h-8 text-xs bg-white"
-                  />
-                </div>
-              </div>
-
-              {(() => {
-                const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                const toSess = academicSessions.find(s => s.isCurrent)?.name || '';
-                const fromSess = curr
-                  ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
-                      ? (curr.academicSession as any).name
-                      : (curr.academicSession || studentForProgression?.currentSession))
-                  : null;
-                if (toSess && fromSess === toSess) {
-                  return (
-                    <p className="text-[11px] text-amber-700 font-medium">
-                      Student is already enrolled in the active session ({toSess}).
-                    </p>
-                  );
-                }
-                return null;
-              })()}
-
-              <div className="flex justify-end pt-1">
-                <Button
-                  size="sm"
-                  onClick={handleAddProgression}
-                  disabled={
-                    isAddingProgression ||
-                    (() => {
-                      const curr = studentEnrollments.find(e => e.status === 'active' || e.status === 'ACTIVE');
-                      const toSess = academicSessions.find(s => s.isCurrent)?.name || '';
-                      const fromSess = curr
-                        ? (typeof curr.academicSession === 'object' && curr.academicSession !== null
-                            ? (curr.academicSession as any).name
-                            : (curr.academicSession || studentForProgression?.currentSession))
-                        : null;
-                      return !toSess || fromSess === toSess;
-                    })()
-                  }
-                  className="bg-blue-700 hover:bg-blue-800 text-white text-xs h-7"
-                >
-                  {isAddingProgression ? 'Progressing...' : 'Record Progression'}
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <DialogFooter className="pt-2 border-t border-border">
-            <Button size="sm" onClick={() => setIsProgressionModalOpen(false)}>
-              Done
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1239,11 +953,13 @@ export function StudentsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Levels</SelectItem>
-                    <SelectItem value="100">100 Level</SelectItem>
-                    <SelectItem value="200">200 Level</SelectItem>
-                    <SelectItem value="300">300 Level</SelectItem>
-                    <SelectItem value="400">400 Level</SelectItem>
-                    <SelectItem value="500">500 Level</SelectItem>
+                    {availableExportLevels.length === 0 ? (
+                      <SelectItem value="__none__" disabled>No levels configured</SelectItem>
+                    ) : (
+                      availableExportLevels.map((lvl) => (
+                        <SelectItem key={lvl} value={String(lvl)}>{lvl} Level</SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>

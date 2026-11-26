@@ -121,4 +121,9 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   clipboard: {
     writeText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   },
+
+  // Print Bridge
+  print: {
+    document: (payload) => ipcRenderer.invoke('print:document', payload),
+  },
 });

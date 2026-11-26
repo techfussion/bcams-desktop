@@ -32,6 +32,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
   const [expectedStartTime, setExpectedStartTime] = useState<string>('09:00');
   const [expectedEndTime, setExpectedEndTime] = useState<string>('17:00');
   const [staffGraceMinutes, setStaffGraceMinutes] = useState<number>(60);
+  const [staffClockOutGraceMinutes, setStaffClockOutGraceMinutes] = useState<number>(60);
   const [isSavingPolicies, setIsSavingPolicies] = useState(false);
 
   // Geofence configuration state
@@ -89,6 +90,9 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
       if (gVal.expectedStart) setExpectedStartTime(gVal.expectedStart);
       if (gVal.expectedEnd) setExpectedEndTime(gVal.expectedEnd);
       if (typeof gVal.graceMinutes === 'number') setStaffGraceMinutes(gVal.graceMinutes);
+      if (typeof gVal.clockOutGraceMinutes === 'number') {
+        setStaffClockOutGraceMinutes(gVal.clockOutGraceMinutes);
+      }
     }
 
     // 5. Geofence
@@ -298,8 +302,31 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
     setStepUpOpen(true);
   };
 
+  const validateNumericalPolicies = () => {
+    const inGrace = Number(staffGraceMinutes);
+    const outGrace = Number(staffClockOutGraceMinutes);
+    if (!Number.isFinite(inGrace) || inGrace < 0 || inGrace > 180) {
+      toast({
+        title: 'Invalid Clock-In Grace Period',
+        description: 'Clock-in grace minutes must be between 0 and 180.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    if (!Number.isFinite(outGrace) || outGrace < 0 || outGrace > 180) {
+      toast({
+        title: 'Invalid Clock-Out Grace Period',
+        description: 'Clock-out grace minutes must be between 0 and 180.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    return true;
+  };
+
   // Save all numerical institutional policies
   const executeSaveNumericalPolicies = async () => {
+    if (!validateNumericalPolicies()) return;
     setIsSavingPolicies(true);
     try {
       await api.saveInstitutionalPolicies([
@@ -330,12 +357,13 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
         {
           type: 'staff_gate_hours',
           title: 'Staff Gate Clock-In & Punctuality Classification Policy',
-          description: 'Expected working hours with institutional grace period for punctuality classification.',
+          description: 'Expected working hours with institutional arrival and departure grace periods for punctuality classification.',
           scope: 'institution',
           value: {
             expectedStart: expectedStartTime,
             expectedEnd: expectedEndTime,
             graceMinutes: Number(staffGraceMinutes),
+            clockOutGraceMinutes: Number(staffClockOutGraceMinutes),
           },
           isActive: true,
         },
@@ -360,6 +388,7 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
 
   const handleSaveNumericalPolicies = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateNumericalPolicies()) return;
     setStepUpTitle('Update Institutional Attendance Policies');
     setPendingCriticalAction(() => executeSaveNumericalPolicies);
     setStepUpOpen(true);
@@ -771,18 +800,19 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                 </div>
               </div>
 
-              {/* 4. Staff Clock-In Grace Period & Working Hours */}
+              {/* 4. Staff Clock-In & Clock-Out Grace Periods & Working Hours */}
               <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-semibold">
-                  Staff Gate Hours & Clock-In Grace Period
+                  Staff Gate Hours &amp; Punctuality Grace Periods
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Working hours and arrival grace window. Scans after scheduled start plus grace period are classified as Late.
+                  Working hours and arrival/departure grace windows. Scans after scheduled start or end plus grace period are classified as Late on Arrival or Late on Leave.
                 </p>
-                <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   <div>
-                    <label className="text-[10px] text-muted-foreground block mb-0.5">Start</label>
+                    <label htmlFor="staff-expected-start" className="text-[10px] text-muted-foreground block mb-0.5">Start</label>
                     <Input
+                      id="staff-expected-start"
                       type="text"
                       placeholder="09:00"
                       value={expectedStartTime}
@@ -791,8 +821,9 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-muted-foreground block mb-0.5">End</label>
+                    <label htmlFor="staff-expected-end" className="text-[10px] text-muted-foreground block mb-0.5">End</label>
                     <Input
+                      id="staff-expected-end"
                       type="text"
                       placeholder="17:00"
                       value={expectedEndTime}
@@ -801,13 +832,26 @@ export function PoliciesTab({ policies, onRefresh }: PoliciesTabProps) {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-muted-foreground block mb-0.5">Grace (min)</label>
+                    <label htmlFor="staff-in-grace" className="text-[10px] text-muted-foreground block mb-0.5">Clock-In Grace (min)</label>
                     <Input
+                      id="staff-in-grace"
                       type="number"
                       min={0}
                       max={180}
                       value={staffGraceMinutes}
                       onChange={(e) => setStaffGraceMinutes(Number(e.target.value))}
+                      className="h-8 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-out-grace" className="text-[10px] text-muted-foreground block mb-0.5">Clock-Out Grace (min)</label>
+                    <Input
+                      id="staff-out-grace"
+                      type="number"
+                      min={0}
+                      max={180}
+                      value={staffClockOutGraceMinutes}
+                      onChange={(e) => setStaffClockOutGraceMinutes(Number(e.target.value))}
                       className="h-8 bg-white text-xs"
                     />
                   </div>

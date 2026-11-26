@@ -20,12 +20,15 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
   const [pin, setPin] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
 
   if (!isOpen) return null;
 
+  const isLocked = Boolean(lockedUntilMs && lockedUntilMs > Date.now());
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pin || pin.length < 4) return;
+    if (!pin || pin.length < 6 || isLocked) return;
 
     setIsVerifying(true);
     setError(null);
@@ -36,15 +39,24 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
         if (result && result.success) {
           setIsVerifying(false);
           setPin('');
+          setLockedUntilMs(null);
           onSuccess?.();
           onClose();
           return;
         }
+        if (result?.locked && typeof result?.remainingLockMs === 'number') {
+          setLockedUntilMs(Date.now() + result.remainingLockMs);
+        }
+        throw new Error(result?.reason || 'Invalid Administrator PIN');
       }
       throw new Error('Invalid Administrator PIN');
     } catch (err) {
       setIsVerifying(false);
-      setError(err instanceof Error ? err.message : 'Invalid Administrator PIN');
+      const msg = err instanceof Error ? err.message : 'Invalid Administrator PIN';
+      if (/locked/i.test(msg) && !lockedUntilMs) {
+        setLockedUntilMs(Date.now() + 15 * 60 * 1000);
+      }
+      setError(msg);
     }
   };
 
@@ -64,7 +76,7 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
           </div>
           <h3 className="text-lg font-bold tracking-tight">Kiosk Maintenance Exit</h3>
           <p className="text-xs text-slate-400 mt-1">
-            Enter the authorized Administrator PIN to exit fullscreen kiosk mode.
+            Enter the 6–8 digit Gate Terminal Exit Code to exit fullscreen kiosk mode.
           </p>
         </div>
 
@@ -78,7 +90,7 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-emerald-400" /> Administrator PIN
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400" /> Gate Exit Code
             </label>
             <Input
               type="password"
@@ -92,6 +104,7 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
               placeholder="••••••"
               className="font-mono text-center text-xl tracking-widest bg-slate-950 border-slate-800 focus:border-amber-500 h-11"
               autoFocus
+              disabled={isLocked}
               required
             />
           </div>
@@ -107,7 +120,7 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
             </Button>
             <Button
               type="submit"
-              disabled={isVerifying || pin.length < 4}
+              disabled={isVerifying || isLocked || pin.length < 6}
               className="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-medium flex items-center justify-center gap-1.5"
             >
               {isVerifying ? (

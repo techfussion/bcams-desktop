@@ -25,6 +25,7 @@ import {
   mockSyncState, mockDashboardStats, mockFingerEnrollments,
 } from '@/mocks/data';
 import { FINGER_POSITIONS } from '@/types';
+import { computeDepartmentLevels, getDepartmentLevels } from '@/lib/department-levels';
 
 const delay = (ms: number = 200) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -242,10 +243,26 @@ export const mockApi: BcamsApi = {
 
   async createDepartment(department: Partial<Department>) {
     await delay(150);
+    const derivedLevels =
+      typeof department.finalLevel === 'number'
+        ? computeDepartmentLevels(department.finalLevel)
+        : Array.isArray(department.levels)
+        ? department.levels
+        : [];
+    if (derivedLevels.length === 0) {
+      throw new Error('Department finalLevel / levels must be configured (100 to 900 in steps of 100).');
+    }
+    const finalLevel =
+      typeof department.finalLevel === 'number'
+        ? department.finalLevel
+        : derivedLevels[derivedLevels.length - 1];
     const newDept: Department = {
       id: `dept-${Date.now().toString(36)}`,
       name: department.name || 'New Department',
       code: department.code || 'ND',
+      finalLevel,
+      levels: derivedLevels,
+      hasConfiguredLevels: true,
       studentCount: 0,
       lecturerCount: 0,
       staffCount: 0,
@@ -260,9 +277,40 @@ export const mockApi: BcamsApi = {
     await delay(100);
     const idx = departmentsStore.findIndex(d => d.id === id);
     if (idx === -1) throw new Error(`Department ${id} not found`);
+    const existing = departmentsStore[idx];
+    let nextFinalLevel = existing.finalLevel;
+    let nextLevels = getDepartmentLevels(existing);
+    if (updates.finalLevel !== undefined || updates.levels !== undefined) {
+      const targetLevels =
+        typeof updates.finalLevel === 'number'
+          ? computeDepartmentLevels(updates.finalLevel)
+          : updates.levels || [];
+      if (targetLevels.length === 0) {
+        throw new Error('Department levels cannot be empty.');
+      }
+      const removed = nextLevels.filter((l) => !targetLevels.includes(l));
+      if (removed.length > 0) {
+        const studentInUse = studentsStore.some(
+          (s) => s.departmentId === id && removed.includes(s.currentLevel || s.level),
+        );
+        const courseInUse = coursesStore.some(
+          (c) => c.departmentId === id && c.level != null && removed.includes(Number(c.level)),
+        );
+        if (studentInUse || courseInUse) {
+          throw new Error(
+            `Cannot remove level(s) ${removed.join(', ')} while students or offerings use them.`,
+          );
+        }
+      }
+      nextLevels = targetLevels;
+      nextFinalLevel = targetLevels[targetLevels.length - 1];
+    }
     departmentsStore[idx] = {
-      ...departmentsStore[idx],
+      ...existing,
       ...updates,
+      finalLevel: nextFinalLevel,
+      levels: nextLevels,
+      hasConfiguredLevels: nextLevels.length > 0,
     };
     return departmentsStore[idx];
   },
@@ -425,12 +473,25 @@ export const mockApi: BcamsApi = {
 
   async createCourse(course: Partial<Course>) {
     await delay(150);
+    const deptId = course.departmentId || 'dept-cs';
+    const dept = departmentsStore.find((d) => d.id === deptId);
+    if (dept && course.level !== undefined && course.level !== null) {
+      const allowedLevels = getDepartmentLevels(dept);
+      if (allowedLevels.length === 0) {
+        throw new Error(`Department '${dept.name}' has no academic levels configured.`);
+      }
+      if (!allowedLevels.includes(Number(course.level))) {
+        throw new Error(
+          `Course level ${course.level} is not configured for department '${dept.name}' (${allowedLevels.join(', ')}).`,
+        );
+      }
+    }
     const newCourse: Course = {
       id: `crs-${Date.now().toString(36)}`,
       code: course.code || 'NEW 101',
       title: course.title || 'Untitled Course',
-      departmentId: course.departmentId || 'dept-cs',
-      departmentName: course.departmentName || 'Computer Science',
+      departmentId: deptId,
+      departmentName: course.departmentName || dept?.name || 'Computer Science',
       creditUnits: course.creditUnits || 3,
       isGeneral: course.isGeneral || false,
       level: course.level || 100,
@@ -539,6 +600,27 @@ export const mockApi: BcamsApi = {
       const level = Number(record.level || 100);
       const semester = Number(record.semester || 1);
 
+      const targetDept = departmentsStore.find((d) => d.id === deptId);
+      if (targetDept && !isGeneral) {
+        const deptLevels = getDepartmentLevels(targetDept);
+        if (deptLevels.length === 0) {
+          errors.push({
+            row,
+            identifier: code,
+            reason: `Department "${targetDept.name}" has no academic levels configured.`,
+          });
+          continue;
+        }
+        if (!deptLevels.includes(level)) {
+          errors.push({
+            row,
+            identifier: code,
+            reason: `Level ${level} is not configured for department "${targetDept.name}" (allowed: ${deptLevels.join(', ')}).`,
+          });
+          continue;
+        }
+      }
+
       const newCourse: Course = {
         id: `crs-${code.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`,
         code,
@@ -616,6 +698,20 @@ export const mockApi: BcamsApi = {
 
   async createStudent(student: Partial<Student>) {
     await delay(200);
+    const deptId = student.departmentId || 'dept-cs';
+    const dept = departmentsStore.find((d) => d.id === deptId);
+    const targetLevel = student.currentLevel || student.level || 100;
+    if (dept) {
+      const allowedLevels = getDepartmentLevels(dept);
+      if (allowedLevels.length === 0) {
+        throw new Error(`Department '${dept.name}' has no academic levels configured.`);
+      }
+      if (!allowedLevels.includes(Number(targetLevel))) {
+        throw new Error(
+          `Student level ${targetLevel} is not configured for department '${dept.name}' (${allowedLevels.join(', ')}).`,
+        );
+      }
+    }
     const newStudent: Student = {
       id: `stu-${Date.now().toString(36)}`,
       matricNumber: student.matricNumber || `CS/${new Date().getFullYear()}/${Math.floor(100 + Math.random() * 900)}`,
@@ -628,10 +724,10 @@ export const mockApi: BcamsApi = {
       biometricStatus: 'not_enrolled',
       enrolledFingers: 0,
       lifecycleStatus: 'active',
-      currentLevel: student.currentLevel || 100,
+      currentLevel: targetLevel,
       currentProgramme: student.currentProgramme || 'B.Sc. Computer Science',
       currentSession: student.currentSession || '2026/2027',
-      level: student.currentLevel || 100,
+      level: targetLevel,
       programme: student.currentProgramme || 'B.Sc. Computer Science',
       academicSession: student.currentSession || '2026/2027',
       status: 'active',
@@ -851,119 +947,6 @@ export const mockApi: BcamsApi = {
     return result.sort((a, b) => (b.sequence || 0) - (a.sequence || 0));
   },
 
-  async recordProgression(data: { studentId: string; outcome: string; remarks?: string }) {
-    return this.createAcademicEnrollment(data);
-  },
-
-  async createAcademicEnrollment(enrollment: Partial<AcademicEnrollment> | any) {
-    await delay(150);
-    const student = studentsStore.find(s => s.id === enrollment.studentId);
-    const activeSession = '2026/2027';
-
-    let nextLevel = enrollment.level || student?.currentLevel || student?.level || 100;
-    let newStatus: any = 'active';
-    let closedStatus: any = 'completed';
-    let closedOutcome = 'PROMOTED';
-    let isGraduating = false;
-
-    if (enrollment.outcome) {
-      const outcomeNorm = String(enrollment.outcome).toLowerCase();
-      const currLvl = student?.currentLevel || student?.level || 100;
-      const finalLvl = 400;
-
-      // Rejection check: reject if current active session is active session
-      const currentActive = academicEnrollmentsStore.find(ae => ae.studentId === enrollment.studentId && ae.status === 'active');
-      if (currentActive && currentActive.academicSession === activeSession) {
-        throw new Error('already enrolled in this session');
-      }
-
-      if (outcomeNorm === 'promote' || outcomeNorm === 'promoted') {
-        if (currLvl >= finalLvl) {
-          nextLevel = currLvl;
-          isGraduating = true;
-          closedStatus = 'completed';
-          closedOutcome = 'GRADUATED';
-          newStatus = 'completed';
-        } else {
-          nextLevel = currLvl + 100;
-          closedStatus = 'completed';
-          closedOutcome = 'PROMOTED';
-        }
-      } else if (outcomeNorm === 'repeat' || outcomeNorm === 'repeated') {
-        nextLevel = currLvl;
-        closedStatus = 'repeating';
-        closedOutcome = 'REPEATED';
-      } else if (outcomeNorm === 'graduated' || outcomeNorm === 'graduate') {
-        nextLevel = currLvl;
-        isGraduating = true;
-        closedStatus = 'completed';
-        closedOutcome = 'GRADUATED';
-        newStatus = 'completed';
-      }
-    }
-
-    // Close previous active enrollments (at most one active enrollment)
-    for (const ae of academicEnrollmentsStore) {
-      if (ae.studentId === enrollment.studentId && ae.status === 'active') {
-        ae.status = closedStatus;
-        ae.outcome = closedOutcome;
-        if (enrollment.remarks) ae.remarks = enrollment.remarks;
-        ae.updatedAt = new Date().toISOString();
-      }
-    }
-
-    const newEnrollment: AcademicEnrollment = {
-      id: `ae-${Date.now().toString(36)}`,
-      studentId: enrollment.studentId || '',
-      studentName: student?.fullName || enrollment.studentName || '',
-      matricNumber: student?.matricNumber || enrollment.matricNumber || '',
-      academicSession: enrollment.academicSession || activeSession,
-      departmentId: student?.departmentId || enrollment.departmentId || 'dept-cs',
-      departmentName: student?.departmentName || enrollment.departmentName || 'Computer Science',
-      programme: student?.currentProgramme || student?.programme || enrollment.programme || 'B.Sc. Computer Science',
-      level: nextLevel,
-      status: isGraduating ? 'completed' : newStatus,
-      outcome: isGraduating ? 'GRADUATED' : null,
-      remarks: enrollment.remarks || null,
-      enrolledCourses: enrollment.enrolledCourses || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    academicEnrollmentsStore.unshift(newEnrollment);
-
-    // Update student's denormalized current fields
-    const sIdx = studentsStore.findIndex(s => s.id === newEnrollment.studentId);
-    if (sIdx >= 0) {
-      studentsStore[sIdx] = {
-        ...studentsStore[sIdx],
-        currentLevel: nextLevel,
-        currentSession: newEnrollment.academicSession,
-        level: nextLevel,
-        status: isGraduating ? 'graduated' : 'active',
-        academicSession: newEnrollment.academicSession,
-        updatedAt: new Date().toISOString(),
-      };
-    }
-
-    const studentEnrollments = academicEnrollmentsStore.filter(ae => ae.studentId === newEnrollment.studentId);
-    newEnrollment.sequence = studentEnrollments.length;
-
-    return newEnrollment;
-  },
-
-  async updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment> {
-    await delay(100);
-    const idx = academicEnrollmentsStore.findIndex(ae => ae.id === id);
-    if (idx === -1) throw new Error(`Academic enrollment ${id} not found`);
-    academicEnrollmentsStore[idx] = {
-      ...academicEnrollmentsStore[idx],
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    };
-    return academicEnrollmentsStore[idx];
-  },
-
   // ─── Academic Sessions & Bulk Progression ───────────────────────────────────
 
   async getAcademicSessions(): Promise<AcademicSession[]> {
@@ -1103,6 +1086,8 @@ export const mockApi: BcamsApi = {
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
+          previousLevel: currentLvl,
+          newLevel: targetLvl,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
@@ -1122,6 +1107,8 @@ export const mockApi: BcamsApi = {
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
+          previousLevel: currentLvl,
+          newLevel: targetLvl,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
@@ -1142,6 +1129,8 @@ export const mockApi: BcamsApi = {
           matricNumber: s.matricNumber,
           departmentId: s.departmentId,
           departmentName: s.departmentName,
+          previousLevel: currentLvl,
+          newLevel: targetLvl,
           currentLevel: currentLvl,
           currentSession: currentSess,
           targetLevel: targetLvl,
@@ -1227,6 +1216,9 @@ export const mockApi: BcamsApi = {
           }
         }
 
+        const resolvedTargetLevel =
+          item.newLevel ?? item.targetLevel ?? student.level ?? student.currentLevel ?? 100;
+
         // 2. Append new enrollment for target session
         const newEnrollment: AcademicEnrollment = {
           id: `ae-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1237,7 +1229,7 @@ export const mockApi: BcamsApi = {
           departmentId: student.departmentId,
           departmentName: student.departmentName,
           programme: student.currentProgramme || student.programme || 'Undergraduate',
-          level: item.targetLevel,
+          level: resolvedTargetLevel,
           semester: 1,
           status: isGraduating ? 'completed' : 'active',
           enrolledCourses: student.courseEnrollments || [],
@@ -1249,8 +1241,8 @@ export const mockApi: BcamsApi = {
         // 3. Update student's core record
         studentsStore[studentIndex] = {
           ...student,
-          currentLevel: item.targetLevel,
-          level: item.targetLevel,
+          currentLevel: resolvedTargetLevel,
+          level: resolvedTargetLevel,
           status: isGraduating ? 'graduated' : 'active',
           currentSession: resolvedToName,
           academicSession: resolvedToName,
@@ -1931,7 +1923,28 @@ export const mockApi: BcamsApi = {
     }
 
     if (filters?.punctuality && filters.punctuality !== 'all') {
-      records = records.filter(r => r.clockIn?.punctuality === filters.punctuality);
+      records = records.filter((r) => {
+        if (filters.punctuality === 'on-time') {
+          return r.clockIn?.punctuality === 'on-time' && r.clockOut?.punctuality !== 'late-leave';
+        }
+        if (filters.punctuality === 'late-arrival') {
+          return r.clockIn?.punctuality === 'late-arrival' || r.clockIn?.punctuality === 'late';
+        }
+        if (filters.punctuality === 'late-leave') {
+          return r.clockOut?.punctuality === 'late-leave';
+        }
+        if (filters.punctuality === 'late') {
+          return (
+            r.clockIn?.punctuality === 'late-arrival' ||
+            r.clockIn?.punctuality === 'late' ||
+            r.clockOut?.punctuality === 'late-leave'
+          );
+        }
+        return (
+          r.clockIn?.punctuality === filters.punctuality ||
+          r.clockOut?.punctuality === filters.punctuality
+        );
+      });
     }
 
     return records;
@@ -2379,6 +2392,8 @@ export const mockApi: BcamsApi = {
         appVersion: '1.0.0',
         lastHeartbeat: new Date().toISOString(),
         status: 'ENROLLED' as const,
+        hasExitCode: false,
+        exitCodeVersion: 0,
       },
       {
         id: 'dev-002',
@@ -2389,6 +2404,8 @@ export const mockApi: BcamsApi = {
         appVersion: '1.0.0',
         lastHeartbeat: new Date().toISOString(),
         status: 'PENDING' as const,
+        hasExitCode: false,
+        exitCodeVersion: 0,
       },
     ];
   },
@@ -2418,6 +2435,50 @@ export const mockApi: BcamsApi = {
   async revokeDevice(deviceId: string, reason?: string) {
     await delay(50);
     return { success: true, deviceId, status: 'REVOKED', reason };
+  },
+
+  async setDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string } = {},
+  ) {
+    await delay(50);
+    const mode = body.mode === 'generate' ? 'generate' : 'manual';
+    if (mode === 'manual') {
+      const code = (body.exitCode || '').trim();
+      if (!/^\d{6,8}$/.test(code)) {
+        throw new Error('Exit code must be strictly 6 to 8 digits');
+      }
+      if (/^(\d)\1+$/.test(code)) {
+        throw new Error('Weak exit code rejected');
+      }
+    }
+    return {
+      deviceId,
+      humanDeviceId: 'GT-MAIN-01',
+      hasExitCode: true,
+      exitCodeVersion: 1,
+      exitCodeSetAt: new Date().toISOString(),
+      generatedCode: mode === 'generate' ? '83920471' : undefined,
+    };
+  },
+
+  async rotateDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string } = {},
+  ) {
+    const res = await this.setDeviceExitCode(deviceId, body);
+    return { ...res, exitCodeVersion: 2 };
+  },
+
+  async clearDeviceExitCode(deviceId: string) {
+    await delay(50);
+    return {
+      deviceId,
+      humanDeviceId: 'GT-MAIN-01',
+      hasExitCode: false,
+      exitCodeVersion: 3,
+      exitCodeSetAt: null,
+    };
   },
 
   async getFlaggedEvents() {

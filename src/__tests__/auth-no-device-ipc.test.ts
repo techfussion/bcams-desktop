@@ -144,6 +144,7 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       'gate:clock': [{ payload: { type: 'IN' } }],
       'kiosk:exit': ['1234'],
       'clipboard:writeText': ['sample clipboard text'],
+      'print:document': [{ title: 'Test Print' }],
     };
 
     for (const channel of publicAndUserChannels) {

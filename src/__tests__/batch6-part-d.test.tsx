@@ -228,26 +228,13 @@ describe('BCAMS Batch 6 Part D — Registry Import Scoping, Term Enrollments & P
     await waitFor(() => {
       expect(screen.getByText('Enrolled Courses (1)')).toBeTruthy();
     });
-    // Close Course Enrolment modal before opening Progression modal
+    // Close Course Enrolment modal cleanly
     fireEvent.click(screen.getAllByRole('button', { name: /Close/i })[0]);
 
-    // D3: Open Academic Progression modal and verify target studentId call + ordered 1, 2, 3 sequence
-    fireEvent.click(screen.getByTitle('Academic Progression'));
-    await waitFor(() => {
-      expect(enrollSpy).toHaveBeenCalledWith('stu-1');
-      expect(screen.getByText('2025/2026')).toBeTruthy();
-      expect(screen.getByText('2026/2027')).toBeTruthy();
-      expect(screen.getAllByText('2027/2028').length).toBeGreaterThanOrEqual(1);
-    });
-
-    // Verify chronological sequence rows 1 -> 2 -> 3 appear in order
-    const html = document.body.innerHTML;
-    const idx1 = html.indexOf('2025/2026');
-    const idx2 = html.indexOf('2026/2027');
-    const idx3 = html.indexOf('2027/2028');
-    expect(idx1).toBeGreaterThan(-1);
-    expect(idx1).toBeLessThan(idx2);
-    expect(idx2).toBeLessThan(idx3);
+    // Individual Academic Progression action & modal are removed (C1), while read-only enrollment history query stays intact
+    expect(screen.queryByTitle('Academic Progression')).toBeNull();
+    const enrollments = await api.getAcademicEnrollments('stu-1');
+    expect(enrollments.map((e: any) => e.sequence)).toEqual([3, 2, 1]);
   });
 });
 

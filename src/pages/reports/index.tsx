@@ -17,6 +17,7 @@ import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { useToast } from '@/hooks';
 import { generateCSV, downloadCSV, printTable } from '@/domain';
 import { isSuperAdmin, isHOD, isLecturer } from '@/lib/permissions';
+import { getScopedAvailableLevels } from '@/lib/department-levels';
 import type { CourseOffering, Department } from '@/types';
 import { HodSignatureModal } from './hod-signature-modal';
 import { ClearancePassesDialog } from './clearance-passes-dialog';
@@ -255,13 +256,29 @@ export function ReportsPage() {
     loadReport();
   }, [loadReport]);
 
-  const availableLevels = useMemo(() => {
-    const set = new Set<number>([100, 200, 300, 400, 500]);
-    reportRows.forEach((r) => {
-      if (r.level) set.add(r.level);
-    });
-    return Array.from(set).sort((a, b) => a - b);
-  }, [reportRows]);
+  const scopedDeptForMain = isHodUser ? user?.departmentId : selectedDept;
+  const availableLevels = useMemo(
+    () => getScopedAvailableLevels(departments, scopedDeptForMain),
+    [departments, scopedDeptForMain],
+  );
+
+  const scopedDeptForModal = isHodUser ? user?.departmentId : modalDept;
+  const modalAvailableLevels = useMemo(
+    () => getScopedAvailableLevels(departments, scopedDeptForModal),
+    [departments, scopedDeptForModal],
+  );
+
+  useEffect(() => {
+    if (levelFilter !== 'all' && availableLevels.length > 0 && !availableLevels.includes(Number(levelFilter))) {
+      setLevelFilter('all');
+    }
+  }, [availableLevels, levelFilter]);
+
+  useEffect(() => {
+    if (modalLevel !== 'all' && modalAvailableLevels.length > 0 && !modalAvailableLevels.includes(Number(modalLevel))) {
+      setModalLevel('all');
+    }
+  }, [modalAvailableLevels, modalLevel]);
 
   const requiredThreshold = useMemo(() => {
     if (currentOffering && reportRows.length > 0) {
@@ -368,7 +385,7 @@ export function ReportsPage() {
     return 'NOT QUALIFIED';
   };
 
-  const handleExecuteModalAction = () => {
+  const handleExecuteModalAction = async () => {
     if (modalExportData.length === 0) {
       toast.warning('No student records match the selected export parameters.');
       return;
@@ -392,7 +409,7 @@ export function ReportsPage() {
       downloadCSV(csv, `BCAMS_Exam_Clearance_${courseLabel}_${modalSession}_Level_${modalLevel}`);
       toast.success(`Exported ${modalExportData.length} clearance records to CSV`);
     } else {
-      printTable<StudentEligibilityReport>(
+      const printRes = await printTable<StudentEligibilityReport>(
         `University Examination Clearance Roster — ${courseLabel}`,
         modalExportData,
         [
@@ -410,7 +427,11 @@ export function ReportsPage() {
           date: new Date().toLocaleDateString(),
         },
       );
-      toast.success('Roster sent to print queue');
+      if (printRes?.success) {
+        toast.success('Roster sent to print queue');
+      } else if (printRes && !printRes.cancelled) {
+        toast.error(printRes.reason || 'Unable to open system print dialog.');
+      }
     }
 
     setIsConfigModalOpen(false);
@@ -671,9 +692,13 @@ export function ReportsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Levels</SelectItem>
-                  {availableLevels.map((lvl) => (
-                    <SelectItem key={lvl} value={String(lvl)}>{lvl}L</SelectItem>
-                  ))}
+                  {availableLevels.length === 0 ? (
+                    <SelectItem value="__none__" disabled>No levels configured</SelectItem>
+                  ) : (
+                    availableLevels.map((lvl) => (
+                      <SelectItem key={lvl} value={String(lvl)}>{lvl}L</SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -784,9 +809,13 @@ export function ReportsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Levels</SelectItem>
-                    {availableLevels.map((lvl) => (
-                      <SelectItem key={lvl} value={String(lvl)}>{lvl}L</SelectItem>
-                    ))}
+                    {modalAvailableLevels.length === 0 ? (
+                      <SelectItem value="__none__" disabled>No levels configured</SelectItem>
+                    ) : (
+                      modalAvailableLevels.map((lvl) => (
+                        <SelectItem key={lvl} value={String(lvl)}>{lvl}L</SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>

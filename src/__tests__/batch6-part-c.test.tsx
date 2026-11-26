@@ -240,7 +240,8 @@ describe('BCAMS Batch 6 Part C — Accounts, Access Codes, Usernames & Audit Vie
     await waitFor(() => {
       expect(screen.getByText('AUTH_LOGIN_SUCCESS')).toBeTruthy();
       expect(screen.getByText('Oakmont Lab')).toBeTruthy();
-      expect(screen.getByText('Showing 1 of 65 records')).toBeTruthy();
+      expect(screen.getByText(/Showing/i)).toBeTruthy();
+      expect(screen.getByText('65')).toBeTruthy();
     });
     expect(screen.queryByText('No records found')).toBeNull();
   });

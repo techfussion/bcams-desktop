@@ -19,7 +19,7 @@ interface ScanFeedback {
   staffId: string;
   department: string;
   type: 'clock_in' | 'clock_out';
-  punctuality?: 'on-time' | 'late';
+  punctuality?: 'on-time' | 'late' | 'late-arrival' | 'late-leave';
   timestamp: string;
   message: string;
   ignored?: boolean;
@@ -70,6 +70,12 @@ export function GateAttendancePage() {
   const [leaseExpired, setLeaseExpired] = useState<boolean>(false);
   const [leaseRemainingMs, setLeaseRemainingMs] = useState<number>(7 * 24 * 3600 * 1000);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [hasExitCode, setHasExitCode] = useState<boolean>(true);
+  const [gatePolicy, setGatePolicy] = useState<{
+    hours?: { start?: string; end?: string };
+    clockInGraceMinutes?: number;
+    clockOutGraceMinutes?: number;
+  } | null>(null);
 
   // Local turnstile activity feed (today's valid scans processed at this terminal)
   const [recentTerminalScans, setRecentTerminalScans] = useState<ClockEvent[]>([]);
@@ -91,6 +97,8 @@ export function GateAttendancePage() {
           if (state.leaseExpired !== undefined) setLeaseExpired(state.leaseExpired);
           if (state.leaseRemainingMs !== undefined) setLeaseRemainingMs(state.leaseRemainingMs);
           if (state.pendingEventsCount !== undefined) setPendingQueueCount(state.pendingEventsCount);
+          if (state.hasExitCode !== undefined) setHasExitCode(Boolean(state.hasExitCode));
+          if (state.gatePolicy) setGatePolicy(state.gatePolicy);
         }
       }
 
@@ -121,7 +129,7 @@ export function GateAttendancePage() {
   }, [refreshTerminalState]);
 
   const handleCaptureGateScan = useCallback(async () => {
-    if (isScanning) return;
+    if (isScanning || !hasExitCode) return;
     setIsScanning(true);
 
     try {
@@ -137,7 +145,6 @@ export function GateAttendancePage() {
       const res = await (window as any).bcamsDesktop.gate.clock({
         probeMinutiae: (scan as any).probeMinutiae || 'minutiae-probe-sample',
         qualityScore: (scan as any).qualityScore !== undefined ? (scan as any).qualityScore : 95,
-        personId: (scan as any).personId || undefined,
         scannerSerial: (scan as any).scannerSerial || 'ZK-OPTICAL-SENSOR',
       });
 
@@ -173,13 +180,15 @@ export function GateAttendancePage() {
       }
 
       // 5. Handle Valid Clock-In / Clock-Out
-      const punctuality = res.provisionalPunctuality === 'on_time'
-        ? 'on-time'
-        : res.provisionalPunctuality === 'late'
-          ? 'late'
-          : undefined;
-
       const clockType = (res.clockType || 'IN').toLowerCase() === 'in' ? 'clock_in' : 'clock_out';
+      const punctuality: ScanFeedback['punctuality'] =
+        res.provisionalPunctuality === 'on_time'
+          ? 'on-time'
+          : res.provisionalPunctuality === 'late_leave'
+            ? 'late-leave'
+            : res.provisionalPunctuality === 'late' || res.provisionalPunctuality === 'late_arrival'
+              ? (clockType === 'clock_out' ? 'late-leave' : 'late-arrival')
+              : undefined;
 
       const clockEvent: ClockEvent = {
         id: res.eventId || `gate-${Date.now().toString(36)}`,
@@ -224,10 +233,17 @@ export function GateAttendancePage() {
   }, [isScanning, refreshTerminalState]);
 
   // Presentation-only helpers
-  const punctualityPill = (p: 'on-time' | 'late') =>
+  const punctualityPill = (p: NonNullable<ScanFeedback['punctuality']>) =>
     `shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${p === 'on-time' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-rose-700'
     }`;
-  const punctualityLabel = (p: 'on-time' | 'late') => (p === 'on-time' ? 'On time' : 'Late');
+  const punctualityLabel = (p: NonNullable<ScanFeedback['punctuality']>) =>
+    p === 'on-time'
+      ? 'On time'
+      : p === 'late-arrival'
+        ? 'Late on Arrival'
+        : p === 'late-leave'
+          ? 'Late on Leave'
+          : 'Late';
 
   const clockText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const dateText = now.toLocaleDateString(undefined, {
@@ -320,6 +336,22 @@ export function GateAttendancePage() {
       </header>
 
       <main className="relative flex flex-1 flex-col items-center gap-7 px-10 pb-10 pt-2">
+        {/* Unconfigured Exit Code Block (F3) */}
+        {!hasExitCode && (
+          <div
+            role="alert"
+            className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
+          >
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>
+                <strong>Exit code not configured.</strong> Contact your Super Administrator to set a
+                Gate Exit Code before operating this terminal.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Lease Expiry Banner (Decision O2) */}
         {leaseExpired && (
           <div className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
@@ -381,7 +413,7 @@ export function GateAttendancePage() {
           <Button
             size="lg"
             onClick={handleCaptureGateScan}
-            disabled={isScanning}
+            disabled={isScanning || !hasExitCode}
             className="h-[52px] gap-2.5 rounded-[10px] bg-primary px-7 text-sm font-semibold text-white hover:bg-primary-600 disabled:bg-slate-200 disabled:text-slate-500"
           >
             <Fingerprint className="h-5 w-5" />
@@ -390,7 +422,11 @@ export function GateAttendancePage() {
 
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <Clock className="h-3.5 w-3.5" />
-            <span>Standard hours 9:00 AM – 5:00 PM · 60 minute arrival grace</span>
+            <span>
+              Standard hours {gatePolicy?.hours?.start || '09:00'} – {gatePolicy?.hours?.end || '17:00'} ·{' '}
+              {gatePolicy?.clockInGraceMinutes ?? 60}m arrival grace ·{' '}
+              {gatePolicy?.clockOutGraceMinutes ?? 60}m departure grace
+            </span>
           </div>
         </div>
 

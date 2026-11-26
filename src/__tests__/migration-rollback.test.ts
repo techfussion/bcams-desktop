@@ -36,10 +36,11 @@ describe('Database Migration Rollback & Backup Verification (C2.3)', () => {
   });
 
   it('rolls back database state if a migration step fails', () => {
-    // 1. Setup clean DB at version 1
+    // 1. Setup clean DB at latest migration version (v2 after Batch 8 F3 exit-code migration)
     const db = new Database(dbPath);
     runMigrations(db, dbPath);
-    expect(getCurrentVersion(db)).toBe(1);
+    const baselineVersion = getCurrentVersion(db);
+    expect(baselineVersion).toBe(2);
 
     // Insert a record into existing table
     db.prepare("INSERT INTO queue_diagnostics (id, component, level, message, created_at) VALUES ('diag-init', 'core', 'INFO', 'initial-state', '2026-10-30T12:00:00Z')").run();
@@ -47,7 +48,7 @@ describe('Database Migration Rollback & Backup Verification (C2.3)', () => {
 
     // 2. Register a faulty migration in MIGRATIONS list for test
     const faultyMigration = {
-      version: 2,
+      version: baselineVersion + 1,
       description: 'Faulty migration that throws an error mid-flight',
       up: (dbInstance: any) => {
         dbInstance.prepare('CREATE TABLE test_temp (id INT)').run();
@@ -62,9 +63,9 @@ describe('Database Migration Rollback & Backup Verification (C2.3)', () => {
     expect(() => runMigrations(db2, dbPath)).toThrow(/Fatal SQL syntax failure/);
     db2.close();
 
-    // 4. Verify rollback: DB file is at version 1, test_temp does NOT exist, and initial record is intact
+    // 4. Verify rollback: DB file is back at baselineVersion, test_temp does NOT exist, and initial record is intact
     const dbRecovered = new Database(dbPath);
-    expect(getCurrentVersion(dbRecovered)).toBe(1);
+    expect(getCurrentVersion(dbRecovered)).toBe(baselineVersion);
 
     const tables = dbRecovered
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name = 'test_temp'")

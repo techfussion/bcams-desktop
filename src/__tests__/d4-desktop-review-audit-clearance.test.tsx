@@ -395,7 +395,7 @@ describe('D4 — Desktop Review Queue, Audit Viewer, Fleet Health, Academic & Cl
       });
 
       // Execute progression
-      const executeBtn = screen.getByRole('button', { name: /Execute Institution-Wide Progression/i });
+      const executeBtn = screen.getByRole('button', { name: /^Execute Progression$/i });
       fireEvent.click(executeBtn);
 
       await waitFor(() => {

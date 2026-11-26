@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useAcademicSessionStore } from '@/stores/academic-session-store';
 import { useToast } from '@/hooks';
 import { isSuperAdmin, isHOD, isLecturer, canManageCourses } from '@/lib/permissions';
+import { getDepartmentLevels, getScopedAvailableLevels } from '@/lib/department-levels';
 import { generateCSV, downloadCSV } from '@/domain';
 import { BulkImportDialog } from '@/components/common/bulk-import-dialog';
 import type { Course, Department, Lecturer } from '@/types';
@@ -208,6 +209,33 @@ export function CoursesPage() {
   };
 
   const isLecturerUser = user?.role === 'lecturer';
+
+  const scopedDeptForFilter = user?.role === 'hod' ? user.departmentId : deptFilter;
+  const availableFilterLevels = useMemo(
+    () => getScopedAvailableLevels(departments, scopedDeptForFilter),
+    [departments, scopedDeptForFilter],
+  );
+  const availableExportLevels = useMemo(
+    () => getScopedAvailableLevels(departments, user?.role === 'hod' ? user.departmentId : exportDept),
+    [departments, user?.role, user?.departmentId, exportDept],
+  );
+  const editCourseLevels = useMemo(() => {
+    if (!courseToEdit) return [];
+    const dept = departments.find((d) => d.id === courseToEdit.departmentId);
+    return getDepartmentLevels(dept);
+  }, [departments, courseToEdit]);
+
+  useEffect(() => {
+    if (levelFilter !== 'all' && availableFilterLevels.length > 0 && !availableFilterLevels.includes(Number(levelFilter))) {
+      setLevelFilter('all');
+    }
+  }, [availableFilterLevels, levelFilter]);
+
+  useEffect(() => {
+    if (exportLevel !== 'all' && availableExportLevels.length > 0 && !availableExportLevels.includes(Number(exportLevel))) {
+      setExportLevel('all');
+    }
+  }, [availableExportLevels, exportLevel]);
 
   // Filtered dataset (Lecturer view displays only assigned courses directly without filter controls)
   const filteredCourses = useMemo(() => {
@@ -580,11 +608,13 @@ export function CoursesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">All Levels</SelectItem>
-                    <SelectItem value="100" className="text-xs">100L</SelectItem>
-                    <SelectItem value="200" className="text-xs">200L</SelectItem>
-                    <SelectItem value="300" className="text-xs">300L</SelectItem>
-                    <SelectItem value="400" className="text-xs">400L</SelectItem>
-                    <SelectItem value="500" className="text-xs">500L</SelectItem>
+                    {availableFilterLevels.length === 0 ? (
+                      <SelectItem value="__none__" disabled className="text-xs">No levels configured</SelectItem>
+                    ) : (
+                      availableFilterLevels.map((lvl) => (
+                        <SelectItem key={lvl} value={String(lvl)} className="text-xs">{lvl}L</SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -666,16 +696,18 @@ export function CoursesPage() {
 
               <div className="space-y-1">
                 <label className="font-semibold text-foreground">Level</label>
-                <Select value={editLevel} onValueChange={setEditLevel}>
+                <Select
+                  value={editLevel}
+                  onValueChange={setEditLevel}
+                  disabled={editCourseLevels.length === 0}
+                >
                   <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
+                    <SelectValue placeholder={editCourseLevels.length === 0 ? 'Unconfigured' : 'Select level'} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="100" className="text-xs">100L</SelectItem>
-                    <SelectItem value="200" className="text-xs">200L</SelectItem>
-                    <SelectItem value="300" className="text-xs">300L</SelectItem>
-                    <SelectItem value="400" className="text-xs">400L</SelectItem>
-                    <SelectItem value="500" className="text-xs">500L</SelectItem>
+                    {editCourseLevels.map((lvl) => (
+                      <SelectItem key={lvl} value={String(lvl)} className="text-xs">{lvl}L</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -922,11 +954,13 @@ export function CoursesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">All Levels</SelectItem>
-                    <SelectItem value="100" className="text-xs">100L</SelectItem>
-                    <SelectItem value="200" className="text-xs">200L</SelectItem>
-                    <SelectItem value="300" className="text-xs">300L</SelectItem>
-                    <SelectItem value="400" className="text-xs">400L</SelectItem>
-                    <SelectItem value="500" className="text-xs">500L</SelectItem>
+                    {availableExportLevels.length === 0 ? (
+                      <SelectItem value="__none__" disabled className="text-xs">No levels configured</SelectItem>
+                    ) : (
+                      availableExportLevels.map((lvl) => (
+                        <SelectItem key={lvl} value={String(lvl)} className="text-xs">{lvl}L</SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>

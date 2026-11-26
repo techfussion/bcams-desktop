@@ -36,7 +36,7 @@ import { copyToClipboard } from '@/lib/clipboard';
 import {
   Laptop, Monitor, Plus, RefreshCw, Search,
   CheckCircle2, AlertTriangle, PowerOff, Copy, Check,
-  Fingerprint, Clock, Loader2,
+  Fingerprint, Clock, Loader2, KeyRound,
 } from 'lucide-react';
 
 interface DeviceRecord {
@@ -47,9 +47,33 @@ interface DeviceRecord {
   scannerSerial?: string;
   appVersion?: string;
   lastHeartbeat?: string;
-  status: 'ENROLLED' | 'PENDING' | 'SUSPENDED' | 'REVOKED';
+  status: 'ENROLLED' | 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'REVOKED';
   publicKeyFingerprint?: string;
   createdAt?: string;
+  hasExitCode?: boolean;
+  exitCodeVersion?: number;
+  exitCodeSetAt?: string | null;
+}
+
+function validateGateExitCodeClient(raw: string): string | null {
+  const code = raw.trim();
+  if (!/^\d{6,8}$/.test(code)) {
+    return 'Exit code must be strictly 6 to 8 digits.';
+  }
+  if (/^(\d)\1+$/.test(code)) {
+    return 'Exit code cannot repeat a single digit.';
+  }
+  let asc = true;
+  let desc = true;
+  for (let i = 1; i < code.length; i++) {
+    const diff = Number(code[i]) - Number(code[i - 1]);
+    if (diff !== 1) asc = false;
+    if (diff !== -1) desc = false;
+  }
+  if (asc || desc) {
+    return 'Exit code cannot use sequential digits (e.g. 123456 or 654321).';
+  }
+  return null;
 }
 
 export function DeviceConsolePage() {
@@ -82,9 +106,26 @@ export function DeviceConsolePage() {
   const [gateExitPin, setGateExitPin] = useState('');
   const [gatePinError, setGatePinError] = useState<string | null>(null);
 
-  // Step-Up Modal for Critical Revocation
+  // Step-Up Modal for Critical Operations (Revocation & Gate Exit Code)
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [deviceToRevoke, setDeviceToRevoke] = useState<DeviceRecord | null>(null);
+  const [pendingStepUpAction, setPendingStepUpAction] = useState<{
+    title: string;
+    run: () => Promise<void>;
+  } | null>(null);
+
+  // Gate Exit Code Set / Rotate / Clear Modal (F2)
+  const [exitCodeTarget, setExitCodeTarget] = useState<DeviceRecord | null>(null);
+  const [exitCodeMode, setExitCodeMode] = useState<'manual' | 'generate'>('manual');
+  const [exitCodeInput, setExitCodeInput] = useState('');
+  const [exitCodeFormError, setExitCodeFormError] = useState<string | null>(null);
+  const [isSavingExitCode, setIsSavingExitCode] = useState(false);
+  const [oneTimeGeneratedCode, setOneTimeGeneratedCode] = useState<{
+    code: string;
+    version: number;
+    humanDeviceId: string;
+  } | null>(null);
+  const [copiedOneTimeCode, setCopiedOneTimeCode] = useState(false);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -205,12 +246,19 @@ export function DeviceConsolePage() {
   const initiateRevoke = (device: DeviceRecord) => {
     if (isOffline) return;
     setDeviceToRevoke(device);
+    setPendingStepUpAction(null);
     setStepUpOpen(true);
   };
 
-  const handleRevokeConfirmed = async () => {
-    if (!deviceToRevoke) return;
+  const handleStepUpConfirmed = async () => {
     setStepUpOpen(false);
+    if (pendingStepUpAction) {
+      const action = pendingStepUpAction;
+      setPendingStepUpAction(null);
+      await action.run();
+      return;
+    }
+    if (!deviceToRevoke) return;
     const target = deviceToRevoke;
     setDeviceToRevoke(null);
     setActiveActionId(target.id);
@@ -232,6 +280,101 @@ export function DeviceConsolePage() {
     } finally {
       setActiveActionId(null);
     }
+  };
+
+  const openExitCodeModal = (device: DeviceRecord) => {
+    setExitCodeTarget(device);
+    setExitCodeMode('manual');
+    setExitCodeInput('');
+    setExitCodeFormError(null);
+    setOneTimeGeneratedCode(null);
+    setCopiedOneTimeCode(false);
+  };
+
+  const closeExitCodeModal = () => {
+    // Zero sensitive one-time exit code from component state immediately on close
+    setOneTimeGeneratedCode(null);
+    setExitCodeInput('');
+    setExitCodeFormError(null);
+    setExitCodeTarget(null);
+  };
+
+  const handleExitCodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!exitCodeTarget || isOffline) return;
+    if (exitCodeMode === 'manual') {
+      const errMsg = validateGateExitCodeClient(exitCodeInput);
+      if (errMsg) {
+        setExitCodeFormError(errMsg);
+        return;
+      }
+    }
+    const target = exitCodeTarget;
+    const isRotate = Boolean(target.hasExitCode);
+    const mode = exitCodeMode;
+    const code = exitCodeInput.trim();
+    setDeviceToRevoke(null);
+    setPendingStepUpAction({
+      title: `${isRotate ? 'Rotate' : 'Set'} Gate Exit Code: ${target.humanDeviceId}`,
+      run: async () => {
+        setIsSavingExitCode(true);
+        setExitCodeFormError(null);
+        try {
+          const payload = mode === 'generate' ? { mode: 'generate' as const } : { mode: 'manual' as const, exitCode: code };
+          const res = isRotate
+            ? await api.rotateDeviceExitCode(target.id, payload)
+            : await api.setDeviceExitCode(target.id, payload);
+          setExitCodeInput('');
+          if (res?.generatedCode) {
+            setOneTimeGeneratedCode({
+              code: res.generatedCode,
+              version: res.exitCodeVersion ?? 1,
+              humanDeviceId: target.humanDeviceId,
+            });
+          } else {
+            closeExitCodeModal();
+          }
+          toast({
+            title: isRotate ? 'Exit Code Rotated' : 'Exit Code Configured',
+            description: `${target.humanDeviceId} exit code updated (v${res?.exitCodeVersion ?? 1}).`,
+            variant: 'success',
+          });
+          await loadData();
+        } catch (err: any) {
+          setExitCodeFormError(err?.message || 'Failed to update Gate Exit Code.');
+        } finally {
+          setIsSavingExitCode(false);
+        }
+      },
+    });
+    setStepUpOpen(true);
+  };
+
+  const handleClearExitCode = () => {
+    if (!exitCodeTarget || isOffline) return;
+    const target = exitCodeTarget;
+    setDeviceToRevoke(null);
+    setPendingStepUpAction({
+      title: `Clear Gate Exit Code: ${target.humanDeviceId}`,
+      run: async () => {
+        setIsSavingExitCode(true);
+        try {
+          await api.clearDeviceExitCode(target.id);
+          closeExitCodeModal();
+          toast({
+            title: 'Exit Code Cleared',
+            description: `${target.humanDeviceId} cannot operate Gate Mode until a new exit code is set.`,
+            variant: 'warning',
+          });
+          await loadData();
+        } catch (err: any) {
+          setExitCodeFormError(err?.message || 'Failed to clear Gate Exit Code.');
+        } finally {
+          setIsSavingExitCode(false);
+        }
+      },
+    });
+    setStepUpOpen(true);
   };
 
   const filteredDevices = devices.filter((d) => {
@@ -370,9 +513,22 @@ export function DeviceConsolePage() {
                           )}
                         </td>
                         <td className="py-3.5 px-4">
-                          <Badge variant="outline" className="text-[10px] font-mono">
-                            {device.deviceRole}
-                          </Badge>
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge variant="outline" className="text-[10px] font-mono">
+                              {device.deviceRole}
+                            </Badge>
+                            {device.deviceRole === 'GATE_TERMINAL' && (
+                              <span
+                                className={`text-[10px] font-medium ${
+                                  device.hasExitCode ? 'text-emerald-700' : 'text-amber-700'
+                                }`}
+                              >
+                                {device.hasExitCode
+                                  ? `Exit Code v${device.exitCodeVersion ?? 1}`
+                                  : 'Exit Code: Not set'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 text-muted-foreground">
                           {device.assignedLocation || 'Unassigned'}
@@ -396,7 +552,7 @@ export function DeviceConsolePage() {
                         <td className="py-3.5 px-4">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              device.status === 'ENROLLED'
+                              device.status === 'ENROLLED' || device.status === 'ACTIVE'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : device.status === 'PENDING'
                                 ? 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -405,7 +561,9 @@ export function DeviceConsolePage() {
                                 : 'bg-rose-50 text-rose-700 border border-rose-200'
                             }`}
                           >
-                            {device.status === 'ENROLLED' && <CheckCircle2 className="w-3 h-3" />}
+                            {(device.status === 'ENROLLED' || device.status === 'ACTIVE') && (
+                              <CheckCircle2 className="w-3 h-3" />
+                            )}
                             {device.status === 'PENDING' && <AlertTriangle className="w-3 h-3" />}
                             {device.status === 'SUSPENDED' && <Clock className="w-3 h-3" />}
                             {device.status === 'REVOKED' && <PowerOff className="w-3 h-3" />}
@@ -414,6 +572,18 @@ export function DeviceConsolePage() {
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {device.deviceRole === 'GATE_TERMINAL' && device.status !== 'REVOKED' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openExitCodeModal(device)}
+                                disabled={isActing || isOffline}
+                                className="h-7 text-[11px] px-2 gap-1"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                {device.hasExitCode ? 'Rotate Exit Code' : 'Set Exit Code'}
+                              </Button>
+                            )}
                             {device.status === 'PENDING' && (
                               <Button
                                 size="sm"
@@ -424,7 +594,7 @@ export function DeviceConsolePage() {
                                 {isActing ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Approve'}
                               </Button>
                             )}
-                            {device.status === 'ENROLLED' && (
+                            {(device.status === 'ENROLLED' || device.status === 'ACTIVE') && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -622,18 +792,158 @@ export function DeviceConsolePage() {
         </DialogContent>
       </Dialog>
 
-      {/* Step-Up Re-Authentication Modal for Critical Device Revocation */}
+      {/* Gate Terminal Exit Code Management Dialog (Set / Rotate / Generate / Clear) */}
+      <Dialog open={Boolean(exitCodeTarget)} onOpenChange={(open) => !open && closeExitCodeModal()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {oneTimeGeneratedCode
+                ? 'One-Time Gate Exit Code Generated'
+                : exitCodeTarget?.hasExitCode
+                  ? `Rotate Gate Exit Code — ${exitCodeTarget?.humanDeviceId}`
+                  : `Set Gate Exit Code — ${exitCodeTarget?.humanDeviceId}`}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {oneTimeGeneratedCode
+                ? 'Copy and store this code securely now. It is never stored in plaintext and will not be shown again.'
+                : 'Super Administrators may set a custom 6–8 digit exit code or generate a strong one-time code synced to the Gate Terminal.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {oneTimeGeneratedCode ? (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-center space-y-1.5">
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-800">
+                  Exit Code (Version v{oneTimeGeneratedCode.version})
+                </span>
+                <div className="text-2xl font-mono font-bold tracking-widest text-slate-900 select-all">
+                  {oneTimeGeneratedCode.code}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(oneTimeGeneratedCode.code);
+                    if (ok) {
+                      setCopiedOneTimeCode(true);
+                      setTimeout(() => setCopiedOneTimeCode(false), 2000);
+                    }
+                  }}
+                >
+                  {copiedOneTimeCode ? <Check className="w-3.5 h-3.5 mr-1.5" /> : <Copy className="w-3.5 h-3.5 mr-1.5" />}
+                  {copiedOneTimeCode ? 'Copied' : 'Copy Exit Code'}
+                </Button>
+                <Button type="button" onClick={closeExitCodeModal}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleExitCodeSubmit} className="space-y-4 py-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={exitCodeMode === 'manual' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    setExitCodeMode('manual');
+                    setExitCodeFormError(null);
+                  }}
+                >
+                  Enter 6–8 Digit Code
+                </Button>
+                <Button
+                  type="button"
+                  variant={exitCodeMode === 'generate' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    setExitCodeMode('generate');
+                    setExitCodeFormError(null);
+                  }}
+                >
+                  Generate One-Time Code
+                </Button>
+              </div>
+
+              {exitCodeMode === 'manual' ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="gate-exit-code-input" className="text-xs font-medium text-foreground">
+                    Gate Exit Code (6–8 digits) *
+                  </label>
+                  <Input
+                    id="gate-exit-code-input"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="Enter 6 to 8 digits"
+                    value={exitCodeInput}
+                    onChange={(e) => {
+                      setExitCodeInput(e.target.value.replace(/\D/g, ''));
+                      if (exitCodeFormError) setExitCodeFormError(null);
+                    }}
+                    className="font-mono text-center tracking-widest text-lg h-10"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Repeated digits (e.g. 111111) and sequential runs (e.g. 123456) are rejected.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  A cryptographically random 8-digit exit code will be generated, hashed with Argon2id, and displayed once.
+                </div>
+              )}
+
+              {exitCodeFormError && <p className="text-xs text-destructive">{exitCodeFormError}</p>}
+
+              <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <div>
+                  {exitCodeTarget?.hasExitCode && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={handleClearExitCode}
+                      disabled={isSavingExitCode}
+                    >
+                      Clear Exit Code
+                    </Button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" onClick={closeExitCodeModal}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSavingExitCode || (exitCodeMode === 'manual' && exitCodeInput.length < 6)}
+                  >
+                    {isSavingExitCode ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                    {exitCodeTarget?.hasExitCode ? 'Rotate Exit Code' : 'Save Exit Code'}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Step-Up Re-Authentication Modal for Critical Device Operations */}
       <StepUpModal
         isOpen={stepUpOpen}
         actionTitle={
-          deviceToRevoke
-            ? `Revoke Edge Device: ${deviceToRevoke.humanDeviceId}`
-            : 'Revoke Device'
+          pendingStepUpAction
+            ? pendingStepUpAction.title
+            : deviceToRevoke
+              ? `Revoke Edge Device: ${deviceToRevoke.humanDeviceId}`
+              : 'Authorize Device Action'
         }
-        onSuccess={handleRevokeConfirmed}
+        onSuccess={handleStepUpConfirmed}
         onCancel={() => {
           setStepUpOpen(false);
           setDeviceToRevoke(null);
+          setPendingStepUpAction(null);
         }}
       />
     </div>

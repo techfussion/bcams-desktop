@@ -171,6 +171,25 @@ const MIGRATIONS = [
       `).run();
     },
   },
+  {
+    version: 2,
+    description: 'Add Gate Terminal exit code hash, salt, version, and lockout columns to device_identity',
+    up: (db) => {
+      const cols = db.prepare(`PRAGMA table_info('device_identity')`).all();
+      const existing = new Set((cols || []).map((c) => c.name));
+      const addIfMissing = (colName, defSql) => {
+        if (!existing.has(colName)) {
+          db.prepare(`ALTER TABLE device_identity ADD COLUMN ${colName} ${defSql}`).run();
+        }
+      };
+      addIfMissing('exit_code_hash', 'TEXT');
+      addIfMissing('exit_code_salt', 'TEXT');
+      addIfMissing('exit_code_version', 'INTEGER NOT NULL DEFAULT 0');
+      addIfMissing('exit_code_set_at', 'TEXT');
+      addIfMissing('exit_code_failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
+      addIfMissing('exit_code_locked_until', 'TEXT');
+    },
+  },
 ];
 
 /**

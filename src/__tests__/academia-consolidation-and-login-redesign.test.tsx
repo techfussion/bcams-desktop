@@ -124,6 +124,8 @@ describe('BCAMS — Academia Consolidation, Institutional Policies, Geofence Cal
         name: 'Electrical Engineering',
         code: 'EEE',
         faculty: 'Engineering',
+        finalLevel: 500,
+        levels: [100, 200, 300, 400, 500],
         studentCount: 0,
         lecturerCount: 0,
         courseCount: 0,

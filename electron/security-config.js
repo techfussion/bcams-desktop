@@ -156,6 +156,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'gate:clock',
   'gate:getTerminalState',
   'clipboard:writeText',
+  'print:document',
 ]);
 
 /**
@@ -190,6 +191,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'auth:hasSession': CHANNEL_CLASSES.PUBLIC,
   'auth:getLeaseStatus': CHANNEL_CLASSES.PUBLIC,
   'clipboard:writeText': CHANNEL_CLASSES.PUBLIC,
+  'print:document': CHANNEL_CLASSES.PUBLIC,
 
   // User channels (valid user session, no device required)
   'auth:setAccessToken': CHANNEL_CLASSES.USER,
@@ -307,6 +309,9 @@ const IPC_SCHEMAS = {
       const opts = args && args[0] ? args[0] : {};
       if (typeof opts !== 'object' || opts === null || Array.isArray(opts)) {
         return { valid: false, error: 'Invalid options for scanner:startCapture' };
+      }
+      if (Object.prototype.hasOwnProperty.call(opts, 'studentPersonId')) {
+        return { valid: false, error: 'Unauthorized field studentPersonId for scanner:startCapture.' };
       }
       if (args && args.length > 1) {
         return { valid: false, error: 'Unexpected extra arguments for scanner:startCapture.' };
@@ -593,6 +598,9 @@ const IPC_SCHEMAS = {
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         return { valid: false, error: 'Invalid payload for gate:clock: must be object.' };
       }
+      if (Object.prototype.hasOwnProperty.call(payload, 'personId')) {
+        return { valid: false, error: 'Unauthorized field personId for gate:clock.' };
+      }
       if (args && args.length > 1) {
         return { valid: false, error: 'Unexpected extra arguments for gate:clock.' };
       }
@@ -612,6 +620,38 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Clipboard text exceeds maximum allowable size (50,000 characters).' };
       }
       return { valid: true, data: text };
+    },
+  },
+
+  // Print
+  'print:document': {
+    validate: (args) => {
+      if (!args || args.length === 0 || args[0] === undefined) {
+        return { valid: true, data: {} };
+      }
+      const payload = args[0];
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { valid: false, error: 'Invalid payload for print:document: must be an object.' };
+      }
+      if (args.length > 1) {
+        return { valid: false, error: 'Unexpected extra arguments for print:document.' };
+      }
+      if (payload.html !== undefined && typeof payload.html !== 'string') {
+        return { valid: false, error: 'Invalid print html: must be string.' };
+      }
+      if (payload.pdfBase64 !== undefined && typeof payload.pdfBase64 !== 'string') {
+        return { valid: false, error: 'Invalid print pdfBase64: must be string.' };
+      }
+      if (payload.title !== undefined && typeof payload.title !== 'string') {
+        return { valid: false, error: 'Invalid print title: must be string.' };
+      }
+      if (
+        (payload.html && payload.html.length > 10 * 1024 * 1024) ||
+        (payload.pdfBase64 && payload.pdfBase64.length > 15 * 1024 * 1024)
+      ) {
+        return { valid: false, error: 'Print document exceeds maximum allowable size.' };
+      }
+      return { valid: true, data: payload };
     },
   },
 };

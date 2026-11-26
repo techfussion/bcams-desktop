@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/api';
+import { printPdfBlob } from '@/lib/print';
 import type { ClearancePass, CourseOffering } from '@/types';
 import { useToast } from '@/hooks';
 import {
@@ -180,16 +181,6 @@ export function ClearancePassesDialog({
     }
   };
 
-  const triggerPdfDownload = (blob: Blob, filename: string) => {
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
-
   // Single-student Print
   const handlePrintSinglePass = async (pass: ClearancePass) => {
     if (pass.status !== 'APPROVED') {
@@ -200,8 +191,16 @@ export function ClearancePassesDialog({
     try {
       const pdfBlob = await api.printClearancePass(pass.id);
       const safeMatric = pass.matricNumber.replace(/[^a-zA-Z0-9]/g, '_');
-      triggerPdfDownload(pdfBlob, `Clearance_Pass_${activeOffering?.courseCode || pass.courseCode || 'Course'}_${safeMatric}.pdf`);
-      toast.success(`Prepared clearance pass PDF for ${pass.studentName}.`);
+      const res = await printPdfBlob(
+        pdfBlob,
+        `Clearance_Pass_${activeOffering?.courseCode || pass.courseCode || 'Course'}_${safeMatric}.pdf`,
+        `Clearance Pass — ${pass.studentName}`,
+      );
+      if (res.success) {
+        toast.success(`Prepared clearance pass print for ${pass.studentName}.`);
+      } else if (!res.cancelled) {
+        toast.error(res.reason || 'Failed to print clearance pass.');
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to print clearance pass PDF.');
     } finally {
@@ -226,8 +225,16 @@ export function ClearancePassesDialog({
         approvedIds.length === 1 && typeof api.printClearancePass === 'function'
           ? await api.printClearancePass(approvedIds[0])
           : await api.printClearanceBatch({ passIds: approvedIds });
-      triggerPdfDownload(pdfBlob, `Clearance_Passes_${activeOffering?.courseCode || 'Batch'}.pdf`);
-      toast.success(`Generated print PDF for ${approvedIds.length} clearance ${approvedIds.length === 1 ? 'pass' : 'passes'}.`);
+      const res = await printPdfBlob(
+        pdfBlob,
+        `Clearance_Passes_${activeOffering?.courseCode || 'Batch'}.pdf`,
+        `Clearance Passes — ${activeOffering?.courseCode || 'Batch'}`,
+      );
+      if (res.success) {
+        toast.success(`Sent ${approvedIds.length} clearance ${approvedIds.length === 1 ? 'pass' : 'passes'} to print.`);
+      } else if (!res.cancelled) {
+        toast.error(res.reason || 'Failed to print clearance passes.');
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to generate batch print PDF.');
     } finally {

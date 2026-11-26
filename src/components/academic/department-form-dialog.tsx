@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ALLOWED_FINAL_LEVEL_OPTIONS, computeDepartmentLevels } from '@/lib/department-levels';
 import type { Department } from '@/types';
 
 const departmentSchema = z.object({
@@ -25,6 +27,10 @@ const departmentSchema = z.object({
     .max(8, 'Department code must not exceed 8 characters')
     .regex(/^[A-Z0-9]+$/i, 'Department code must be alphanumeric'),
   faculty: z.string().min(3, 'Faculty name is required'),
+  finalLevel: z.number({
+    required_error: 'Please select configured levels / final level for this department',
+    invalid_type_error: 'Please select configured levels / final level for this department',
+  }).int().min(100).max(900),
 });
 
 interface DepartmentFormDialogProps {
@@ -41,6 +47,7 @@ export function DepartmentFormDialog({
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [faculty, setFaculty] = useState('Faculty of Computing & Informatics');
+  const [finalLevel, setFinalLevel] = useState<string>('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -50,17 +57,24 @@ export function DepartmentFormDialog({
     setIsSubmitting(true);
 
     try {
+      const parsedFinalLevel = finalLevel ? Number(finalLevel) : undefined;
       const validated = departmentSchema.parse({
         name,
         code: code.trim().toUpperCase(),
         faculty,
+        finalLevel: parsedFinalLevel,
       });
+
+      const levels = computeDepartmentLevels(validated.finalLevel);
 
       const newDept: Department = {
         id: `dept-${validated.code.toLowerCase()}`,
         name: validated.name,
         code: validated.code,
         faculty: validated.faculty,
+        finalLevel: validated.finalLevel,
+        levels,
+        hasConfiguredLevels: true,
         studentCount: 0,
         lecturerCount: 0,
         staffCount: 0,
@@ -70,6 +84,7 @@ export function DepartmentFormDialog({
       onSubmit(newDept);
       setName('');
       setCode('');
+      setFinalLevel('');
       onOpenChange(false);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -153,6 +168,46 @@ export function DepartmentFormDialog({
                   </p>
                 )}
               </div>
+            </div>
+
+            <div>
+              <label className="font-medium text-foreground block mb-1">
+                Final Graduation Level *
+              </label>
+              <Select
+                value={finalLevel}
+                onValueChange={(v) => {
+                  setFinalLevel(v);
+                  if (errors.finalLevel) {
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.finalLevel;
+                      return next;
+                    });
+                  }
+                }}
+              >
+                <SelectTrigger className={errors.finalLevel ? 'border-destructive' : ''}>
+                  <SelectValue placeholder="Select final level (100L – 900L)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALLOWED_FINAL_LEVEL_OPTIONS.map((lvl) => (
+                    <SelectItem key={lvl} value={String(lvl)}>
+                      {lvl} Level (100L – {lvl}L)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {finalLevel && (
+                <p className="text-muted-foreground text-[11px] mt-1">
+                  Configured levels: {computeDepartmentLevels(Number(finalLevel)).map((l) => `${l}L`).join(', ')}
+                </p>
+              )}
+              {errors.finalLevel && (
+                <p className="text-destructive text-[11px] mt-1 flex items-center gap-1">
+                  {errors.finalLevel}
+                </p>
+              )}
             </div>
           </div>
 

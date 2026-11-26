@@ -25,6 +25,7 @@ const policySchema = z.object({
   thresholdPercentage: z.number().min(50).max(100).optional(),
   geofenceRadius: z.number().min(20).max(1000).optional(),
   graceMinutes: z.number().min(0).max(180).optional(),
+  clockOutGraceMinutes: z.number().min(0).max(180).optional(),
 });
 
 interface PolicyFormDialogProps {
@@ -48,6 +49,7 @@ export function PolicyFormDialog({
   const [threshold, setThreshold] = useState<number>(75);
   const [geofenceRadius, setGeofenceRadius] = useState<number>(200);
   const [graceMinutes, setGraceMinutes] = useState<number>(60);
+  const [clockOutGraceMinutes, setClockOutGraceMinutes] = useState<number>(60);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -63,6 +65,7 @@ export function PolicyFormDialog({
         thresholdPercentage: type === 'attendance_threshold' ? threshold : undefined,
         geofenceRadius: type === 'geofence_radius' ? geofenceRadius : undefined,
         graceMinutes: (type === 'punctuality_hours' || type === 'staff_gate_hours') ? graceMinutes : undefined,
+        clockOutGraceMinutes: (type === 'punctuality_hours' || type === 'staff_gate_hours') ? clockOutGraceMinutes : undefined,
       });
 
       let scopeName: string | undefined;
@@ -82,6 +85,7 @@ export function PolicyFormDialog({
           expectedStart: '09:00',
           expectedEnd: '17:00',
           graceMinutes,
+          clockOutGraceMinutes,
         };
       }
 
@@ -263,22 +267,42 @@ export function PolicyFormDialog({
             )}
 
             {(type === 'punctuality_hours' || type === 'staff_gate_hours') && (
-              <div>
-                <label className="font-medium text-foreground block mb-1">
-                  Grace Period Window (minutes)
-                </label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={graceMinutes}
-                    onChange={(e) => setGraceMinutes(Number(e.target.value))}
-                    className="w-32"
-                  />
-                  <span className="text-muted-foreground text-xs">
-                    (Window after scheduled start before student is marked Late)
-                  </span>
+              <div className="space-y-3">
+                <div>
+                  <label className="font-medium text-foreground block mb-1">
+                    Clock-In Grace Period (minutes)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={180}
+                      value={graceMinutes}
+                      onChange={(e) => setGraceMinutes(Number(e.target.value))}
+                      className="w-32"
+                    />
+                    <span className="text-muted-foreground text-xs">
+                      (Window after scheduled start before marked Late on Arrival)
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <label className="font-medium text-foreground block mb-1">
+                    Clock-Out Grace Period (minutes)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={180}
+                      value={clockOutGraceMinutes}
+                      onChange={(e) => setClockOutGraceMinutes(Number(e.target.value))}
+                      className="w-32"
+                    />
+                    <span className="text-muted-foreground text-xs">
+                      (Window after scheduled end before marked Late on Leave)
+                    </span>
+                  </div>
                 </div>
               </div>
             )}

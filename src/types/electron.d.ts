@@ -100,6 +100,15 @@ export interface BcamsDesktopBridge {
     writeText: (text: string) => Promise<{ success: boolean }>;
   };
 
+  // Print Bridge
+  print?: {
+    document: (payload?: { html?: string; pdfBase64?: string; title?: string }) => Promise<{
+      success: boolean;
+      cancelled?: boolean;
+      reason?: string;
+    }>;
+  };
+
   // Encrypted Local DB Bridge
   db?: {
     getOutboxStatus?: () => Promise<any>;

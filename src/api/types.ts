@@ -80,11 +80,8 @@ export interface BcamsApi {
   bulkImportStudents(records: any[]): Promise<{ importedCount: number; updatedEnrollments: number; skippedCount?: number; skippedDuplicates?: number; errors: any[] }>;
   assignSessionCapturer(studentId: string, assign: boolean): Promise<SessionCapturerResult>;
 
-  // Academic Enrollments & Progression
+  // Academic Enrollments (Read-only history)
   getAcademicEnrollments(studentId?: string, departmentId?: string): Promise<AcademicEnrollment[]>;
-  createAcademicEnrollment(enrollment: Partial<AcademicEnrollment>): Promise<AcademicEnrollment>;
-  recordProgression(data: { studentId: string; outcome: string; remarks?: string }): Promise<AcademicEnrollment>;
-  updateAcademicEnrollment(id: string, updates: Partial<AcademicEnrollment>): Promise<AcademicEnrollment>;
 
   // Academic Sessions & Bulk Progression
   getAcademicSessions(): Promise<AcademicSession[]>;
@@ -193,6 +190,35 @@ export interface BcamsApi {
   approveDevice(deviceId: string, body?: { exitPin?: string }): Promise<any>;
   suspendDevice(deviceId: string, reason?: string): Promise<any>;
   revokeDevice(deviceId: string, reason?: string): Promise<any>;
+  setDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string }
+  ): Promise<{
+    deviceId: string;
+    humanDeviceId: string;
+    hasExitCode: boolean;
+    exitCodeVersion: number;
+    exitCodeSetAt: string;
+    generatedCode?: string;
+  }>;
+  rotateDeviceExitCode(
+    deviceId: string,
+    body: { mode?: 'manual' | 'generate'; exitCode?: string }
+  ): Promise<{
+    deviceId: string;
+    humanDeviceId: string;
+    hasExitCode: boolean;
+    exitCodeVersion: number;
+    exitCodeSetAt: string;
+    generatedCode?: string;
+  }>;
+  clearDeviceExitCode(deviceId: string): Promise<{
+    deviceId: string;
+    humanDeviceId: string;
+    hasExitCode: boolean;
+    exitCodeVersion: number;
+    exitCodeSetAt: null;
+  }>;
 
   // Flagged-Event Review Queue
   getFlaggedEvents(filters?: { eventType?: string; issueType?: string; status?: string; departmentId?: string; page?: number; limit?: number }): Promise<{ entries: any[]; total: number }>;

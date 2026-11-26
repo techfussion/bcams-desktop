@@ -262,7 +262,7 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
 
       clockPort.nowWallClock = () => '2026-10-31T09:00:00.000Z';
       const res = await gateWorkflow.processGateScan({
-        personId: 'staff-expired-test',
+        probeMinutiae: 'probe-staff-expired-test',
         qualityScore: 90,
       });
 
@@ -316,6 +316,8 @@ describe('Part B: Local-First Workflows & Offline Gate Day Simulation', () => {
         templateCacheManager,
         deviceManager: mockDeviceManager as any,
         isOnline: () => isOnlineMock,
+        // Injectable test-only seam (never wired in Electron GUI/packaged runtime)
+        resolveStudentForTest: (req: any) => req.studentPersonId || null,
       });
 
       // Seed student in course offering

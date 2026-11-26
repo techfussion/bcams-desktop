@@ -268,6 +268,7 @@ export function CapturersTab({ students, departments, onRefresh }: CapturersTabP
                               fullName: student.fullName,
                               status: student.status || 'ACTIVE',
                               departmentId: student.departmentId,
+                              departmentName: (student as any).departmentName || (student as any).department?.name,
                             });
                             setIsIssueCodeOpen(true);
                           }}

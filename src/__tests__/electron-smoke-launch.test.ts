@@ -77,7 +77,8 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
     expect(proofData.chromiumVersion).toBe('152.0.7977.169');
     expect(proofData.nodeVersion).toBe('24.22.1');
     expect(proofData.url).toBe('app://app/index.html');
-    expect(proofData.preloadBridgeKeys.length).toBe(20);
+    expect(proofData.preloadBridgeKeys.length).toBe(22);
+    expect(proofData.preloadBridgeKeys).toContain('print');
 
     // Verify all individual check reports required by Item 2
     const checks = proofData.checks;

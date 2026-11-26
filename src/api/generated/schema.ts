@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/session-unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AuthController_sessionUnlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -111,6 +127,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["AuthController_revokeSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/codes/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AuthController_searchCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -315,11 +347,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description > **[PROVISIONAL]**: This endpoint manages biometric templates and rematching under Locked Decision L14. It is provisional pending human hardware verification on the physical ZKTeco scanner (Chunk C0.5 exit gate). Excluded from the v1 frozen API specification. */
+        get: operations["IdentityController_getPersonBiometrics"];
         put?: never;
         /** @description > **[PROVISIONAL]**: This endpoint manages biometric templates and rematching under Locked Decision L14. It is provisional pending human hardware verification on the physical ZKTeco scanner (Chunk C0.5 exit gate). Excluded from the v1 frozen API specification. */
         post: operations["IdentityController_enrollBiometrics"];
-        delete?: never;
+        /** @description > **[PROVISIONAL]**: This endpoint manages biometric templates and rematching under Locked Decision L14. It is provisional pending human hardware verification on the physical ZKTeco scanner (Chunk C0.5 exit gate). Excluded from the v1 frozen API specification. */
+        delete: operations["IdentityController_deletePersonBiometrics"];
         options?: never;
         head?: never;
         patch?: never;
@@ -421,6 +455,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/bulk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["StaffController_bulkImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff": {
         parameters: {
             query?: never;
@@ -479,6 +529,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["StaffController_linkStaffToLecturer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lecturers/bulk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LecturersController_bulkImport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -577,7 +643,8 @@ export interface paths {
         put?: never;
         /** @description > **[PROVISIONAL]**: This endpoint manages biometric templates and rematching under Locked Decision L14. It is provisional pending human hardware verification on the physical ZKTeco scanner (Chunk C0.5 exit gate). Excluded from the v1 frozen API specification. */
         post: operations["PeopleController_enrollBiometrics"];
-        delete?: never;
+        /** @description > **[PROVISIONAL]**: This endpoint manages biometric templates and rematching under Locked Decision L14. It is provisional pending human hardware verification on the physical ZKTeco scanner (Chunk C0.5 exit gate). Excluded from the v1 frozen API specification. */
+        delete: operations["PeopleController_deletePersonBiometrics"];
         options?: never;
         head?: never;
         patch?: never;
@@ -769,6 +836,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AdminUsersController_revokeSessions__admin_users__id__revoke_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminUsersController_unlockUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin-users/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminUsersController_unlockUser__admin_users__id__unlock"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1011,6 +1110,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["AuditController_getAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AuditController_getAuditLogs__audit_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1302,6 +1417,22 @@ export interface paths {
         put?: never;
         post: operations["AdminDeviceController_rebaselineDevice"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/devices/{id}/exit-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["AdminDeviceController_rotateExitCode"];
+        post: operations["AdminDeviceController_setExitCode"];
+        delete: operations["AdminDeviceController_clearExitCode"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1627,6 +1758,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/eligible-offerings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SessionGateController_getEligibleOfferings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/biometric-challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SessionGateController_requestBiometricChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/biometric-verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SessionGateController_verifyBiometricChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/authorize": {
         parameters: {
             query?: never;
@@ -1723,6 +1902,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/attendance/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SessionGateController_getAttendanceEvents__attendance_sessions__id_"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gate/scan": {
         parameters: {
             query?: never;
@@ -1733,6 +1928,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["SessionGateController_processGateScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gate/clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SessionGateController_processGateScan__gate_clock"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1771,6 +1982,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clock-records/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SessionGateController_listDailyClockRecords__clock_records_daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gate/records": {
         parameters: {
             query?: never;
@@ -1779,6 +2006,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["SessionGateController_listGateRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clock-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SessionGateController_listGateRecords__clock_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1907,7 +2150,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["PolicyController_listPolicies"];
-        put?: never;
+        put: operations["PolicyController_saveBatchPolicies"];
         post: operations["PolicyController_createPolicyVersion"];
         delete?: never;
         options?: never;
@@ -1924,6 +2167,22 @@ export interface paths {
         };
         get: operations["PolicyController_resolvePolicy"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/policies/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["PolicyController_saveBatchPolicies__policies_batch"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2308,7 +2567,55 @@ export interface paths {
         };
         get: operations["AcademicSessionsController_listEnrollments"];
         put?: never;
-        post: operations["AcademicSessionsController_createEnrollment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic-enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AcademicSessionsController_listEnrollments__academic_enrollments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/courses/bulk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_bulkImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bulk-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_bulkImport__bulk_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2469,6 +2776,22 @@ export interface paths {
         get: operations["CoursesController_getEligibleCoursesForStudent"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/courses/{id}/assign-lecturer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_assignLecturerToCourse"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2991,6 +3314,7 @@ export interface components {
     schemas: {
         LoginDto: Record<string, never>;
         RefreshTokenDto: Record<string, never>;
+        SessionUnlockDto: Record<string, never>;
         IssueCodeDto: Record<string, never>;
         BulkIssueCodeDto: Record<string, never>;
         RedeemCodeDto: Record<string, never>;
@@ -3011,8 +3335,10 @@ export interface components {
         UpdateUserStatusDto: Record<string, never>;
         BulkImportDto: Record<string, never>;
         CreateEnrollmentCodeDto: Record<string, never>;
+        ApproveDeviceDto: Record<string, never>;
         DeviceActionReasonDto: Record<string, never>;
         RebaselineDeviceDto: Record<string, never>;
+        SetDeviceExitCodeDto: Record<string, never>;
         DeviceEnrollmentSubmissionDto: Record<string, never>;
         IssueDeviceTokenDto: Record<string, never>;
         DeviceHeartbeatDto: Record<string, never>;
@@ -3024,9 +3350,12 @@ export interface components {
         TimeAnchorRequestDto: Record<string, never>;
         CheckInRequestDto: Record<string, never>;
         SyncBatchDto: Record<string, never>;
+        BiometricChallengeDto: Record<string, never>;
+        BiometricVerifyDto: Record<string, never>;
         CreateSessionDto: Record<string, never>;
         AuthorizeSessionDto: Record<string, never>;
         CloseSessionDto: Record<string, never>;
+        CloseSessionWithLecturerDto: Record<string, never>;
         GateScanDto: Record<string, never>;
         UpdateDeviceStatusDto: Record<string, never>;
         CreatePolicyDto: Record<string, never>;
@@ -3037,7 +3366,6 @@ export interface components {
         AssignHodDto: Record<string, never>;
         CreateAcademicSessionDto: Record<string, never>;
         UpdateAcademicSessionDto: Record<string, never>;
-        CreateAcademicEnrollmentDto: Record<string, never>;
         CreateCourseDto: Record<string, never>;
         UpdateCourseDto: Record<string, never>;
         CreateCourseOfferingDto: Record<string, never>;
@@ -3091,6 +3419,27 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RefreshTokenDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_sessionUnlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionUnlockDto"];
             };
         };
         responses: {
@@ -3177,6 +3526,31 @@ export interface operations {
             path: {
                 sessionId: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_searchCandidates: {
+        parameters: {
+            query: {
+                q: string;
+                role: string;
+                departmentId: string;
+                status: string;
+                onlyInvited: string;
+                page: string;
+                limit: string;
+            };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -3429,6 +3803,25 @@ export interface operations {
             };
         };
     };
+    IdentityController_getPersonBiometrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     IdentityController_enrollBiometrics: {
         parameters: {
             query?: never;
@@ -3445,6 +3838,25 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IdentityController_deletePersonBiometrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3475,6 +3887,7 @@ export interface operations {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
                 level: number;
                 status: string;
                 search: string;
@@ -3613,12 +4026,32 @@ export interface operations {
             };
         };
     };
+    StaffController_bulkImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     StaffController_listStaff: {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
                 staff_type: string;
+                staffType: string;
                 is_lecturer: boolean;
+                isLecturer: boolean;
                 search: string;
             };
             header?: never;
@@ -3738,10 +4171,28 @@ export interface operations {
             };
         };
     };
+    LecturersController_bulkImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     LecturersController_listLecturers: {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
                 search: string;
             };
             header?: never;
@@ -3819,6 +4270,7 @@ export interface operations {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
             };
             header?: never;
             path?: never;
@@ -3911,6 +4363,25 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PeopleController_deletePersonBiometrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4182,6 +4653,44 @@ export interface operations {
         };
     };
     AdminUsersController_revokeSessions__admin_users__id__revoke_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_unlockUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_unlockUser__admin_users__id__unlock: {
         parameters: {
             query?: never;
             header?: never;
@@ -4485,6 +4994,35 @@ export interface operations {
                 startDate: string;
                 endDate: string;
                 cursor: string;
+                page: string;
+                limit: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuditController_getAuditLogs__audit_logs: {
+        parameters: {
+            query: {
+                actor: string;
+                action: string;
+                entityType: string;
+                entityId: string;
+                outcome: string;
+                startDate: string;
+                endDate: string;
+                cursor: string;
+                page: string;
                 limit: string;
             };
             header?: never;
@@ -4789,7 +5327,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveDeviceDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -4880,6 +5422,71 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminDeviceController_rotateExitCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDeviceExitCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminDeviceController_setExitCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDeviceExitCodeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminDeviceController_clearExitCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5276,6 +5883,7 @@ export interface operations {
                 courseOfferingId: string;
                 offering_id: string;
                 departmentId: string;
+                status: string;
             };
             header?: never;
             path?: never;
@@ -5301,6 +5909,65 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateSessionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SessionGateController_getEligibleOfferings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SessionGateController_requestBiometricChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BiometricChallengeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SessionGateController_verifyBiometricChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BiometricVerifyDto"];
             };
         };
         responses: {
@@ -5386,7 +6053,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseSessionWithLecturerDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -5434,7 +6105,47 @@ export interface operations {
             };
         };
     };
+    SessionGateController_getAttendanceEvents__attendance_sessions__id_: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     SessionGateController_processGateScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GateScanDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SessionGateController_processGateScan__gate_clock: {
         parameters: {
             query?: never;
             header?: never;
@@ -5497,7 +6208,53 @@ export interface operations {
             };
         };
     };
+    SessionGateController_listDailyClockRecords__clock_records_daily: {
+        parameters: {
+            query: {
+                department_id: string;
+                departmentId: string;
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     SessionGateController_listGateRecords: {
+        parameters: {
+            query: {
+                department_id: string;
+                departmentId: string;
+                start_date: string;
+                startDate: string;
+                end_date: string;
+                endDate: string;
+                punctuality: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SessionGateController_listGateRecords__clock_records: {
         parameters: {
             query: {
                 department_id: string;
@@ -5676,6 +6433,23 @@ export interface operations {
             };
         };
     };
+    PolicyController_saveBatchPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     PolicyController_createPolicyVersion: {
         parameters: {
             query?: never;
@@ -5698,6 +6472,23 @@ export interface operations {
         };
     };
     PolicyController_resolvePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PolicyController_saveBatchPolicies__policies_batch: {
         parameters: {
             query?: never;
             header?: never;
@@ -6344,8 +7135,11 @@ export interface operations {
     AcademicSessionsController_listEnrollments: {
         parameters: {
             query: {
+                studentId: string;
                 student_id: string;
+                departmentId: string;
                 department_id: string;
+                academicSessionId: string;
                 academic_session_id: string;
             };
             header?: never;
@@ -6362,18 +7156,55 @@ export interface operations {
             };
         };
     };
-    AcademicSessionsController_createEnrollment: {
+    AcademicSessionsController_listEnrollments__academic_enrollments: {
+        parameters: {
+            query: {
+                studentId: string;
+                student_id: string;
+                departmentId: string;
+                department_id: string;
+                academicSessionId: string;
+                academic_session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CoursesController_bulkImport: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAcademicEnrollmentDto"];
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
+    };
+    CoursesController_bulkImport__bulk_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             201: {
                 headers: {
@@ -6387,7 +7218,10 @@ export interface operations {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
                 search: string;
+                academicSession: string;
+                session: string;
             };
             header?: never;
             path?: never;
@@ -6487,6 +7321,7 @@ export interface operations {
         parameters: {
             query: {
                 department_id: string;
+                departmentId: string;
                 course_id: string;
                 session_id: string;
             };
@@ -6690,6 +7525,25 @@ export interface operations {
             };
         };
     };
+    CoursesController_assignLecturerToCourse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     CoursesController_listCourseAssignments: {
         parameters: {
             query?: never;
@@ -6835,7 +7689,9 @@ export interface operations {
     };
     DashboardController_getDashboardStats: {
         parameters: {
-            query?: never;
+            query: {
+                academicSession: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

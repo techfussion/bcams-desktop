@@ -615,19 +615,21 @@ export function SessionsProgressionTab({
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {previewData.students.map((item) => {
-                      const isGraduating = item.action === 'GRADUATED';
+                      const isGraduating = item.action === 'GRADUATED' || item.targetStatus === 'GRADUATED' || item.newStatus === 'GRADUATED';
                       const isProgressed = item.action === 'PROGRESSED' || item.status === 'eligible';
                       const isEnrolled = item.action === 'SKIPPED_ALREADY_ENROLLED' || item.status === 'already_progressed';
+                      const fromLevel = item.previousLevel ?? item.currentLevel;
+                      const toLevel = item.newLevel ?? item.targetLevel;
 
                       return (
                         <tr key={item.studentId} className="hover:bg-slate-50">
                           <td className="py-2 px-3 font-medium text-foreground">{item.fullName || item.studentName}</td>
                           <td className="py-2 px-3 font-mono text-muted-foreground">{item.matricNumber}</td>
                           <td className="py-2 px-3">
-                            <span className="text-muted-foreground">{item.currentLevel}L</span>
+                            <span className="text-muted-foreground">{fromLevel !== undefined ? `${fromLevel}L` : '—'}</span>
                             <ArrowRight className="inline h-3 w-3 mx-1 text-muted-foreground" />
                             <span className={`font-semibold ${isGraduating ? 'text-blue-600' : 'text-emerald-600'}`}>
-                              {isGraduating ? 'Graduated' : `${item.targetLevel}L`}
+                              {isGraduating ? 'Graduated' : toLevel !== undefined ? `${toLevel}L` : '—'}
                             </span>
                           </td>
                           <td className="py-2 px-3">

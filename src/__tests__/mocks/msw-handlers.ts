@@ -334,15 +334,23 @@ export const handlers = [
   }),
 
   http.post(`${BASE_URL}/departments`, async ({ request }) => {
-    const body = (await request.json()) as Partial<Department>;
-    const created = await mockApi.createDepartment(body);
-    return HttpResponse.json(created);
+    try {
+      const body = (await request.json()) as Partial<Department>;
+      const created = await mockApi.createDepartment(body);
+      return HttpResponse.json(created);
+    } catch (err: any) {
+      return HttpResponse.json({ message: err?.message || 'Bad Request' }, { status: 400 });
+    }
   }),
 
   http.patch(`${BASE_URL}/departments/:id`, async ({ params, request }) => {
-    const body = (await request.json()) as Partial<Department>;
-    const updated = await mockApi.updateDepartment(params.id as string, body);
-    return HttpResponse.json(updated);
+    try {
+      const body = (await request.json()) as Partial<Department>;
+      const updated = await mockApi.updateDepartment(params.id as string, body);
+      return HttpResponse.json(updated);
+    } catch (err: any) {
+      return HttpResponse.json({ message: err?.message || 'Conflict' }, { status: 409 });
+    }
   }),
 
   http.post(`${BASE_URL}/departments/:id/hod`, async ({ params, request }) => {
@@ -885,6 +893,31 @@ export const handlers = [
   http.post(`${BASE_URL}/admin/devices/:id/revoke`, async ({ params, request }) => {
     const body = (await request.json().catch(() => ({}))) as any;
     const result = await mockApi.revokeDevice(params.id as string, body?.reason);
+    return HttpResponse.json(result);
+  }),
+
+  http.post(`${BASE_URL}/admin/devices/:id/exit-code`, async ({ params, request }) => {
+    try {
+      const body = (await request.json().catch(() => ({}))) as any;
+      const result = await mockApi.setDeviceExitCode(params.id as string, body);
+      return HttpResponse.json(result);
+    } catch (err: any) {
+      return HttpResponse.json({ message: err?.message || 'Invalid exit code' }, { status: 400 });
+    }
+  }),
+
+  http.put(`${BASE_URL}/admin/devices/:id/exit-code`, async ({ params, request }) => {
+    try {
+      const body = (await request.json().catch(() => ({}))) as any;
+      const result = await mockApi.rotateDeviceExitCode(params.id as string, body);
+      return HttpResponse.json(result);
+    } catch (err: any) {
+      return HttpResponse.json({ message: err?.message || 'Invalid exit code' }, { status: 400 });
+    }
+  }),
+
+  http.delete(`${BASE_URL}/admin/devices/:id/exit-code`, async ({ params }) => {
+    const result = await mockApi.clearDeviceExitCode(params.id as string);
     return HttpResponse.json(result);
   }),
 

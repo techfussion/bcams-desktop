@@ -124,15 +124,14 @@ describe('Chunk I1b: Access Codes Administration Page', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/departmental scope enforced/i)).toBeTruthy();
-
     // Switch to bulk tab
     switchTabTo(/bulk issuance/i);
 
-    // Department scope should be locked input with HOD's departmentId
+    // Department scope should be locked input displaying HOD's department name (never raw departmentId)
     const deptInput = screen.getByLabelText(/department scope/i) as HTMLInputElement;
     expect(deptInput.disabled).toBe(true);
-    expect(deptInput.value).toBe('dept-csc-001');
+    expect(deptInput.value).toBe('Computer Science');
+    expect(deptInput.value).not.toBe('dept-csc-001');
 
     // Role select should NOT include HOD option
     const roleSelect = screen.getByLabelText(/target role/i) as HTMLSelectElement;

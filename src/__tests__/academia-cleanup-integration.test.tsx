@@ -210,7 +210,7 @@ describe('BCAMS Academia Cleanup — Integration Suite', () => {
       });
 
       // Execute progression
-      const executeBtn = screen.getByRole('button', { name: /Execute Institution-Wide Progression/i });
+      const executeBtn = screen.getByRole('button', { name: /^Execute Progression$/i });
       fireEvent.click(executeBtn);
 
       await waitFor(() => {
@@ -343,7 +343,7 @@ describe('BCAMS Academia Cleanup — Integration Suite', () => {
           sampleCSV=""
           onImport={vi.fn()}
           onSuccess={vi.fn()}
-          existingData={{ students: [], departments: [{ id: 'dept-cs', code: 'CSC', name: 'Computer Science' } as any] }}
+          existingData={{ students: [], departments: [{ id: 'dept-cs', code: 'CSC', name: 'Computer Science', finalLevel: 400, levels: [100, 200, 300, 400] } as any] }}
         />
       );
 

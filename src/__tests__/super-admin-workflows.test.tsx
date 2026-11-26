@@ -30,12 +30,19 @@ const mockSuperAdminUser = {
 };
 
 const mockDepartments = [
-  { id: 'dept-csc', name: 'Computer Science', code: 'CSC' },
-  { id: 'dept-eee', name: 'Electrical Engineering', code: 'EEE' },
+  { id: 'dept-csc', name: 'Computer Science', code: 'CSC', finalLevel: 400, levels: [100, 200, 300, 400] },
+  { id: 'dept-eee', name: 'Electrical Engineering', code: 'EEE', finalLevel: 500, levels: [100, 200, 300, 400, 500] },
 ];
 
 describe('Super Admin Workflows & Access-Code Management', () => {
   beforeEach(() => {
+    if (typeof Element !== 'undefined') {
+      Element.prototype.scrollIntoView = vi.fn();
+    }
+    if (typeof HTMLElement !== 'undefined') {
+      HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+      HTMLElement.prototype.releasePointerCapture = vi.fn();
+    }
     useAuthStore.setState({ user: mockSuperAdminUser, isAuthenticated: true });
     vi.spyOn(api, 'getDepartments').mockResolvedValue(mockDepartments as any);
   });
@@ -293,9 +300,12 @@ describe('Super Admin Workflows & Access-Code Management', () => {
     const createDeptBtn = screen.getByRole('button', { name: /create department/i });
     fireEvent.click(createDeptBtn);
 
-    // Fill new department dialog
+    // Fill new department dialog including mandatory finalLevel
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. mee/i), { target: { value: 'CYB' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. mechanical engineering/i), { target: { value: 'Cybersecurity' } });
+    const levelTrigger = screen.getByTestId('inline-dept-final-level-trigger');
+    fireEvent.keyDown(levelTrigger, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /400 Level/i }));
 
     // Submit new department
     fireEvent.click(screen.getByRole('button', { name: /^create department$/i }));
@@ -304,6 +314,9 @@ describe('Super Admin Workflows & Access-Code Management', () => {
       expect(createDeptSpy).toHaveBeenCalledWith({
         name: 'Cybersecurity',
         code: 'CYB',
+        faculty: undefined,
+        finalLevel: 400,
+        levels: [100, 200, 300, 400],
       });
       expect(onDeptCreated).toHaveBeenCalledWith(
         expect.objectContaining({

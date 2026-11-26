@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { OfflineNotice } from '@/components/common/offline-notice';
 import { PageSkeleton, ErrorState, EmptyState } from '@/components/common/empty-error-states';
+import { Pagination } from '@/components/common/pagination';
 import { api } from '@/api';
 import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
@@ -98,7 +99,7 @@ export function AuditViewerPage() {
   const [endDate, setEndDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const [limit, setLimit] = useState(25);
 
   // Chain verification
   const [isVerifying, setIsVerifying] = useState(false);
@@ -152,7 +153,7 @@ export function AuditViewerPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [actionFilter, entityFilter, startDate, endDate, page]);
+  }, [actionFilter, entityFilter, startDate, endDate, page, limit]);
 
   useEffect(() => {
     loadData();
@@ -471,30 +472,18 @@ export function AuditViewerPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs">
-                <span className="text-slate-600">
-                  Showing {filteredEntries.length} of {totalEntries.toLocaleString()} records
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <Button
-                    variant="outline"
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    disabled={page <= 1 || isLoading}
-                    className="h-10 border-slate-300 px-4 text-[13px] font-medium"
-                  >
-                    Previous
-                  </Button>
-                  <span className="px-1 text-xs text-slate-700">Page {page}</span>
-                  <Button
-                    variant="outline"
-                    onClick={() => setPage((p) => p + 1)}
-                    disabled={page * limit >= totalEntries || isLoading}
-                    className="h-10 border-slate-300 px-4 text-[13px] font-medium"
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <Pagination
+                currentPage={page}
+                totalItems={totalEntries}
+                pageSize={limit}
+                onPageChange={setPage}
+                onPageSizeChange={(nextLimit) => {
+                  setLimit(nextLimit);
+                  setPage(1);
+                }}
+                pageSizeOptions={[10, 25, 50, 100]}
+                className="bg-slate-50 px-4"
+              />
             </section>
           )}
         </div>
@@ -502,7 +491,7 @@ export function AuditViewerPage() {
 
       {/* Event detail dialog */}
       <Dialog open={Boolean(selectedEntry)} onOpenChange={(open) => !open && setSelectedEntry(null)}>
-        <DialogContent className="sm:max-w-[600px]">
+        <DialogContent className="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3 text-lg font-semibold">
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-slate-100">
@@ -603,7 +592,7 @@ export function AuditViewerPage() {
 
                   <div className="space-y-1.5">
                     <div className="text-xs font-semibold text-slate-700">Event data</div>
-                    <pre className="max-h-40 overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-3 font-mono text-xs leading-relaxed text-slate-900">
+                    <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-100 p-3 font-mono text-xs leading-relaxed text-slate-900">
                       {JSON.stringify(selectedEntry.payload || {}, null, 2)}
                     </pre>
                   </div>

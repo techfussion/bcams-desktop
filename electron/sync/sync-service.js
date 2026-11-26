@@ -114,7 +114,86 @@ class SyncService {
       lease: null,
       permissions: null,
       timeAnchor: null,
+      gateSnapshot: null,
     };
+
+    // 0. Unified Signed Server Check-In (POST /sync/check-in) for offline lease, hours/grace policy, and gate exit code
+    try {
+      const checkInRes = await this.networkPort.send({
+        method: 'POST',
+        url: '/sync/check-in',
+        body: {
+          bootId: this.clockPort?.getBootId ? this.clockPort.getBootId() : `boot-${Date.now()}`,
+          deviceMonotonicMs: this.clockPort?.nowMonotonicMs ? this.clockPort.nowMonotonicMs() : 0,
+        },
+      });
+      if ((checkInRes.status === 200 || checkInRes.status === 201) && checkInRes.data) {
+        const leaseObj = checkInRes.data.offlineLease;
+        const rawLeaseDoc = leaseObj?.leaseDocument;
+        const leaseDoc =
+          typeof rawLeaseDoc === 'string' ? JSON.parse(rawLeaseDoc) : rawLeaseDoc;
+
+        if (rawDb && leaseObj?.expiresAt) {
+          try {
+            rawDb.prepare(`
+              INSERT INTO offline_leases (id, user_id, role, granted_at, expires_at, signature, device_id)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                expires_at = excluded.expires_at,
+                signature = excluded.signature
+            `).run(
+              leaseObj.id || `lease-${deviceId}`,
+              leaseDoc?.user?.id || 'system',
+              leaseDoc?.roles?.[0] || 'GATE_TERMINAL',
+              leaseObj.issuedAt || new Date().toISOString(),
+              leaseObj.expiresAt,
+              leaseObj.serverSignature || 'server-sig',
+              deviceId
+            );
+            checkInResults.lease = leaseObj;
+          } catch { }
+        }
+
+        if (leaseDoc?.gateSnapshot) {
+          checkInResults.gateSnapshot = leaseDoc.gateSnapshot;
+          if (
+            leaseDoc.gateSnapshot.exitCode &&
+            this.deviceManager &&
+            typeof this.deviceManager.applySyncedExitCode === 'function'
+          ) {
+            this.deviceManager.applySyncedExitCode(leaseDoc.gateSnapshot.exitCode);
+          }
+
+          if (rawDb) {
+            try {
+              const policySnapshotData = {
+                hours: leaseDoc.gateSnapshot.hours,
+                clockInGraceMinutes:
+                  leaseDoc.gateSnapshot.clockInGraceMinutes ?? leaseDoc.gateSnapshot.grace ?? 60,
+                clockOutGraceMinutes:
+                  leaseDoc.gateSnapshot.clockOutGraceMinutes ?? 60,
+                timezone: leaseDoc.gateSnapshot.timezone || 'Africa/Lagos',
+                exitCodeVersion: leaseDoc.gateSnapshot.exitCode?.version ?? 0,
+              };
+              rawDb.prepare(`
+                INSERT INTO scoped_reference_data (collection_name, item_id, data, version, updated_at)
+                VALUES ('gate_snapshot', 'current', ?, ?, ?)
+                ON CONFLICT(collection_name, item_id) DO UPDATE SET
+                  data = excluded.data,
+                  version = excluded.version,
+                  updated_at = excluded.updated_at
+              `).run(
+                JSON.stringify(policySnapshotData),
+                Number(leaseDoc.policyVersion ?? 1),
+                new Date().toISOString()
+              );
+            } catch { }
+          }
+        }
+      }
+    } catch (err) {
+      if (this.logger?.warn) this.logger.warn(`Unified /sync/check-in notice: ${err.message}`);
+    }
 
     // 1. Time Calibration Anchor
     try {

@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '@/api';
+import { printCurrentView } from '@/lib/print';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -53,6 +54,7 @@ export interface TargetAccountInfo {
   fullName?: string;
   status?: string;
   departmentId?: string;
+  departmentName?: string;
 }
 
 export interface CandidateItem {
@@ -351,7 +353,7 @@ export function IssueCodeDialog({
   };
 
   const handlePrintSlip = () => {
-    window.print();
+    void printCurrentView('One-Time Access Code Slip');
   };
 
   const roleOptions = [
@@ -509,8 +511,11 @@ export function IssueCodeDialog({
                         targetAccount.role,
                       )}
                   </div>
-                  <div className="text-[11px] text-muted-foreground flex gap-3">
+                  <div className="text-[11px] text-muted-foreground flex flex-wrap gap-3">
                     <span>Role: <strong className="text-foreground">{targetAccount.role}</strong></span>
+                    {targetAccount.departmentName && (
+                      <span>Department: <strong className="text-foreground">{targetAccount.departmentName}</strong></span>
+                    )}
                     <span>Status: <strong className="text-foreground">{targetAccount.status || 'INVITED'}</strong></span>
                   </div>
                 </div>

@@ -14,6 +14,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/auth-store';
 import { api } from '@/api';
+import { printCurrentView } from '@/lib/print';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -100,6 +101,9 @@ export function AccessCodesPage() {
   const [bulkIneligibleAccounts, setBulkIneligibleAccounts] = useState<Array<{
     accountId: string;
     username: string;
+    displayUsername?: string;
+    identifier?: string;
+    fullName?: string;
     reason: string;
   }>>([]);
 
@@ -129,14 +133,22 @@ export function AccessCodesPage() {
     };
   }, []);
 
-  // Load departments for Super Admin
+  // Load departments for Super Admin scope selector or HOD department name fallback
   useEffect(() => {
     if (isSuperAdmin) {
       api.getDepartments().then(setDepartments).catch(() => { });
     } else if (isHod && user?.departmentId) {
       setBulkDepartmentId(user.departmentId);
+      if (!user.departmentName) {
+        api.getDepartments().then(setDepartments).catch(() => { });
+      }
     }
   }, [isSuperAdmin, isHod, user]);
+
+  const hodDepartmentName =
+    user?.departmentName ||
+    departments.find((d) => d.id === user?.departmentId)?.name ||
+    'Own Department';
 
   // Fetch candidate accounts when filters change on Bulk Tab
   useEffect(() => {
@@ -271,7 +283,7 @@ export function AccessCodesPage() {
   };
 
   const handlePrintSheet = () => {
-    window.print();
+    void printCurrentView('Access Codes Sheet');
   };
 
   const handleClearBulkSheet = () => {
@@ -390,11 +402,21 @@ export function AccessCodesPage() {
                     <p className="font-semibold">Ineligible Accounts Refusal:</p>
                     <p className="text-[11px]">The following selected accounts cannot be issued access codes:</p>
                     <ul className="list-disc list-inside space-y-0.5 text-[11px]">
-                      {bulkIneligibleAccounts.map((item, idx) => (
-                        <li key={idx}>
-                          <span className="font-mono">{formatDisplayUsername(item.username) || item.accountId}</span>: {item.reason}
-                        </li>
-                      ))}
+                      {bulkIneligibleAccounts.map((item, idx) => {
+                        const displayLabel =
+                          item.fullName ||
+                          formatDisplayUsername(
+                            item.displayUsername || (item.username === 'unknown' ? '' : item.username),
+                            item.identifier,
+                          ) ||
+                          item.identifier ||
+                          'Selected account';
+                        return (
+                          <li key={idx}>
+                            <span className="font-mono">{displayLabel}</span>: {item.reason}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}
@@ -420,7 +442,7 @@ export function AccessCodesPage() {
                     {isHod ? (
                       <Input
                         id="bulk-department"
-                        value={user?.departmentId || 'Own Department'}
+                        value={hodDepartmentName}
                         disabled
                         className="text-xs h-9 cursor-not-allowed bg-muted text-muted-foreground"
                       />

@@ -22,6 +22,7 @@ const { WORKSTATION_ONLY_CHANNELS, GATE_ONLY_CHANNELS } = require('./device/devi
 const EXPECTED_PRELOAD_KEYS = [
   'auth',
   'cancelScannerCapture',
+  'clipboard',
   'close',
   'connectScanner',
   'db',
@@ -37,6 +38,7 @@ const EXPECTED_PRELOAD_KEYS = [
   'kiosk',
   'maximize',
   'minimize',
+  'print',
   'scanner',
   'setScannerTransport',
   'startScannerCapture',
@@ -203,6 +205,7 @@ async function runSmokeRuntimeProof(context) {
 
     const originalWipe = deviceManager?.wipeDevice;
     const originalVerifyPin = deviceManager?.verifyAdminPin;
+    const originalVerifyExitCode = deviceManager?.verifyKioskExitCode;
     const originalGetState = deviceManager?.getState;
     const originalGetMode = deviceManager?.getMode;
     const originalAssertAllowed = deviceManager?.assertChannelAllowed;
@@ -222,11 +225,17 @@ async function runSmokeRuntimeProof(context) {
     const originalWinClose = mainWindow?.close;
     const originalWinMin = mainWindow?.minimize;
     const originalWinMax = mainWindow?.maximize;
+    const originalWinPrint = mainWindow?.webContents?.print;
 
     if (mainWindow) {
       mainWindow.close = () => { };
       mainWindow.minimize = () => { };
       mainWindow.maximize = () => { };
+      if (mainWindow.webContents) {
+        mainWindow.webContents.print = (_opts, cb) => {
+          if (typeof cb === 'function') cb(true, '');
+        };
+      }
     }
 
     if (tokenManager) {
@@ -245,6 +254,7 @@ async function runSmokeRuntimeProof(context) {
 
     if (deviceManager) {
       deviceManager.verifyAdminPin = async () => true;
+      deviceManager.verifyKioskExitCode = async () => ({ valid: true });
       deviceManager.enrollDevice = async () => ({ isEnrolled: true, status: 'ACTIVE' });
       deviceManager.pollStatus = async () => ({ isEnrolled: true, status: 'ACTIVE' });
       deviceManager.signRequest = async () => 'smoke-signature';
@@ -298,6 +308,8 @@ async function runSmokeRuntimeProof(context) {
       'kiosk:exit': ['0000'],
       'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
       'gate:getTerminalState': [],
+      'clipboard:writeText': ['smoke-clipboard-text'],
+      'print:document': [{ title: 'Smoke Print' }],
     };
 
     const failedChannels = [];
@@ -394,6 +406,9 @@ async function runSmokeRuntimeProof(context) {
       if (originalWinClose) mainWindow.close = originalWinClose;
       if (originalWinMin) mainWindow.minimize = originalWinMin;
       if (originalWinMax) mainWindow.maximize = originalWinMax;
+      if (mainWindow.webContents && originalWinPrint) {
+        mainWindow.webContents.print = originalWinPrint;
+      }
     }
     if (deviceKeyManager && originalKeyManagerSign) {
       deviceKeyManager.signRequest = originalKeyManagerSign;
@@ -401,6 +416,7 @@ async function runSmokeRuntimeProof(context) {
     if (deviceManager) {
       if (originalWipe) deviceManager.wipeDevice = originalWipe;
       if (originalVerifyPin) deviceManager.verifyAdminPin = originalVerifyPin;
+      if (originalVerifyExitCode) deviceManager.verifyKioskExitCode = originalVerifyExitCode;
       if (originalGetState) deviceManager.getState = originalGetState;
       if (originalGetMode) deviceManager.getMode = originalGetMode;
       if (originalAssertAllowed) deviceManager.assertChannelAllowed = originalAssertAllowed;
