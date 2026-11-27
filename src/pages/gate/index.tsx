@@ -145,7 +145,7 @@ export function GateAttendancePage() {
       const res = await (window as any).bcamsDesktop.gate.clock({
         probeMinutiae: (scan as any).probeMinutiae || 'minutiae-probe-sample',
         qualityScore: (scan as any).qualityScore !== undefined ? (scan as any).qualityScore : 95,
-        scannerSerial: (scan as any).scannerSerial || 'ZK-OPTICAL-SENSOR',
+        ...((scan as any).scannerSerial ? { scannerSerial: (scan as any).scannerSerial } : {}),
       });
 
       // 3. Handle Third Same-Day Scan Ignored Totally (Locked Decision L11)

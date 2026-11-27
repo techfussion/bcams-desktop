@@ -6,8 +6,9 @@
  */
 import React from 'react';
 import { useAuthStore } from '@/stores/auth-store';
+import { isSessionCapturer } from '@/lib/permissions';
 import type { UserRole, CaptureCapability } from '@/types';
-import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 
@@ -26,7 +27,7 @@ export function RoleGuard({
   can,
   fallback,
 }: RoleGuardProps) {
-  const { user } = useAuthStore();
+  const { user, logout } = useAuthStore();
   const navigate = useNavigate();
 
   let isAuthorized = true;
@@ -70,6 +71,21 @@ export function RoleGuard({
         <Button variant="default" size="sm" onClick={() => navigate('/')}>
           Return to Dashboard
         </Button>
+        {isSessionCapturer(user) && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              await logout();
+              navigate('/login', { replace: true });
+            }}
+            className="gap-2"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </Button>
+        )}
       </div>
     </div>
   );

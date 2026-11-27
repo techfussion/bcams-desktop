@@ -37,7 +37,7 @@ const { resolveApiOrigin, DEFAULT_DEV_API_ORIGIN } = require('./config/api-origi
 const { TokenManager } = require('./auth/token-manager');
 const { verifyStepUpToken } = require('./auth/step-up-verifier');
 const { DeviceKeyManager, canonicalJson } = require('./device/device-key-manager');
-const { DeviceManager } = require('./device/device-manager');
+const { DeviceManager, NO_SCANNER_SENTINEL } = require('./device/device-manager');
 const dbRecovery = require('./storage/db-recovery');
 const { ZkAdapter } = require('./scanner/zk-adapter');
 const { TemplateCacheManager } = require('./scanner/template-cache-manager');
@@ -925,11 +925,28 @@ registerSecureIpcHandler(ipcMain, 'device:getStatus', () => {
 
 registerSecureIpcHandler(ipcMain, 'device:enroll', async (_, data) => {
   if (!deviceManager) throw new Error('Device manager not initialized');
+  const liveSerial =
+    scannerState.connected && typeof scannerState.serialNumber === 'string' && scannerState.serialNumber.trim()
+      ? scannerState.serialNumber.trim()
+      : null;
+  const requestedSerial =
+    typeof data?.scannerSerial === 'string' && data.scannerSerial.trim()
+      ? data.scannerSerial.trim()
+      : null;
+  const effectiveSerial =
+    (requestedSerial && requestedSerial !== NO_SCANNER_SENTINEL ? requestedSerial : null) ||
+    liveSerial ||
+    NO_SCANNER_SENTINEL;
+  const hasRealScanner =
+    effectiveSerial !== NO_SCANNER_SENTINEL &&
+    effectiveSerial !== 'ZK-UNKNOWN' &&
+    effectiveSerial !== 'UNVERIFIED-SCANNER' &&
+    effectiveSerial !== 'ZK-4500-DESKTOP-01';
   const result = await deviceManager.enrollDevice({
     apiBaseUrl: API_BASE_URL,
     enrollmentCode: data.enrollmentCode,
-    scannerSerial: data.scannerSerial || scannerState.serialNumber,
-    scannerModel: scannerState.model,
+    scannerSerial: hasRealScanner ? effectiveSerial : NO_SCANNER_SENTINEL,
+    scannerModel: hasRealScanner && scannerState.connected ? scannerState.model : undefined,
   });
   return result;
 }, logger);
@@ -982,7 +999,10 @@ registerSecureIpcHandler(ipcMain, 'device:signEvent', (_, payload) => {
   return {
     signature,
     deviceId: state.deviceId,
-    scannerSerial: state.scannerSerial || null,
+    scannerSerial:
+      (scannerState.connected && scannerState.serialNumber ? scannerState.serialNumber : null) ||
+      state.scannerSerial ||
+      null,
   };
 }, logger);
 
@@ -1214,7 +1234,10 @@ app.whenReady().then(() => {
     if (deviceManager && isNetworkOnline) {
       try {
         await deviceManager.sendHeartbeat(API_BASE_URL, {
-          scannerSerial: scannerState.serialNumber,
+          scannerSerial:
+            scannerState.connected && scannerState.serialNumber
+              ? scannerState.serialNumber
+              : undefined,
         });
       } catch (err) {
         logger.warn(`Heartbeat sync error: ${err.message}`);

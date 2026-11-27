@@ -335,7 +335,7 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
       expect(screen.queryByText('Audit Log')).toBeNull();
     });
 
-    it('Student Session Capturer sees ONLY the Session Capture operational workspace', () => {
+    it('Student Session Capturer renders NO Sidebar (Batch 11 Part D1 full-bleed layout)', () => {
       useAuthStore.setState({ user: capturerUser, isAuthenticated: true });
 
       render(
@@ -344,9 +344,7 @@ describe('D2 — Desktop Accounts, Authorization & Devices Suite', () => {
         </MemoryRouter>
       );
 
-      expect(screen.getByText('Session Capture')).toBeTruthy();
-
-      // All general admin items prohibited
+      expect(screen.queryByText('Session Capture')).toBeNull();
       expect(screen.queryByText('Dashboard')).toBeNull();
       expect(screen.queryByText('Sessions')).toBeNull();
       expect(screen.queryByText('Gate Attendance')).toBeNull();

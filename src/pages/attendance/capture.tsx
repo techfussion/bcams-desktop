@@ -2,7 +2,7 @@
  * Active Attendance Capture Workspace (Online-Only Workstation)
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useParams, Navigate } from 'react-router-dom';
+import { useParams, Navigate, useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ScannerStatusIndicator } from '@/components/common/status-indicators';
@@ -30,14 +30,13 @@ import {
   Fingerprint,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   Copy,
   StopCircle,
   RotateCcw,
   Clock,
-  ShieldCheck,
   Plus,
   Play,
+  LogOut,
 } from 'lucide-react';
 
 type CapturePhase = 'ready' | 'scanning' | 'processing' | 'result';
@@ -129,20 +128,6 @@ function HeroRings() {
 function BrandMark() {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-md bg-white/15">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M5 12a7 7 0 0 1 14 0M8 18c.8-1.5 1-3.5 1-6a3 3 0 0 1 6 0c0 2-.3 4-1 6" />
-        </svg>
-      </div>
       <span className="text-[15px] font-semibold tracking-wider text-white">BCAMS</span>
     </div>
   );
@@ -158,9 +143,22 @@ const initials = (name?: string) =>
 
 export function AttendanceCapturePage() {
   const { sessionId } = useParams<{ sessionId: string }>();
-  const { user } = useAuthStore();
+  const navigate = useNavigate();
+  const { user, logout } = useAuthStore();
   const { status: deviceStatus, deviceRole, hasFetchedStatus } = useDeviceStore();
   const { toast } = useToast();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = useCallback(async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+      navigate('/login', { replace: true });
+    }
+  }, [isLoggingOut, logout, navigate]);
 
   const [session, setSession] = useState<Session | null>(null);
   const [activeSessions, setActiveSessions] = useState<Session[]>([]);
@@ -651,7 +649,6 @@ export function AttendanceCapturePage() {
       <DialogContent className="sm:max-w-lg p-0 gap-0 overflow-hidden rounded-xl border-slate-300">
         <DialogHeader className="px-7 pt-5 pb-4 text-left space-y-0">
           <DialogTitle className="flex items-center gap-2 text-xl text-slate-800 font-bold">
-            <Plus className="h-5 w-5 text-primary" />
             Initiate Class Session
           </DialogTitle>
           <DialogDescription className="text-[13px] text-slate-600 mt-1">
@@ -662,7 +659,6 @@ export function AttendanceCapturePage() {
         <div className="space-y-4 px-7 py-4 text-xs text-slate-700">
           {initErrorMessage && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
               <p className="text-xs leading-relaxed">{initErrorMessage}</p>
             </div>
           )}
@@ -771,30 +767,42 @@ export function AttendanceCapturePage() {
   if (!session) {
     return (
       <div className="flex min-h-full flex-col bg-slate-50 text-slate-900">
-        <section className="relative flex flex-wrap items-start justify-between gap-6 overflow-hidden bg-slate-700 px-10 pb-20 pt-7 text-white">
+        <section className="relative flex flex-wrap items-start justify-between gap-6 overflow-hidden bg-slate-700 px-6 pb-20 pt-7 text-white sm:px-10">
           <HeroRings />
           <div className="relative flex flex-col gap-5">
             <BrandMark />
             <div className="flex flex-col gap-1.5">
               <h1 className="text-[34px] font-semibold leading-tight tracking-tight">Session Capture Terminal</h1>
               <span className="text-sm text-slate-200">
-                Student Capturer: {user?.fullName || 'Student Capturer'} · Online operational station
+                Student Capturer: {user?.fullName || 'Student Capturer'}
               </span>
             </div>
           </div>
-          <Button
-            onClick={() => {
-              setInitErrorMessage(null);
-              setIsInitiateModalOpen(true);
-            }}
-            className="relative h-11 gap-2 rounded-[10px] bg-white px-5 text-[13px] font-semibold text-slate-800 hover:bg-slate-100"
-          >
-            <Plus className="h-4 w-4" />
-            Initiate Class Session
-          </Button>
+          <div className="relative flex flex-wrap items-center gap-3">
+            <Button
+              onClick={() => {
+                setInitErrorMessage(null);
+                setIsInitiateModalOpen(true);
+              }}
+              className="h-11 gap-2 rounded-[10px] bg-white px-5 text-[13px] font-semibold text-slate-800 hover:bg-slate-100"
+            >
+              <Plus className="h-4 w-4" />
+              Initiate Class Session
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isLoggingOut}
+              onClick={handleLogout}
+              className="h-11 gap-2 rounded-[10px] border-white/30 bg-transparent px-4 text-[13px] font-semibold text-white hover:bg-white/10 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+              {isLoggingOut ? 'Signing Out...' : 'Sign Out'}
+            </Button>
+          </div>
         </section>
 
-        <main className="relative mx-auto -mt-12 w-full max-w-[1000px] flex-1 space-y-5 px-10">
+        <main className="relative mx-auto -mt-12 w-full max-w-[1160px] flex-1 space-y-5 px-6 sm:px-10">
           {loadError && (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
               <span>{loadError}</span>
@@ -868,9 +876,6 @@ export function AttendanceCapturePage() {
 
           <Card className="rounded-2xl border border-slate-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.08)]">
             <CardContent className="space-y-4 p-10 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-                <ShieldCheck className="h-7 w-7" />
-              </div>
               <div className="mx-auto max-w-md space-y-1">
                 <h2 className="text-xl font-semibold text-slate-800">No class session selected</h2>
                 <p className="text-[13px] text-slate-600">
@@ -913,7 +918,7 @@ export function AttendanceCapturePage() {
   return (
     <div className="flex min-h-full flex-col bg-slate-50 text-slate-900">
       {/* Slate hero */}
-      <section className="relative flex flex-wrap items-start justify-between gap-8 overflow-hidden bg-slate-700 px-10 pb-[88px] pt-7 text-white">
+      <section className="relative flex flex-wrap items-start justify-between gap-8 overflow-hidden bg-slate-700 px-6 pb-[88px] pt-7 text-white sm:px-10">
         <HeroRings />
 
         <div className="relative flex flex-col gap-5">
@@ -935,7 +940,7 @@ export function AttendanceCapturePage() {
             </span>
           </div>
 
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"
               onClick={() => {
@@ -946,6 +951,16 @@ export function AttendanceCapturePage() {
             >
               <StopCircle className="h-4 w-4" />
               Close session
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isLoggingOut}
+              onClick={handleLogout}
+              className="h-11 gap-2 rounded-[10px] border-white/30 bg-transparent px-4 text-[13px] font-semibold text-white hover:bg-white/10 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+              {isLoggingOut ? 'Signing Out...' : 'Sign Out'}
             </Button>
           </div>
         </div>
@@ -1110,9 +1125,6 @@ export function AttendanceCapturePage() {
                   lastResult.type !== 'duplicate' &&
                   lastResult.type !== 'no_match' && (
                     <div className="flex w-full flex-col items-center gap-2 rounded-[14px] border border-rose-200 bg-rose-50 p-6 text-rose-950">
-                      <div className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-rose-100 text-rose-700">
-                        <AlertTriangle className="h-8 w-8" />
-                      </div>
                       <span className="text-[11px] font-semibold uppercase tracking-widest text-rose-700">
                         Capture not recorded
                       </span>
@@ -1217,7 +1229,6 @@ export function AttendanceCapturePage() {
 
             {closeErrorMessage && (
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
                 <p className="text-xs leading-relaxed">{closeErrorMessage}</p>
               </div>
             )}

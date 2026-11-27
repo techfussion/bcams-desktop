@@ -71,3 +71,4 @@ export declare class ApiOriginNotConfiguredError extends Error {
 export declare const WORKSTATION_ONLY_CHANNELS: Set<string>;
 export declare const GATE_ONLY_CHANNELS: Set<string>;
 export declare const ENROLLMENT_AND_INFRA_CHANNELS: Set<string>;
+export declare const NO_SCANNER_SENTINEL: 'NO_SCANNER';

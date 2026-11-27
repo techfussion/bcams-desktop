@@ -448,7 +448,7 @@ class GateWorkflow {
         claimedTime,
         monotonicMs: this.clockPort.nowMonotonicMs(),
         bootId: this.clockPort.getBootId(),
-        scannerSerial: scanRequest.scannerSerial || 'ZK-OPTICAL-SENSOR',
+        ...(scanRequest.scannerSerial ? { scannerSerial: scanRequest.scannerSerial } : {}),
         matchScore,
         leaseExpired: lease.isExpired,
       },

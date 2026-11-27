@@ -235,6 +235,10 @@ export function Sidebar() {
   const toggleGroup = (name: NavGroup) =>
     setOpenGroups(prev => ({ ...prev, [name]: !prev[name] }));
 
+  if (isSessionCapturer(user)) {
+    return null;
+  }
+
   return (
     <aside
       className={cn(

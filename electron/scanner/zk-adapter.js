@@ -22,7 +22,7 @@ class ZkAdapter {
     this.qualityThreshold = options.qualityThreshold || 50; // Policy minimum per Rule R-016
     this.matchThreshold = options.matchThreshold || 50;
     this.timeoutMs = options.timeoutMs || 5000;
-    this.serialNumber = options.serialNumber || 'ZK-UNKNOWN';
+    this.serialNumber = options.serialNumber || null;
     this.model = 'ZKTeco SLK20R / ZK9500';
     this.firmwareVersion = 'v10.0-zkfinger';
 
@@ -148,8 +148,8 @@ class ZkAdapter {
     return {
       connected: this.connected,
       transport: this.transport,
-      model: this.model,
-      serialNumber: this.serialNumber,
+      model: this.connected ? this.model : null,
+      serialNumber: this.connected ? this.serialNumber : null,
       firmwareVersion: this.firmwareVersion,
       qualityThreshold: this.qualityThreshold,
       matchThreshold: this.matchThreshold,

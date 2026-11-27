@@ -21,6 +21,8 @@ import {
   CardDescription,
 } from '@/components/ui/card';
 
+export const NO_SCANNER_SENTINEL = 'NO_SCANNER';
+
 export const DeviceEnrollmentPage: React.FC = () => {
   const navigate = useNavigate();
 
@@ -46,6 +48,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
   const [detectedScanner, setDetectedScanner] = useState(
     'Detecting hardware...'
   );
+  const [detectedScannerSerial, setDetectedScannerSerial] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -82,19 +85,32 @@ export const DeviceEnrollmentPage: React.FC = () => {
           const scanStatus =
             await (window as any).bcamsDesktop.scanner.getStatus();
 
-          if (scanStatus?.serialNumber) {
+          const liveSerial =
+            scanStatus?.connected &&
+            typeof scanStatus?.serialNumber === 'string' &&
+            scanStatus.serialNumber.trim() &&
+            scanStatus.serialNumber.trim() !== 'ZK-UNKNOWN' &&
+            scanStatus.serialNumber.trim() !== NO_SCANNER_SENTINEL
+              ? scanStatus.serialNumber.trim()
+              : null;
+
+          if (liveSerial) {
+            setDetectedScannerSerial(liveSerial);
             setDetectedScanner(
-              `${scanStatus.model || 'ZKTeco Live20R'} (${scanStatus.serialNumber})`
+              `${scanStatus.model || 'Biometric Scanner'} (${liveSerial})`
             );
           } else {
+            setDetectedScannerSerial(null);
             setDetectedScanner(
-              'Hardware scanner unverified until connected'
+              'No biometric scanner detected (NO_SCANNER)'
             );
           }
         } catch {
+          setDetectedScannerSerial(null);
           setDetectedScanner('Scanner status unavailable');
         }
       } else {
+        setDetectedScannerSerial(null);
         setDetectedScanner('Desktop hardware bridge unavailable');
       }
     };
@@ -135,9 +151,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
     try {
       await enroll(
         code.trim(),
-        detectedScanner.includes('(')
-          ? detectedScanner.split('(')[1]?.replace(')', '').trim()
-          : 'UNVERIFIED-SCANNER'
+        detectedScannerSerial || NO_SCANNER_SENTINEL
       );
     } finally {
       setIsSubmitting(false);

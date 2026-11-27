@@ -15,6 +15,32 @@ const os = require('os');
 const crypto = require('crypto');
 const { getChannelClass, CHANNEL_CLASSES } = require('../security-config');
 
+const NO_SCANNER_SENTINEL = 'NO_SCANNER';
+const LEGACY_PLACEHOLDER_SCANNER_SERIALS = new Set([
+  'ZK-4500-DESKTOP-01',
+  'UNVERIFIED-SCANNER',
+  'ZK-UNKNOWN',
+  'ZK-OPTICAL-SENSOR',
+]);
+
+function resolveEnrollmentScannerSerial(rawSerial) {
+  if (typeof rawSerial !== 'string') return NO_SCANNER_SENTINEL;
+  const trimmed = rawSerial.trim();
+  if (!trimmed || LEGACY_PLACEHOLDER_SCANNER_SERIALS.has(trimmed)) {
+    return NO_SCANNER_SENTINEL;
+  }
+  return trimmed;
+}
+
+function normalizeRealScannerSerial(rawSerial) {
+  if (typeof rawSerial !== 'string') return null;
+  const trimmed = rawSerial.trim();
+  if (!trimmed || trimmed === NO_SCANNER_SENTINEL || LEGACY_PLACEHOLDER_SCANNER_SERIALS.has(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 // Channels classified by device mode trust boundaries
 const WORKSTATION_ONLY_CHANNELS = new Set([
   'auth:storeTokens',
@@ -246,8 +272,8 @@ class DeviceManager {
   async enrollDevice({
     apiBaseUrl,
     enrollmentCode,
-    scannerSerial = 'ZK-4500-DESKTOP-01',
-    scannerModel = 'ZKTeco Live20R',
+    scannerSerial = NO_SCANNER_SENTINEL,
+    scannerModel = undefined,
   }) {
     if (!apiBaseUrl || typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) {
       throw new ApiOriginNotConfiguredError('API origin not configured');
@@ -261,10 +287,12 @@ class DeviceManager {
     if (!normalizedCode) {
       throw new Error('Valid Crockford Base32 enrollment code is required');
     }
-    const resolvedScannerSerial =
-      typeof scannerSerial === 'string' && scannerSerial.trim()
-        ? scannerSerial.trim()
-        : 'ZK-4500-DESKTOP-01';
+    const resolvedScannerSerial = resolveEnrollmentScannerSerial(scannerSerial);
+    const hasRealScanner = resolvedScannerSerial !== NO_SCANNER_SENTINEL;
+    const resolvedScannerModel =
+      hasRealScanner && typeof scannerModel === 'string' && scannerModel.trim()
+        ? scannerModel.trim()
+        : undefined;
 
     // 1. Get or generate ECDSA P-256 key pair (recover cleanly if local key file is corrupt after wipe)
     const existingRecord = this.getDeviceRecord();
@@ -288,7 +316,7 @@ class DeviceManager {
     const challengeData = await this.requestEnrollmentChallenge(apiBaseUrl);
     const challenge = challengeData.challenge;
 
-    // 3. Sign proof of possession:
+    // 3. Sign proof of possession over exact wire payload value:
     // message = `${challenge}\n${normalizedCode}\n${fingerprint}\n${scannerSerial}`
     const proofMessage = `${challenge}\n${normalizedCode}\n${keyInfo.fingerprint}\n${resolvedScannerSerial}`;
     const proofOfPossession = this.keyManager.sign(proofMessage);
@@ -298,7 +326,7 @@ class DeviceManager {
       enrollmentCode: normalizedCode,
       publicKey: keyInfo.publicKey,
       scannerSerial: resolvedScannerSerial,
-      scannerModel,
+      ...(resolvedScannerModel ? { scannerModel: resolvedScannerModel } : {}),
       os: `${process.platform}-${process.arch}`,
       appVersion: this.appVersion,
       hostname: os.hostname(),
@@ -351,7 +379,7 @@ class DeviceManager {
         keyInfo.publicKey,
         new Date().toISOString(),
         'PENDING',
-        resolvedScannerSerial,
+        hasRealScanner ? resolvedScannerSerial : null,
         result.humanDeviceId || result.deviceId,
         new Date().toISOString(),
         result.deviceName || null
@@ -544,13 +572,17 @@ class DeviceManager {
       return null;
     }
 
+    const liveSerial = normalizeRealScannerSerial(metrics.scannerSerial);
+    const storedSerial = normalizeRealScannerSerial(record.scanner_serial);
+    const effectiveSerial = liveSerial || storedSerial || undefined;
+
     const payload = {
       appVersion: this.appVersion,
       localClockOffsetMs: metrics.localClockOffsetMs || 0,
       pendingEventsCount: metrics.pendingEventsCount || 0,
       rejectedEventsCount: metrics.rejectedEventsCount || 0,
       leaseState: metrics.leaseState || 'VALID',
-      scannerSerial: record.scanner_serial || metrics.scannerSerial,
+      ...(effectiveSerial ? { scannerSerial: effectiveSerial } : {}),
     };
 
     const headers = {
@@ -980,5 +1012,6 @@ module.exports = {
   WORKSTATION_ONLY_CHANNELS,
   GATE_ONLY_CHANNELS,
   ENROLLMENT_AND_INFRA_CHANNELS,
+  NO_SCANNER_SENTINEL,
 };
 

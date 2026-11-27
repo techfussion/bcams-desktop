@@ -426,7 +426,7 @@ class ClassCaptureWorkflow {
         anchorId: req.anchorId || null,
         coordinates: req.coordinates || null,
         policyVersion: req.policyVersion || 1,
-        scannerSerial: req.scannerSerial || 'ZK-OPTICAL-SENSOR',
+        ...(req.scannerSerial ? { scannerSerial: req.scannerSerial } : {}),
         matchScore,
       },
       signer: (canonicalStr) => this.keyStorePort.sign(canonicalStr),

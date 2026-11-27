@@ -11,16 +11,21 @@ import { SyncCenterModal } from '@/components/common/sync-modal';
 import { Toaster } from '@/components/common/toaster';
 import { CommandPalette } from '@/components/common/command-palette';
 import { ErrorBoundary } from '@/components/common/error-boundary';
+import { useAuthStore } from '@/stores/auth-store';
+import { isSessionCapturer } from '@/lib/permissions';
 import famsasWallpaperTile from '@/assets/brand/famsas-wallpaper-tile.png';
 
 export const FAMSAS_WALLPAPER_SIZE = '280px';
 export const FAMSAS_WALLPAPER_OPACITY = 0.07;
 
 export function AppShell() {
+  const user = useAuthStore((s) => s.user);
+  const hideSidebar = isSessionCapturer(user);
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background">
-      {/* Sidebar */}
-      <Sidebar />
+      {/* Sidebar (omitted for Session Capturer full-bleed capture layout) */}
+      {!hideSidebar && <Sidebar />}
       
       {/* Main content area */}
       <main
