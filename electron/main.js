@@ -38,9 +38,7 @@ const { TokenManager } = require('./auth/token-manager');
 const { verifyStepUpToken } = require('./auth/step-up-verifier');
 const { DeviceKeyManager, canonicalJson } = require('./device/device-key-manager');
 const { DeviceManager } = require('./device/device-manager');
-const {
-  wipeAndResetIfLockedOrFailed,
-} = require('./storage/db-recovery');
+const dbRecovery = require('./storage/db-recovery');
 const { ZkAdapter } = require('./scanner/zk-adapter');
 const { TemplateCacheManager } = require('./scanner/template-cache-manager');
 const { ElectronClockPort } = require('./core-adapters/electron-clock-port');
@@ -855,7 +853,7 @@ registerSecureIpcHandler(ipcMain, 'db:wipeAndReset', async (_, data) => {
 
   logger.warn('[DB Recovery] Evaluating db:wipeAndReset request.');
 
-  wipeAndResetIfLockedOrFailed({
+  dbRecovery.wipeAndResetIfLockedOrFailed({
     isDatabaseLocked,
     encDb,
     confirmation: data?.confirmation,

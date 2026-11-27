@@ -15,6 +15,50 @@ export interface RegistrationIssue {
   message: string;
 }
 
+/**
+ * Strips Electron IPC wrapper prefixes ("Error invoking remote method 'channel': Error: ...")
+ * and maps technical main-process/backend failures to plain user-facing messages.
+ */
+export function formatDeviceError(err: unknown, fallback = 'Operation failed. Please try again.'): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const stripped = raw
+    .replace(/^Error invoking remote method '[^']+':\s*(?:[A-Za-z0-9_$]*Error:\s*)*/i, '')
+    .replace(/^[A-Za-z0-9_$]*Error:\s*/i, '')
+    .trim();
+
+  if (!stripped) return fallback;
+
+  if (/invalid proof of possession signature/i.test(stripped)) {
+    return 'Device registration signature could not be verified. Check your enrollment code and try again.';
+  }
+  if (/enrollment code has already been used/i.test(stripped)) {
+    return 'This enrollment code has already been used. Request a new code from your administrator.';
+  }
+  if (/enrollment code has expired/i.test(stripped)) {
+    return 'This enrollment code has expired. Request a new code from your administrator.';
+  }
+  if (/invalid or unrecognized enrollment code|valid crockford base32 enrollment code/i.test(stripped)) {
+    return 'The enrollment code is invalid or not recognized. Check the code and try again.';
+  }
+  if (/enrollment challenge/i.test(stripped)) {
+    return 'The registration verification challenge expired. Please try enrolling again.';
+  }
+  if (/invalid ecdsa p-256 public key/i.test(stripped)) {
+    return 'Device security key could not be verified. Reset registration and try again.';
+  }
+  if (/api origin not configured/i.test(stripped)) {
+    return 'Server connection is not configured for this device.';
+  }
+  if (/(?:failed to fetch|fetch failed|econnrefused|enotfound|etimedout|network ?error|network request failed|unable to connect)/i.test(stripped)) {
+    return 'Unable to reach the server. Check your network connection and try again.';
+  }
+  if (/cannot reset device registration/i.test(stripped)) {
+    return 'Device registration cannot be reset in its current state.';
+  }
+
+  return stripped;
+}
+
 export interface DeviceState {
   isEnrolled: boolean;
   hasFetchedStatus: boolean;
@@ -88,7 +132,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
         set({
           hasFetchedStatus: true,
           isLoading: false,
-          error: err instanceof Error ? err.message : 'Failed to fetch device status',
+          error: formatDeviceError(err, 'Failed to check device registration status.'),
         });
         return get().status;
       }
@@ -123,7 +167,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
       } catch (err) {
         set({
           isLoading: false,
-          error: err instanceof Error ? err.message : 'Device enrollment failed',
+          error: formatDeviceError(err, 'Device enrollment failed. Please try again.'),
         });
         return false;
       }
@@ -181,7 +225,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
       } catch (err) {
         set({
           isLoading: false,
-          error: err instanceof Error ? err.message : 'Failed to reset device registration',
+          error: formatDeviceError(err, 'Failed to reset device registration.'),
         });
         return false;
       }
@@ -216,7 +260,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
         });
         return res || { success: true, redirectTo: '/device/enrollment' };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to wipe local database';
+        const msg = formatDeviceError(err, 'Failed to wipe local database.');
         set({ isLoading: false, error: msg });
         throw err;
       }

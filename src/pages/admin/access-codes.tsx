@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StepUpModal } from '@/components/auth/step-up-modal';
 import { IssueCodeDialog } from '@/components/auth/issue-code-dialog';
+import { Header } from '@/components/layout/header';
 import {
   FamsasLetterhead,
   FamsasDocumentWatermark,
@@ -302,32 +303,28 @@ export function AccessCodesPage() {
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
-        <div>
-          <div className="flex items-center space-x-3">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">Access Codes & Credentials</h1>
-              <p className="text-sm text-muted-foreground">
-                {isSuperAdmin
-                  ? 'Issue and manage one-time activation and password reset codes for institution personnel.'
-                  : `Issue access codes for students, lecturers, and staff in your department.`}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setIsSingleDialogOpen(true)}
-            className="bg-primary hover:bg-primary/90 text-white text-xs h-9"
-          >
-            <UserCheck className="w-4 h-4 mr-1.5" />
-            <span>Issue Single Code</span>
-          </Button>
-        </div>
+    <div className="flex flex-col min-h-full">
+      <div className="print:hidden">
+        <Header
+          title="Access Codes & Credentials"
+          subtitle={
+            isSuperAdmin
+              ? 'Issue and manage one-time activation and password reset codes for institution personnel.'
+              : 'Issue access codes for students, lecturers, and staff in your department.'
+          }
+          actions={
+            <Button
+              onClick={() => setIsSingleDialogOpen(true)}
+              className="bg-primary hover:bg-primary/90 text-white text-xs h-9"
+            >
+              <UserCheck className="w-4 h-4 mr-1.5" />
+              <span>Issue Single Code</span>
+            </Button>
+          }
+        />
       </div>
+
+      <div className="flex-1 p-6 space-y-6 max-w-7xl w-full mx-auto">
 
       {/* Main Tabs */}
       <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'single' | 'bulk')}>
@@ -817,6 +814,7 @@ export function AccessCodesPage() {
           executeBulkIssue();
         }}
       />
+      </div>
     </div>
   );
 }

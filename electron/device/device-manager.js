@@ -257,12 +257,29 @@ class DeviceManager {
       throw new Error('Valid Crockford Base32 enrollment code is required');
     }
 
-    const normalizedCode = enrollmentCode.trim().toUpperCase();
+    const normalizedCode = enrollmentCode.replace(/[^0-9A-Z]/gi, '').toUpperCase();
+    if (!normalizedCode) {
+      throw new Error('Valid Crockford Base32 enrollment code is required');
+    }
+    const resolvedScannerSerial =
+      typeof scannerSerial === 'string' && scannerSerial.trim()
+        ? scannerSerial.trim()
+        : 'ZK-4500-DESKTOP-01';
 
-    // 1. Get or generate ECDSA P-256 key pair
+    // 1. Get or generate ECDSA P-256 key pair (recover cleanly if local key file is corrupt after wipe)
+    const existingRecord = this.getDeviceRecord();
     let keyInfo;
     if (this.keyManager.hasKey()) {
-      keyInfo = this.keyManager.loadKey();
+      try {
+        keyInfo = this.keyManager.loadKey();
+      } catch (err) {
+        if (!existingRecord || existingRecord.status !== 'ACTIVE') {
+          this.keyManager.wipeKey();
+          keyInfo = this.keyManager.generateAndWrapKeyPair();
+        } else {
+          throw err;
+        }
+      }
     } else {
       keyInfo = this.keyManager.generateAndWrapKeyPair();
     }
@@ -273,14 +290,14 @@ class DeviceManager {
 
     // 3. Sign proof of possession:
     // message = `${challenge}\n${normalizedCode}\n${fingerprint}\n${scannerSerial}`
-    const proofMessage = `${challenge}\n${normalizedCode}\n${keyInfo.fingerprint}\n${scannerSerial}`;
+    const proofMessage = `${challenge}\n${normalizedCode}\n${keyInfo.fingerprint}\n${resolvedScannerSerial}`;
     const proofOfPossession = this.keyManager.sign(proofMessage);
 
     // 4. Construct submission DTO
     const submission = {
       enrollmentCode: normalizedCode,
       publicKey: keyInfo.publicKey,
-      scannerSerial,
+      scannerSerial: resolvedScannerSerial,
       scannerModel,
       os: `${process.platform}-${process.arch}`,
       appVersion: this.appVersion,
@@ -334,7 +351,7 @@ class DeviceManager {
         keyInfo.publicKey,
         new Date().toISOString(),
         'PENDING',
-        scannerSerial,
+        resolvedScannerSerial,
         result.humanDeviceId || result.deviceId,
         new Date().toISOString(),
         result.deviceName || null

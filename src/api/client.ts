@@ -1607,7 +1607,7 @@ export class RealApiClient implements BcamsApi {
         item.actorDevice?.name ||
         undefined,
       actorEmail: item.actorEmail || item.actorAccount?.email || undefined,
-      entityType: item.entityType || 'AuditLog',
+      entityType: item.entityType || '',
       entityId: item.entityId,
       previousHash: item.previousHash,
       currentHash: item.currentHash,

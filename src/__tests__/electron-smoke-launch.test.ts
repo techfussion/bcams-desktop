@@ -171,7 +171,7 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
     }
   }, 65000);
 
-  it('asserts release asar contains only production files and strictly excludes src, scripts, docs, packages, tests, and smoke proof (Item 9)', () => {
+  it('asserts release asar contains only production files and strictly excludes src, scripts, docs, tests, packages sources, and smoke proof (Item 9)', () => {
     const asar = require('@electron/asar');
     const releaseDir = path.resolve(projectRoot, 'release');
     let asarPath = path.join(releaseDir, 'mac', 'BCAMS Desktop.app', 'Contents', 'Resources', 'app.asar');
@@ -192,7 +192,8 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
       list.map((entry) => entry.replace(/^\//, '').split('/')[0])
     );
 
-    const allowedTopLevel = new Set(['dist', 'electron', 'node_modules', 'package.json']);
+    // packages/core/dist and packages/core/package.json are intentionally bundled for @bcams/core runtime imports
+    const allowedTopLevel = new Set(['dist', 'electron', 'node_modules', 'package.json', 'packages']);
     for (const dir of topLevelDirs) {
       expect(
         allowedTopLevel.has(dir),
@@ -200,13 +201,27 @@ describe('Electron Main Process Smoke Launch Test (Item 1 & Item 2)', () => {
       ).toBe(true);
     }
 
+    const unexpectedPackageEntries = list.filter(
+      (f) =>
+        /^\/packages(\/|$)/.test(f) &&
+        f !== '/packages' &&
+        f !== '/packages/core' &&
+        f !== '/packages/core/package.json' &&
+        !/^\/packages\/core\/dist(\/|$)/.test(f)
+    );
+    expect(
+      unexpectedPackageEntries,
+      `Only compiled packages/core/dist and packages/core/package.json are permitted under /packages: ${unexpectedPackageEntries.slice(0, 5).join(', ')}`
+    ).toEqual([]);
+
     // Verify prohibited paths are strictly absent
     const prohibitedPatterns = [
       /^\/src\b/,
       /^\/scripts\b/,
       /^\/test\b/,
       /^\/docs\b/,
-      /^\/packages\b/,
+      /^\/packages\/core\/src\b/,
+      /^\/packages\/core\/test\b/,
       /^\/spikes\b/,
       /\/smoke-proof\.js$/,
       /\/crash-test-worker\.js$/,

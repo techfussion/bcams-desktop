@@ -88,15 +88,30 @@ class GateWorkflow {
    */
   getInstitutionTimezone() {
     if (this.timezone) return this.timezone;
+    if (this.policy?.timeZone || this.policy?.timezone) {
+      return this.policy.timeZone || this.policy.timezone;
+    }
 
-    const rawDb = this.encDb.getRawDb();
+    const rawDb = this.encDb?.getRawDb ? this.encDb.getRawDb() : null;
     if (rawDb) {
+      try {
+        const snapRow = rawDb
+          .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'gate_snapshot' AND item_id = 'current' LIMIT 1")
+          .get();
+        if (snapRow?.data) {
+          const snap = JSON.parse(snapRow.data);
+          if (snap.timeZone) return snap.timeZone;
+          if (snap.timezone) return snap.timezone;
+        }
+      } catch { }
+
       try {
         const row = rawDb
           .prepare("SELECT data FROM scoped_reference_data WHERE collection_name = 'policies' LIMIT 1")
           .get();
         if (row && row.data) {
           const parsed = JSON.parse(row.data);
+          if (parsed.timeZone) return parsed.timeZone;
           if (parsed.timezone) return parsed.timezone;
           if (parsed.institutionTimezone) return parsed.institutionTimezone;
         }
@@ -112,7 +127,7 @@ class GateWorkflow {
    *
    * @param {string} utcIsoString UTC ISO 8601 string
    * @param {string} [timeZone] Optional IANA timezone override
-   * @returns {{ workDate: string, hours: number, minutes: number, timeZone: string }}
+   * @returns {{ workDate: string, hours: number, minutes: number, seconds: number, timeZone: string }}
    */
   getZonedDateAndTime(utcIsoString, timeZone) {
     const tz = timeZone || this.getInstitutionTimezone();
@@ -136,10 +151,12 @@ class GateWorkflow {
     }
 
     const workDate = `${map.year}-${map.month}-${map.day}`;
-    const hours = parseInt(map.hour, 10);
+    const rawHour = parseInt(map.hour, 10);
+    const hours = rawHour === 24 ? 0 : rawHour;
     const minutes = parseInt(map.minute, 10);
+    const seconds = parseInt(map.second, 10);
 
-    return { workDate, hours, minutes, timeZone: tz };
+    return { workDate, hours, minutes, seconds, timeZone: tz };
   }
 
   /**
@@ -289,8 +306,8 @@ class GateWorkflow {
     }
 
     const claimedTime = this.clockPort.nowWallClock();
-    // Resolve workDate, hours, minutes using institutional IANA timezone
-    const { workDate, hours, minutes, timeZone } = this.getZonedDateAndTime(claimedTime);
+    // Resolve workDate, hours, minutes, seconds using institutional IANA timezone
+    const { workDate, hours, minutes, seconds, timeZone } = this.getZonedDateAndTime(claimedTime);
 
     // 2. Biometric Quality Minimum (Rule R-016 / SRS FR-2.2)
     const quality = scanRequest.qualityScore !== undefined ? scanRequest.qualityScore : 100;
@@ -374,30 +391,13 @@ class GateWorkflow {
       } catch { }
     }
 
-    const parseHm = (str, fallbackMins) => {
-      if (typeof str !== 'string') return fallbackMins;
-      const m = str.trim().match(/^(\d{1,2}):(\d{2})$/);
-      if (!m) return fallbackMins;
-      return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
-    };
-    const startMins = parseHm(activePolicy?.hours?.start || activePolicy?.expectedStart, 9 * 60);
-    const endMins = parseHm(activePolicy?.hours?.end || activePolicy?.expectedEnd, 17 * 60);
-    const inGraceMins = Number(activePolicy?.clockInGraceMinutes ?? activePolicy?.grace ?? 60);
-    const outGraceMins = Number(activePolicy?.clockOutGraceMinutes ?? 60);
-    const currentMins = hours * 60 + minutes;
-
-    let provisionalPunctuality = null;
-    let message = '';
-
-    if (clockType === 'IN') {
-      const isLate = currentMins > startMins + inGraceMins;
-      provisionalPunctuality = isLate ? 'late' : 'on_time';
-      message = `Clock In Recorded • Provisional (${provisionalPunctuality === 'on_time' ? 'On-Time Arrival' : 'Late Arrival'}) — Server Authoritative`;
-    } else {
-      const isLateOut = currentMins > endMins + outGraceMins;
-      provisionalPunctuality = isLateOut ? 'late_leave' : 'on_time';
-      message = `Clock Out Recorded • Provisional Departure (${provisionalPunctuality === 'on_time' ? 'On-Time Leave' : 'Late on Leave'}) — Server Authoritative`;
-    }
+    const { provisionalPunctuality, message } = evaluateProvisionalPunctuality({
+      clockType,
+      hours,
+      minutes,
+      seconds,
+      policy: activePolicy,
+    });
 
     // 9. Check lease status
     const lease = this.checkLeaseStatus();
@@ -483,6 +483,65 @@ class GateWorkflow {
   }
 }
 
+function parseHmToMinutes(str, fallbackMins) {
+  if (typeof str === 'string') {
+    const m = str.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (m) {
+      const hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        return hh * 60 + mm;
+      }
+    }
+  }
+  return fallbackMins;
+}
+
+function resolveFiniteMinutes(val, fallback) {
+  if (val === null || val === undefined || val === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Evaluates offline gate punctuality to second-level precision matching backend
+ * `computeClockPunctuality`: totalSeconds <= cutoffSeconds => on_time; > cutoffSeconds => late / late_leave.
+ */
+function evaluateProvisionalPunctuality({ clockType, hours, minutes, seconds = 0, policy }) {
+  const totalSeconds = hours * 3600 + minutes * 60 + seconds;
+  const startFallbackMins = Number.isFinite(Number(policy?.expectedStartHour))
+    ? Number(policy.expectedStartHour) * 60
+    : 9 * 60;
+  const endFallbackMins = Number.isFinite(Number(policy?.expectedEndHour))
+    ? Number(policy.expectedEndHour) * 60
+    : 17 * 60;
+
+  if (clockType === 'OUT') {
+    const endMins = parseHmToMinutes(policy?.hours?.end || policy?.expectedEnd, endFallbackMins);
+    const outGraceMins = resolveFiniteMinutes(
+      policy?.clockOutGraceMinutes ?? policy?.clockOutGracePeriodMinutes,
+      60,
+    );
+    const cutoffSeconds = (endMins + outGraceMins) * 60;
+    const isLateOut = totalSeconds > cutoffSeconds;
+    const provisionalPunctuality = isLateOut ? 'late_leave' : 'on_time';
+    const message = `Clock Out Recorded • Provisional Departure (${provisionalPunctuality === 'on_time' ? 'On-Time Leave' : 'Late on Leave'}) — Server Authoritative`;
+    return { provisionalPunctuality, message, totalSeconds, cutoffSeconds };
+  }
+
+  const startMins = parseHmToMinutes(policy?.hours?.start || policy?.expectedStart, startFallbackMins);
+  const inGraceMins = resolveFiniteMinutes(
+    policy?.gracePeriodMinutes ?? policy?.graceMinutes ?? policy?.clockInGraceMinutes ?? policy?.grace,
+    60,
+  );
+  const cutoffSeconds = (startMins + inGraceMins) * 60;
+  const isLate = totalSeconds > cutoffSeconds;
+  const provisionalPunctuality = isLate ? 'late' : 'on_time';
+  const message = `Clock In Recorded • Provisional (${provisionalPunctuality === 'on_time' ? 'On-Time Arrival' : 'Late Arrival'}) — Server Authoritative`;
+  return { provisionalPunctuality, message, totalSeconds, cutoffSeconds };
+}
+
 module.exports = {
   GateWorkflow,
+  evaluateProvisionalPunctuality,
 };

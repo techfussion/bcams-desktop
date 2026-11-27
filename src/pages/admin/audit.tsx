@@ -28,6 +28,13 @@ import { useToast } from '@/hooks';
 import { useSyncStore } from '@/stores/sync-store';
 import { formatDateTime } from '@/lib/utils';
 import {
+  AUDIT_ACTION_FILTER_OPTIONS,
+  AUDIT_ENTITY_FILTER_OPTIONS,
+  AUDIT_SENSITIVE_ACTIONS,
+  getAuditActionLabel,
+  getAuditEntityLabel,
+} from '@/lib/audit-labels';
+import {
   Download, RefreshCw, Search, Eye, FileText, ChevronDown,
 } from 'lucide-react';
 
@@ -54,31 +61,8 @@ interface VerificationResult {
   message?: string;
 }
 
-/** Plain-language labels. Raw values are still what the API receives. */
-const ACTION_LABELS: Record<string, string> = {
-  LOGIN: 'Signed in',
-  SESSION_CREATED: 'Session started',
-  SESSION_CLOSED: 'Session ended',
-  ATTENDANCE_RECORDED: 'Attendance recorded',
-  POLICY_UPDATED: 'Policy changed',
-  DEVICE_ENROLLED: 'Device added',
-  DEVICE_REVOKED: 'Device removed',
-  USER_DEACTIVATED: 'User deactivated',
-};
-
-const ENTITY_LABELS: Record<string, string> = {
-  Session: 'Class session',
-  User: 'User account',
-  Device: 'Device',
-  Policy: 'Policy',
-  AttendanceRecord: 'Attendance record',
-};
-
-/** Actions that remove access get a red tint so they stand out. */
-const SENSITIVE_ACTIONS = new Set(['DEVICE_REVOKED', 'USER_DEACTIVATED']);
-
-const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
-const entityLabel = (entity: string) => ENTITY_LABELS[entity] ?? entity;
+const actionLabel = getAuditActionLabel;
+const entityLabel = getAuditEntityLabel;
 
 const ZERO_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
@@ -245,19 +229,6 @@ export function AuditViewerPage() {
               }`}
           >
             <div className="flex items-center gap-3.5">
-              <div
-                className={`flex h-11 w-11 flex-none items-center justify-center rounded-[10px] ${integrity === 'ok'
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : integrity === 'failed'
-                    ? 'bg-red-50 text-red-700'
-                    : 'bg-slate-100 text-slate-600'
-                  }`}
-              >
-                {integrity === 'checking' && (
-                  <RefreshCw className="h-[22px] w-[22px] animate-spin" aria-hidden="true" />
-                )}
-              </div>
-
               <div className="flex flex-col gap-0.5" aria-live="polite">
                 <h2
                   className={`text-base font-semibold ${integrity === 'failed' ? 'text-red-800' : 'text-slate-900'
@@ -343,7 +314,7 @@ export function AuditViewerPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All activity</SelectItem>
-                    {Object.entries(ACTION_LABELS).map(([value, label]) => (
+                    {AUDIT_ACTION_FILTER_OPTIONS.map(({ value, label }) => (
                       <SelectItem key={value} value={value}>
                         {label}
                       </SelectItem>
@@ -362,7 +333,7 @@ export function AuditViewerPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All items</SelectItem>
-                    {Object.entries(ENTITY_LABELS).map(([value, label]) => (
+                    {AUDIT_ENTITY_FILTER_OPTIONS.map(({ value, label }) => (
                       <SelectItem key={value} value={value}>
                         {label}
                       </SelectItem>
@@ -436,7 +407,7 @@ export function AuditViewerPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span
-                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${SENSITIVE_ACTIONS.has(entry.action)
+                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${AUDIT_SENSITIVE_ACTIONS.has(entry.action)
                               ? 'border-red-200 bg-red-50 text-red-800'
                               : 'border-slate-300 text-slate-700'
                               }`}
@@ -542,6 +513,14 @@ export function AuditViewerPage() {
 
                 <div className="space-y-4 border-t border-slate-200 px-3.5 py-3.5">
                   <dl className="grid grid-cols-1 gap-2 text-xs">
+                    <div>
+                      <dt className="font-semibold text-slate-600">Action code</dt>
+                      <dd className="break-all font-mono text-slate-800">{selectedEntry.action}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold text-slate-600">Entity type</dt>
+                      <dd className="break-all font-mono text-slate-800">{selectedEntry.entityType || 'None'}</dd>
+                    </div>
                     <div>
                       <dt className="font-semibold text-slate-600">Event ID</dt>
                       <dd className="break-all font-mono text-slate-800">{selectedEntry.id}</dd>

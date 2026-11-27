@@ -18,6 +18,7 @@
 const { protocol, ipcMain } = require('electron');
 const { APP_CUSTOM_SCHEME, isNavigationAllowed, shouldAllowWindowOpen, IPC_SCHEMAS } = require('./security-config');
 const { WORKSTATION_ONLY_CHANNELS, GATE_ONLY_CHANNELS } = require('./device/device-manager');
+const dbRecovery = require('./storage/db-recovery');
 
 const EXPECTED_PRELOAD_KEYS = [
   'auth',
@@ -204,6 +205,7 @@ async function runSmokeRuntimeProof(context) {
     });
 
     const originalWipe = deviceManager?.wipeDevice;
+    const originalResetRegistration = deviceManager?.resetRegistration;
     const originalVerifyPin = deviceManager?.verifyAdminPin;
     const originalVerifyExitCode = deviceManager?.verifyKioskExitCode;
     const originalGetState = deviceManager?.getState;
@@ -212,6 +214,7 @@ async function runSmokeRuntimeProof(context) {
     const originalEnroll = deviceManager?.enrollDevice;
     const originalPoll = deviceManager?.pollStatus;
     const originalSign = deviceManager?.signRequest;
+    const originalWipeAndReset = dbRecovery.wipeAndResetIfLockedOrFailed;
 
     const originalClearTokens = tokenManager?.clearTokens;
     const originalHasSession = tokenManager?.hasSession;
@@ -221,7 +224,8 @@ async function runSmokeRuntimeProof(context) {
     const originalRotateTokens = tokenManager?.rotateTokens;
     const originalUnlockSession = tokenManager?.unlockSession;
 
-    const originalKeyManagerSign = deviceKeyManager?.signRequest;
+    const originalKeyManagerSignRequest = deviceKeyManager?.signRequest;
+    const originalKeyManagerSign = deviceKeyManager?.sign;
     const originalWinClose = mainWindow?.close;
     const originalWinMin = mainWindow?.minimize;
     const originalWinMax = mainWindow?.maximize;
@@ -250,13 +254,17 @@ async function runSmokeRuntimeProof(context) {
 
     if (deviceKeyManager) {
       deviceKeyManager.signRequest = () => 'smoke-signature';
+      deviceKeyManager.sign = () => 'smoke-event-signature';
     }
+
+    dbRecovery.wipeAndResetIfLockedOrFailed = () => ({ dryRun: true, wiped: false });
 
     if (deviceManager) {
       deviceManager.verifyAdminPin = async () => true;
       deviceManager.verifyKioskExitCode = async () => ({ valid: true });
       deviceManager.enrollDevice = async () => ({ isEnrolled: true, status: 'ACTIVE' });
       deviceManager.pollStatus = async () => ({ isEnrolled: true, status: 'ACTIVE' });
+      deviceManager.resetRegistration = async () => ({ isEnrolled: false, status: 'UNENROLLED' });
       deviceManager.signRequest = async () => 'smoke-signature';
     }
 
@@ -301,10 +309,13 @@ async function runSmokeRuntimeProof(context) {
         stepUpToken: `${Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')}.${Buffer.from(JSON.stringify({ sub: 'smoke-superadmin', role: 'SUPER_ADMIN', exp: Math.floor(Date.now() / 1000) + 3600, stepUpUntil: Date.now() + 3600000 })).toString('base64url')}.${Buffer.alloc(32, 0x11).toString('base64url')}`,
         adminPin: '0000',
       }],
+      'db:wipeAndReset': [{ confirmation: 'RESET DATABASE' }],
       'device:getStatus': [],
       'device:enroll': ['4K7T-9W2M-PX'],
       'device:pollStatus': [],
+      'device:resetRegistration': [],
       'device:signRequest': ['POST', '/api/v1/test', '{}', Date.now(), 'nonce123'],
+      'device:signEvent': [{ eventId: 'smoke-event-1', eventType: 'CLOCK_IN', probeHash: 'a'.repeat(64) }],
       'kiosk:exit': ['0000'],
       'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
       'gate:getTerminalState': [],
@@ -410,11 +421,14 @@ async function runSmokeRuntimeProof(context) {
         mainWindow.webContents.print = originalWinPrint;
       }
     }
-    if (deviceKeyManager && originalKeyManagerSign) {
-      deviceKeyManager.signRequest = originalKeyManagerSign;
+    dbRecovery.wipeAndResetIfLockedOrFailed = originalWipeAndReset;
+    if (deviceKeyManager) {
+      if (originalKeyManagerSignRequest) deviceKeyManager.signRequest = originalKeyManagerSignRequest;
+      if (originalKeyManagerSign) deviceKeyManager.sign = originalKeyManagerSign;
     }
     if (deviceManager) {
       if (originalWipe) deviceManager.wipeDevice = originalWipe;
+      if (originalResetRegistration) deviceManager.resetRegistration = originalResetRegistration;
       if (originalVerifyPin) deviceManager.verifyAdminPin = originalVerifyPin;
       if (originalVerifyExitCode) deviceManager.verifyKioskExitCode = originalVerifyExitCode;
       if (originalGetState) deviceManager.getState = originalGetState;
