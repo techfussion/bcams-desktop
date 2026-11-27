@@ -108,6 +108,11 @@ function getOutboxDiagnostics(db) {
     }
   }
 
+  const oldestRow = db
+    .prepare("SELECT MIN(created_at) AS oldest_pending_at FROM outbox_events WHERE state IN ('pending', 'sending')")
+    .get();
+  result.oldestPendingAt = oldestRow?.oldest_pending_at || null;
+
   return result;
 }
 

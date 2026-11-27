@@ -599,7 +599,7 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
         <KioskExitDialog isOpen={true} onClose={onClose} onSuccess={onSuccess} />
       );
 
-      expect(screen.getByText(/Kiosk Maintenance Exit/i)).toBeTruthy();
+      expect(screen.getByText(/Exit kiosk mode/i)).toBeTruthy();
 
       const pinInput = screen.getByPlaceholderText('••••••');
 

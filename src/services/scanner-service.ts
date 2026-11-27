@@ -35,6 +35,8 @@ export class HybridScannerService implements ScannerService {
   private state: ScannerState = 'disconnected';
   private transport: DeviceTransport = 'usb';
   private model: string = 'ZKTeco SLK20R / ZK9500'; // Decision L14 / Resolving F-032
+  private hardwareStatus: string | undefined;
+  private blockedReason: string | undefined;
   private listeners: Set<StateChangeCallback> = new Set();
 
   getState(): ScannerState {
@@ -56,6 +58,10 @@ export class HybridScannerService implements ScannerService {
     return this.model;
   }
 
+  getBlockedReason(): string | null {
+    return this.blockedReason || null;
+  }
+
   private setState(newState: ScannerState) {
     this.state = newState;
     this.listeners.forEach((cb) => cb(newState));
@@ -70,6 +76,8 @@ export class HybridScannerService implements ScannerService {
       try {
         const success = await connectNativeScanner(this.transport);
         const status = await getNativeScannerStatus().catch(() => null);
+        this.hardwareStatus = status?.hardwareStatus;
+        this.blockedReason = status?.blockedReason;
         if (status?.model) {
           this.model = status.model;
         }
@@ -77,7 +85,7 @@ export class HybridScannerService implements ScannerService {
           this.setState('ready');
           return true;
         }
-        this.setState('error');
+        this.setState(status?.hardwareStatus === 'blocked' ? 'error' : 'disconnected');
         return false;
       } catch {
         this.setState('error');
@@ -104,10 +112,34 @@ export class HybridScannerService implements ScannerService {
 
   async startCapture(): Promise<CaptureResult> {
     if (this.state === 'disconnected' || this.state === 'error') {
+      if (isElectron()) {
+        const hwStatus = await getNativeScannerStatus().catch(() => null);
+        if (hwStatus) {
+          this.hardwareStatus = hwStatus.hardwareStatus;
+          this.blockedReason = hwStatus.blockedReason;
+        }
+        if (hwStatus?.hardwareStatus === 'blocked' || this.state === 'error') {
+          return {
+            type: 'error',
+            outcome: 'SCANNER_UNAVAILABLE',
+            message:
+              this.blockedReason ||
+              'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).',
+          } as any;
+        }
+        return {
+          type: 'error',
+          outcome: 'SCANNER_DISCONNECTED',
+          message: 'No fingerprint scanner connected. Please connect the scanner and try again.',
+        } as any;
+      }
       return {
         type: 'error',
-        message: 'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).',
-      };
+        outcome: this.state === 'error' ? 'SCANNER_UNAVAILABLE' : 'SCANNER_DISCONNECTED',
+        message:
+          this.blockedReason ||
+          'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).',
+      } as any;
     }
 
     this.setState('scanning');
@@ -115,24 +147,54 @@ export class HybridScannerService implements ScannerService {
     // If running in native Electron, delegate strictly to native IPC bridge
     if (isElectron()) {
       try {
-        const nativeResult = await startNativeScannerCapture();
+        const nativeResult: any = await startNativeScannerCapture();
         if (nativeResult) {
-          this.setState(nativeResult.type === 'error' ? 'error' : 'ready');
+          if (nativeResult.type === 'error' || nativeResult.success === false) {
+            const code = nativeResult.errorCode;
+            const inferredOutcome =
+              nativeResult.outcome ||
+              (code === -4
+                ? 'SCANNER_UNAVAILABLE'
+                : code === -23
+                  ? 'SCANNER_DISCONNECTED'
+                  : code === -18
+                    ? 'CAPTURE_CANCELLED'
+                    : 'CAPTURE_FAILED');
+            this.setState(
+              inferredOutcome === 'SCANNER_DISCONNECTED'
+                ? 'disconnected'
+                : inferredOutcome === 'SCANNER_UNAVAILABLE'
+                  ? 'error'
+                  : 'ready',
+            );
+            return {
+              ...nativeResult,
+              type: 'error',
+              outcome: inferredOutcome,
+              message:
+                nativeResult.errorMessage ||
+                nativeResult.message ||
+                'Biometric capture failed',
+            };
+          }
+          this.setState('ready');
           return nativeResult;
         }
         this.setState('error');
         return {
           type: 'error',
+          outcome: 'CAPTURE_FAILED',
           message: 'Biometric scanner returned no capture payload.',
           timestamp: new Date().toISOString(),
-        };
+        } as any;
       } catch (err) {
         this.setState('error');
         return {
           type: 'error',
+          outcome: 'CAPTURE_FAILED',
           message: err instanceof Error ? err.message : 'Biometric capture failed',
           timestamp: new Date().toISOString(),
-        };
+        } as any;
       }
     }
 
@@ -154,9 +216,10 @@ export class HybridScannerService implements ScannerService {
     this.setState('disconnected');
     return {
       type: 'error',
+      outcome: 'SCANNER_UNAVAILABLE',
       message: 'Native fingerprint scanner requires BCAMS Desktop Electron runtime and ZKTeco hardware.',
       timestamp: new Date().toISOString(),
-    };
+    } as any;
   }
 
   async simulateScan(): Promise<CaptureResult> {

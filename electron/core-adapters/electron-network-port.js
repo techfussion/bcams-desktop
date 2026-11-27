@@ -25,6 +25,7 @@ class ElectronNetworkPort {
     tokenManager = null,
     getDeviceId = null,
     notifyUi = null,
+    onReachabilityResult = null,
     fetchFn = global.fetch,
   }) {
     if (typeof getApiBaseUrl !== 'function') {
@@ -35,6 +36,7 @@ class ElectronNetworkPort {
     this.tokenManager = tokenManager;
     this.getDeviceId = getDeviceId || (() => '00000000-0000-0000-0000-000000000000');
     this.notifyUi = notifyUi || (() => { });
+    this.onReachabilityResult = typeof onReachabilityResult === 'function' ? onReachabilityResult : null;
     this.fetch = fetchFn || global.fetch;
 
     // Mutex for single-flight token refresh across concurrent requests
@@ -124,6 +126,9 @@ class ElectronNetworkPort {
       });
 
       if (timeoutId) clearTimeout(timeoutId);
+      if (this.onReachabilityResult) {
+        this.onReachabilityResult(true, res.status);
+      }
 
       const resHeaders = {};
       res.headers.forEach((val, key) => {
@@ -179,6 +184,9 @@ class ElectronNetworkPort {
       };
     } catch (err) {
       if (timeoutId) clearTimeout(timeoutId);
+      if (this.onReachabilityResult) {
+        this.onReachabilityResult(false, err?.message || 'Network request failed');
+      }
       throw err;
     }
   }

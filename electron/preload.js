@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
   // Gate Terminal Kiosk
   kiosk: {
     exit: (adminPin) => ipcRenderer.invoke('kiosk:exit', adminPin),
+    enter: () => ipcRenderer.invoke('kiosk:enter'),
   },
 
   // Gate Operations

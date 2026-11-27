@@ -74,6 +74,8 @@ export interface DeviceState {
   minVersion: string | null;
   appVersion: string;
   registrationIssue: RegistrationIssue | null;
+  hasExitCode?: boolean;
+  kioskActive?: boolean | null;
   isLoading: boolean;
   error: string | null;
 
@@ -101,6 +103,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   minVersion: null,
   appVersion: '1.0.0',
   registrationIssue: null,
+  hasExitCode: true,
+  kioskActive: null,
   isLoading: false,
   error: null,
 
@@ -124,6 +128,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           minVersion: state.minVersion,
           appVersion: state.appVersion,
           registrationIssue: state.registrationIssue || null,
+          ...(state.hasExitCode !== undefined ? { hasExitCode: Boolean(state.hasExitCode) } : {}),
+          ...(state.kioskActive !== undefined ? { kioskActive: Boolean(state.kioskActive) } : {}),
           error: state.error || null,
           isLoading: false,
         });
@@ -194,6 +200,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           minVersion: state.minVersion,
           appVersion: state.appVersion,
           registrationIssue: state.registrationIssue || null,
+          ...(state.hasExitCode !== undefined ? { hasExitCode: Boolean(state.hasExitCode) } : {}),
+          ...(state.kioskActive !== undefined ? { kioskActive: Boolean(state.kioskActive) } : {}),
         });
       } catch {
         // Polling failure is non-fatal; will retry next interval

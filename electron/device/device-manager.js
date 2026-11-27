@@ -57,6 +57,7 @@ const WORKSTATION_ONLY_CHANNELS = new Set([
 const GATE_ONLY_CHANNELS = new Set([
   'gate:clock',
   'gate:getTerminalState',
+  'kiosk:enter',
   'kiosk:exit',
 ]);
 
@@ -118,6 +119,7 @@ class DeviceManager {
     this.updateRequired = false;
     this.minVersion = null;
     this.registrationIssue = null;
+    this.kioskExited = false;
   }
 
   /**
@@ -161,8 +163,16 @@ class DeviceManager {
         hasExitCode: false,
         exitCodeVersion: 0,
         exitCodeLockedUntil: null,
+        kioskActive: false,
       };
     }
+
+    const kioskActive = Boolean(
+      record.status === 'ACTIVE' &&
+      record.device_role === 'GATE_TERMINAL' &&
+      !this.kioskExited &&
+      record.exit_code_hash,
+    );
 
     return {
       isEnrolled: record.status !== 'UNENROLLED' && record.is_wiped === 0,
@@ -181,7 +191,26 @@ class DeviceManager {
       hasExitCode: Boolean(record.exit_code_hash),
       exitCodeVersion: Number(record.exit_code_version ?? 0),
       exitCodeLockedUntil: record.exit_code_locked_until || null,
+      kioskActive,
     };
+  }
+
+  /**
+   * Returns whether kiosk lockdown is currently active (not exited via exit code and has exit code configured).
+   * @returns {boolean}
+   */
+  isKioskActive() {
+    return this.getState().kioskActive;
+  }
+
+  /**
+   * Transitions in-memory kiosk active state (false after valid exit code; true on re-entry).
+   * @param {boolean} active
+   */
+  setKioskActive(active) {
+    this.kioskExited = !active;
+    this._notifyRendererStatusChanged();
+    return this.getState();
   }
 
   /**
@@ -209,8 +238,8 @@ class DeviceManager {
     const state = this.getState();
     const role = state.deviceRole;
 
-    // 1. Gate Terminal mode prohibits Workstation/User Auth channels
-    if (role === 'GATE_TERMINAL' && state.status === 'ACTIVE') {
+    // 1. Gate Terminal mode prohibits Workstation/User Auth channels while kiosk is active
+    if (role === 'GATE_TERMINAL' && state.status === 'ACTIVE' && !this.kioskExited) {
       if (WORKSTATION_ONLY_CHANNELS.has(channel) || channelClass === CHANNEL_CLASSES.USER) {
         throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
       }
@@ -452,34 +481,21 @@ class DeviceManager {
     this.registrationIssue = null;
     const db = this.getRawDb();
 
-    // Handle transition to ACTIVE
-    if (serverStatus === 'ACTIVE' && record.status !== 'ACTIVE') {
+    // Handle transition to ACTIVE or missing/expired token refresh
+    const isTokenStaleOrMissing = this._isDeviceTokenExpiringOrExpired(record);
+    if (
+      serverStatus === 'ACTIVE' &&
+      (record.status !== 'ACTIVE' || (isTokenStaleOrMissing && this.keyManager.hasKey()))
+    ) {
       this.registrationIssue = null;
-      // 1. Issue device token
-      const tokenResult = await this.issueDeviceToken(apiBaseUrl, deviceId, record.scanner_serial);
+      // 1. Issue device token (omit scannerSerial cleanly if none recorded/attached)
+      const tokenResult = await this.issueDeviceToken(
+        apiBaseUrl,
+        deviceId,
+        normalizeRealScannerSerial(record.scanner_serial) || undefined,
+      );
 
-      if (db) {
-        this._ensureExitCodeColumns(db);
-        db.prepare(`
-          UPDATE device_identity SET
-            status = 'ACTIVE',
-            device_role = ?,
-            assigned_location = ?,
-            device_name = COALESCE(?, device_name),
-            token = ?,
-            token_expires_at = ?,
-            updated_at = ?
-          WHERE device_id = ?
-        `).run(
-          tokenResult.deviceRole,
-          tokenResult.assignedLocation || null,
-          tokenResult.deviceName || null,
-          tokenResult.deviceToken,
-          tokenResult.expiresAt || null,
-          new Date().toISOString(),
-          deviceId
-        );
-      }
+      this._persistRefreshedToken(deviceId, tokenResult);
 
       if (tokenResult.exitCode || tokenResult.exitPinHash) {
         this.applySyncedExitCode(
@@ -528,9 +544,10 @@ class DeviceManager {
     const nonce = crypto.randomBytes(16).toString('hex');
     const pathUrl = '/devices/token';
     const method = 'POST';
+    const normalizedSerial = normalizeRealScannerSerial(scannerSerial);
     const body = {
       deviceId,
-      scannerSerial,
+      ...(normalizedSerial ? { scannerSerial: normalizedSerial } : {}),
     };
 
     const signature = this.keyManager.signRequest(method, pathUrl, body, timestamp, nonce);
@@ -561,20 +578,111 @@ class DeviceManager {
   }
 
   /**
+   * Checks whether the stored device JWT is missing or expired (or within 30s of expiry).
+   * Non-JWT test tokens without an explicit expiry are treated as valid until rejected.
+   * @private
+   */
+  _isDeviceTokenExpiringOrExpired(record) {
+    if (!record || !record.token) return true;
+    const nowMs = Date.now();
+    if (record.token_expires_at) {
+      const expMs = new Date(record.token_expires_at).getTime();
+      if (Number.isFinite(expMs) && expMs <= nowMs + 30000) {
+        return true;
+      }
+    }
+    const parts = String(record.token).split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        if (typeof payload?.exp === 'number') {
+          return payload.exp * 1000 <= nowMs + 30000;
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Persists refreshed active status, role metadata, and short-lived device token into SQLite.
+   * @private
+   */
+  _persistRefreshedToken(deviceId, tokenResult) {
+    const db = this.getRawDb();
+    if (!db || !tokenResult) return;
+    if (typeof this._ensureExitCodeColumns === 'function') {
+      this._ensureExitCodeColumns(db);
+    }
+    db.prepare(`
+      UPDATE device_identity SET
+        status = 'ACTIVE',
+        device_role = ?,
+        assigned_location = ?,
+        device_name = COALESCE(?, device_name),
+        token = ?,
+        token_expires_at = ?,
+        updated_at = ?
+      WHERE device_id = ?
+    `).run(
+      tokenResult.deviceRole || null,
+      tokenResult.assignedLocation || null,
+      tokenResult.deviceName || null,
+      tokenResult.deviceToken,
+      tokenResult.expiresAt || null,
+      new Date().toISOString(),
+      deviceId,
+    );
+    this.cachedRecord = null;
+  }
+
+  /**
    * Sends periodic device heartbeat to backend.
+   * Attaches dual-factor request signature, refreshes expired device JWTs automatically,
+   * and works in kiosk mode / without any signed-in user.
    *
    * @param {string} apiBaseUrl
    * @param {object} [metrics]
    */
   async sendHeartbeat(apiBaseUrl, metrics = {}) {
-    const record = this.getDeviceRecord();
+    if (!apiBaseUrl || typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) {
+      return null;
+    }
+
+    let record = this.getDeviceRecord();
     if (!record || (record.status !== 'ACTIVE' && record.status !== 'SUSPENDED')) {
       return null;
     }
 
+    // If locally marked SUSPENDED, poll status first so reactivation/revocation recovers promptly
+    if (record.status === 'SUSPENDED') {
+      await this.pollStatus(apiBaseUrl);
+      record = this.getDeviceRecord();
+      if (!record || record.status !== 'ACTIVE') {
+        return null;
+      }
+    }
+
     const liveSerial = normalizeRealScannerSerial(metrics.scannerSerial);
-    const storedSerial = normalizeRealScannerSerial(record.scanner_serial);
-    const effectiveSerial = liveSerial || storedSerial || undefined;
+
+    // Refresh expired/missing device token before sending when device key is available
+    if (this._isDeviceTokenExpiringOrExpired(record) && this.keyManager?.hasKey()) {
+      try {
+        const refreshed = await this.issueDeviceToken(
+          apiBaseUrl,
+          record.device_id,
+          liveSerial || normalizeRealScannerSerial(record.scanner_serial) || undefined,
+        );
+        this._persistRefreshedToken(record.device_id, refreshed);
+        if (refreshed?.exitCode) {
+          this.applySyncedExitCode(refreshed.exitCode);
+        }
+        record = this.getDeviceRecord() || { ...record, token: refreshed.deviceToken };
+      } catch {
+        // Proceed with signed headers if available, or handle response below
+      }
+    }
 
     const payload = {
       appVersion: this.appVersion,
@@ -582,34 +690,90 @@ class DeviceManager {
       pendingEventsCount: metrics.pendingEventsCount || 0,
       rejectedEventsCount: metrics.rejectedEventsCount || 0,
       leaseState: metrics.leaseState || 'VALID',
-      ...(effectiveSerial ? { scannerSerial: effectiveSerial } : {}),
+      ...(metrics.oldestUnsyncedEventAt ? { oldestUnsyncedEventAt: metrics.oldestUnsyncedEventAt } : {}),
+      ...(liveSerial ? { scannerSerial: liveSerial } : {}),
     };
 
-    const headers = {
-      'Content-Type': 'application/json',
-      'X-Client-Platform': 'bcams-desktop',
+    const sendSignedHeartbeatRequest = async (activeRecord) => {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Client-Platform': 'bcams-desktop',
+      };
+
+      if (activeRecord.token && !this._isDeviceTokenExpiringOrExpired(activeRecord)) {
+        headers['Authorization'] = `Bearer ${activeRecord.token}`;
+      }
+
+      if (this.keyManager && typeof this.keyManager.hasKey === 'function' && this.keyManager.hasKey()) {
+        const timestamp = new Date().toISOString();
+        const nonce = crypto.randomBytes(16).toString('hex');
+        const signature = this.keyManager.signRequest('POST', '/devices/heartbeat', payload, timestamp, nonce);
+        headers['x-device-id'] = activeRecord.device_id;
+        headers['x-bcams-timestamp'] = timestamp;
+        headers['x-bcams-nonce'] = nonce;
+        headers['x-bcams-signature'] = signature;
+        headers['x-device-timestamp'] = timestamp;
+        headers['x-device-nonce'] = nonce;
+        headers['x-device-signature'] = signature;
+      }
+
+      return fetch(`${apiBaseUrl}/devices/heartbeat`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
     };
 
-    if (record.token) {
-      headers['Authorization'] = `Bearer ${record.token}`;
-    }
-
-    const res = await fetch(`${apiBaseUrl}/devices/heartbeat`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
+    let res = await sendSignedHeartbeatRequest(record);
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        // Token expired or suspended - re-poll
+      if (res.status === 401) {
+        // Server rejected expired/rotated token: re-issue token and retry once if still ACTIVE
+        if (this.keyManager?.hasKey()) {
+          try {
+            const refreshed = await this.issueDeviceToken(
+              apiBaseUrl,
+              record.device_id,
+              liveSerial || normalizeRealScannerSerial(record.scanner_serial) || undefined,
+            );
+            this._persistRefreshedToken(record.device_id, refreshed);
+            if (refreshed?.exitCode) {
+              this.applySyncedExitCode(refreshed.exitCode);
+            }
+            const updatedRecord = this.getDeviceRecord() || { ...record, token: refreshed.deviceToken };
+            res = await sendSignedHeartbeatRequest(updatedRecord);
+          } catch {
+            await this.pollStatus(apiBaseUrl);
+          }
+        } else {
+          await this.pollStatus(apiBaseUrl);
+        }
+      } else if (res.status === 403) {
+        // Suspended or revoked - re-poll lifecycle status
         await this.pollStatus(apiBaseUrl);
       }
-      return null;
+
+      if (!res.ok) {
+        return null;
+      }
     }
 
     const data = await res.json();
     // Expected: { status, updateRequired, minVersion, serverTime, wipe, leaseExpiresAt }
+
+    if (liveSerial && liveSerial !== record.scanner_serial) {
+      try {
+        const db = this.getRawDb();
+        if (db) {
+          db.prepare('UPDATE device_identity SET scanner_serial = ?, updated_at = ? WHERE device_id = ?').run(
+            liveSerial,
+            new Date().toISOString(),
+            record.device_id,
+          );
+          this.cachedRecord = null;
+        }
+      } catch { }
+    }
 
     if (data.minVersion) {
       this.minVersion = data.minVersion;
@@ -637,6 +801,7 @@ class DeviceManager {
           record.device_id,
           record.scanner_serial,
         );
+        this._persistRefreshedToken(record.device_id, refreshed);
         if (refreshed?.exitCode) {
           this.applySyncedExitCode(refreshed.exitCode);
         }
@@ -1013,5 +1178,6 @@ module.exports = {
   GATE_ONLY_CHANNELS,
   ENROLLMENT_AND_INFRA_CHANNELS,
   NO_SCANNER_SENTINEL,
+  normalizeRealScannerSerial,
 };
 

@@ -15,6 +15,7 @@ export interface DeviceState {
   hasExitCode?: boolean;
   exitCodeVersion?: number;
   exitCodeLockedUntil?: string | null;
+  kioskActive?: boolean;
 }
 
 export interface DeviceManagerOptions {
@@ -37,6 +38,8 @@ export declare class DeviceManager {
   getDeviceRecord(): any;
   getState(): DeviceState;
   getMode(): 'WORKSTATION' | 'GATE_TERMINAL' | null;
+  isKioskActive(): boolean;
+  setKioskActive(active: boolean): void;
   assertChannelAllowed(channel: string): void;
 
   requestEnrollmentChallenge(apiBaseUrl: string): Promise<{ challenge: string; expiresAt: string }>;
@@ -72,3 +75,4 @@ export declare const WORKSTATION_ONLY_CHANNELS: Set<string>;
 export declare const GATE_ONLY_CHANNELS: Set<string>;
 export declare const ENROLLMENT_AND_INFRA_CHANNELS: Set<string>;
 export declare const NO_SCANNER_SENTINEL: 'NO_SCANNER';
+export declare function normalizeRealScannerSerial(rawSerial?: string | null): string | null;

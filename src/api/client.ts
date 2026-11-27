@@ -1644,6 +1644,8 @@ export class RealApiClient implements BcamsApi {
     return (res || []).map((d: any) => ({
       ...d,
       humanDeviceId: d.humanDeviceId || d.deviceId,
+      lastHeartbeat: d.lastHeartbeatAt ?? d.lastHeartbeat ?? null,
+      lastHeartbeatAt: d.lastHeartbeatAt ?? d.lastHeartbeat ?? null,
       hasExitCode: Boolean(d.hasExitCode),
       exitCodeVersion: Number(d.exitCodeVersion ?? 0),
     }));
@@ -1752,7 +1754,7 @@ export class RealApiClient implements BcamsApi {
         totalDevices: 0,
         onlineDevices: 0,
         totalPendingEvents: 0,
-        averageLatencyMs: 0,
+        averageLatencyMs: null,
         anomalousDevicesCount: 0,
         devices: [],
       };
@@ -1761,47 +1763,28 @@ export class RealApiClient implements BcamsApi {
     const summary = res.summary || {};
     const rawDevices: any[] = res.devices || [];
 
-    const devices = rawDevices.map((d: any) => {
-      let status: 'HEALTHY' | 'LAGGING' | 'OFFLINE' | 'ANOMALOUS' = 'HEALTHY';
-      if (
-        d.status === 'REVOKED' ||
-        d.status === 'SUSPENDED' ||
-        (d.chainBreakCount && d.chainBreakCount > 0) ||
-        (d.rejectedCount && d.rejectedCount > 0)
-      ) {
-        status = 'ANOMALOUS';
-      } else if (d.status === 'OFFLINE' || d.leaseState === 'EXPIRED') {
-        status = 'OFFLINE';
-      } else if (
-        (d.pendingCount && d.pendingCount > 10) ||
-        (d.oldestUnsyncedAgeSeconds && d.oldestUnsyncedAgeSeconds > 300)
-      ) {
-        status = 'LAGGING';
-      }
-
-      return {
-        deviceId: d.deviceId || d.id,
-        humanDeviceId: d.name || d.humanDeviceId || d.deviceId || d.id,
-        role: d.deviceRole === 'GATE_TERMINAL' ? 'GATE_TERMINAL' : 'WORKSTATION',
-        assignedLocation: d.assignedLocation || undefined,
-        pendingOutboxCount: d.pendingCount ?? d.pendingOutboxCount ?? 0,
-        lastSyncAt: d.lastSyncAt ? new Date(d.lastSyncAt).toISOString() : undefined,
-        monotonicOffsetMs: d.monotonicOffsetMs ?? 0,
-        status,
-      };
-    });
-
-    const totalPendingEvents = devices.reduce((sum, dev) => sum + dev.pendingOutboxCount, 0);
-    const anomalousDevicesCount = devices.filter((d) => d.status === 'ANOMALOUS').length;
+    const devices = rawDevices.map((d: any) => ({
+      deviceId: d.deviceId || d.id,
+      humanDeviceId: d.name || d.humanDeviceId || d.deviceId || d.id,
+      role: d.deviceRole === 'GATE_TERMINAL' ? 'GATE_TERMINAL' : d.deviceRole === 'MOBILE_CAPTURE' ? 'MOBILE_CAPTURE' : 'WORKSTATION',
+      assignedLocation: d.assignedLocation || undefined,
+      pendingOutboxCount: d.pendingCount ?? d.pendingOutboxCount ?? 0,
+      lastSyncAt: d.lastSyncAt ? new Date(d.lastSyncAt).toISOString() : undefined,
+      lastHeartbeatAt: d.lastHeartbeatAt ? new Date(d.lastHeartbeatAt).toISOString() : undefined,
+      neverReported: Boolean(d.neverReported),
+      monotonicOffsetMs: d.localClockOffsetMs ?? d.monotonicOffsetMs ?? null,
+      status: d.healthStatus ?? d.status ?? 'OFFLINE',
+    }));
 
     return {
-      totalDevices: res.total ?? summary.totalDevices ?? devices.length,
+      totalDevices: summary.totalDevices ?? res.total ?? 0,
       onlineDevices:
-        summary.activeDevicesCount ??
-        devices.filter((d) => d.status === 'HEALTHY' || d.status === 'LAGGING').length,
-      totalPendingEvents,
-      averageLatencyMs: res.averageLatencyMs ?? 42,
-      anomalousDevicesCount,
+        summary.onlineDevicesCount ??
+        res.onlineDevices ??
+        0,
+      totalPendingEvents: summary.totalPendingEvents ?? res.totalPendingEvents ?? 0,
+      averageLatencyMs: res.averageLatencyMs ?? summary.averageLatencyMs ?? null,
+      anomalousDevicesCount: summary.anomalousDevicesCount ?? res.anomalousDevicesCount ?? 0,
       devices,
     };
   }
@@ -1811,7 +1794,12 @@ export class RealApiClient implements BcamsApi {
   }
 
   async getAlerts(): Promise<any[]> {
-    return this.request('/alerts');
+    const res = await this.request<any>('/alerts');
+    const items = Array.isArray(res) ? res : (Array.isArray(res?.alerts) ? res.alerts : []);
+    return items.map((a: any) => ({
+      ...a,
+      humanDeviceId: a.humanDeviceId || a.deviceName || a.deviceIdentifier || a.deviceId,
+    }));
   }
 
   async getAlertsSummary(): Promise<any> {

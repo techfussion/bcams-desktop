@@ -8,9 +8,11 @@ import { Button } from '@/components/ui/button';
 import { scannerService } from '@/services/scanner-service';
 import { formatTime } from '@/lib/utils';
 import type { ScannerState, ClockEvent } from '@/types';
+import { useDeviceStore } from '@/stores/device-store';
+import { useAuthStore } from '@/stores/auth-store';
 import { KioskExitDialog } from '@/components/device/kiosk-exit-dialog';
 import {
-  LogIn, LogOut, AlertTriangle, Clock, Fingerprint, Lock, ShieldAlert,
+  LogIn, LogOut, Clock, Fingerprint, Lock, AlertTriangle, ArrowLeft,
 } from 'lucide-react';
 
 interface ScanFeedback {
@@ -58,14 +60,23 @@ function StatusChip({ ok = true, children }: { ok?: boolean; children: React.Rea
 
 export function GateAttendancePage() {
   const navigate = useNavigate();
+  const deviceStatus = useDeviceStore((s) => s.status);
+  const kioskActive = useDeviceStore((s) => s.kioskActive);
 
-  const [scannerState, setScannerState] = useState<ScannerState>('ready');
+  const [scannerState, setScannerState] = useState<ScannerState>('disconnected');
+  const [scannerStatusMessage, setScannerStatusMessage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [lastScanResult, setLastScanResult] = useState<ScanFeedback | null>(null);
   const [isKioskExitOpen, setIsKioskExitOpen] = useState(false);
+  const [terminalStatus, setTerminalStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DATABASE_LOCKED'>(
+    deviceStatus === 'REVOKED' || deviceStatus === 'SUSPENDED' || deviceStatus === 'DATABASE_LOCKED'
+      ? deviceStatus
+      : 'ACTIVE'
+  );
+  const [terminalError, setTerminalError] = useState<string | null>(null);
 
   // Status Surfaces (Requirement 3)
-  const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline'>('online');
+  const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline'>('offline');
   const [pendingQueueCount, setPendingQueueCount] = useState<number>(0);
   const [leaseExpired, setLeaseExpired] = useState<boolean>(false);
   const [leaseRemainingMs, setLeaseRemainingMs] = useState<number>(7 * 24 * 3600 * 1000);
@@ -87,10 +98,14 @@ export function GateAttendancePage() {
     return () => clearInterval(t);
   }, []);
 
-  // Refresh local status surfaces from main process
+  // Refresh local status surfaces from main process (online requires real backend reachability)
   const refreshTerminalState = useCallback(async () => {
     try {
       const desktop = (window as any).bcamsDesktop;
+      const networkInterfaceUp = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      let resolvedOnline: boolean | null = null;
+      setTerminalError(null);
+
       if (desktop?.gate?.getTerminalState) {
         const state = await desktop.gate.getTerminalState();
         if (state) {
@@ -99,6 +114,20 @@ export function GateAttendancePage() {
           if (state.pendingEventsCount !== undefined) setPendingQueueCount(state.pendingEventsCount);
           if (state.hasExitCode !== undefined) setHasExitCode(Boolean(state.hasExitCode));
           if (state.gatePolicy !== undefined) setGatePolicy(state.gatePolicy || null);
+          if (typeof state.isOnline === 'boolean') resolvedOnline = state.isOnline;
+          if (state.status) {
+            setTerminalStatus(state.status);
+          }
+        }
+      } else {
+        const storeStatus = useDeviceStore.getState().status;
+        if (
+          storeStatus === 'ACTIVE' ||
+          storeStatus === 'SUSPENDED' ||
+          storeStatus === 'REVOKED' ||
+          storeStatus === 'DATABASE_LOCKED'
+        ) {
+          setTerminalStatus(storeStatus);
         }
       }
 
@@ -106,47 +135,125 @@ export function GateAttendancePage() {
         const outbox = await desktop.db.getOutboxStatus();
         if (outbox) {
           setPendingQueueCount(outbox.queueSize !== undefined ? outbox.queueSize : outbox.pending || 0);
-          if (outbox.isOnline !== undefined) setConnectionStatus(outbox.isOnline ? 'online' : 'offline');
+          if (typeof outbox.isOnline === 'boolean') resolvedOnline = outbox.isOnline;
           if (outbox.lastSyncAt !== undefined) setLastSyncAt(outbox.lastSyncAt);
         }
       }
-    } catch {
-      // Offline or main process unready
+
+      setConnectionStatus(networkInterfaceUp && resolvedOnline === true ? 'online' : 'offline');
+    } catch (err: any) {
+      // Offline or main process failure
       setConnectionStatus('offline');
+      setTerminalError(err?.message || 'Unable to read gate terminal status.');
     }
   }, []);
 
+  const isTerminalRevoked = terminalStatus === 'REVOKED' || deviceStatus === 'REVOKED';
+  const isTerminalSuspended = terminalStatus === 'SUSPENDED' || deviceStatus === 'SUSPENDED';
+  const isKioskOperational = hasExitCode && !isTerminalRevoked && !isTerminalSuspended && !terminalError;
+  const isKioskActiveOnScreen = kioskActive !== false && isKioskOperational;
+
+  const handleReturnToSignIn = useCallback(async () => {
+    try {
+      await scannerService.disconnect();
+    } catch {
+      // Ignore scanner disconnect error when returning to Sign In
+    }
+    useDeviceStore.setState({ kioskActive: false });
+    try {
+      await useAuthStore.getState().logout();
+    } catch {
+      try {
+        await (window as any)?.bcamsDesktop?.auth?.clearTokens?.();
+      } catch {
+        // Ignore cleanup fallback failure
+      }
+    }
+    navigate('/login', { replace: true });
+  }, [navigate]);
+
   useEffect(() => {
     const unsub = scannerService.onStateChange(setScannerState);
-    scannerService.connect();
+    scannerService.connect().then(async (connected) => {
+      if (!connected) {
+        const desktop = typeof window !== 'undefined' ? (window as any).bcamsDesktop : null;
+        const hwStatus = await desktop?.scanner?.getStatus?.().catch(() => null);
+        setScannerStatusMessage(
+          hwStatus?.blockedReason ||
+          'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).'
+        );
+      } else {
+        setScannerStatusMessage(null);
+      }
+    });
     refreshTerminalState();
 
-    const interval = setInterval(refreshTerminalState, 5000);
+    const handleOffline = () => setConnectionStatus('offline');
+    const handleOnline = () => {
+      void refreshTerminalState();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    const interval = setInterval(refreshTerminalState, 3000);
     return () => {
       unsub();
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       clearInterval(interval);
     };
   }, [refreshTerminalState]);
 
   const handleCaptureGateScan = useCallback(async () => {
-    if (isScanning || !hasExitCode) return;
+    if (isScanning || !isKioskOperational) return;
     setIsScanning(true);
 
     try {
-      // 1. Capture biometric presentation via hardware or simulation
-      const scan = await scannerService.simulateScan();
+      // 1. Capture biometric presentation via hardware or explicit dev simulator
+      const scan: any = await scannerService.simulateScan();
 
-      // 2. Submit capture to local main-process GateWorkflow (L4, L11)
+      if (!scan || scan.type !== 'success' || scan.success === false) {
+        const outcome = scan?.outcome;
+        const heading =
+          outcome === 'SCANNER_UNAVAILABLE'
+            ? 'Scanner Unavailable'
+            : outcome === 'SCANNER_DISCONNECTED'
+              ? 'No Scanner Connected'
+              : outcome === 'CAPTURE_CANCELLED'
+                ? 'Capture Cancelled'
+                : outcome === 'CAPTURE_FAILED'
+                  ? 'Capture Failed'
+                  : scannerState === 'error'
+                    ? 'Scanner Unavailable'
+                    : 'Sensor Error';
+        setLastScanResult({
+          success: false,
+          staffName: heading,
+          staffId: 'ERR',
+          department: 'N/A',
+          type: 'clock_in',
+          timestamp: new Date().toISOString(),
+          message:
+            scan?.message ||
+            scan?.errorMessage ||
+            scannerStatusMessage ||
+            'Fingerprint scanner hardware is disconnected or unavailable (unverified until ZKTeco hardware & SDK are installed).',
+        });
+        return;
+      }
+
+      // 2. Submit real captured probe to main-process GateWorkflow (never fabricate probes)
       const desktop = typeof window !== 'undefined' ? (window as any).bcamsDesktop : null;
       if (!desktop?.gate?.clock) {
         throw new Error('window.bcamsDesktop.gate.clock IPC interface unavailable');
       }
 
-      const res = await (window as any).bcamsDesktop.gate.clock({
-        probeMinutiae: (scan as any).probeMinutiae || 'minutiae-probe-sample',
-        qualityScore: (scan as any).qualityScore !== undefined ? (scan as any).qualityScore : 95,
-        ...((scan as any).scannerSerial ? { scannerSerial: (scan as any).scannerSerial } : {}),
-      });
+      const clockPayload: Record<string, any> = {};
+      if (scan.probeMinutiae) clockPayload.probeMinutiae = scan.probeMinutiae;
+      if (scan.qualityScore !== undefined) clockPayload.qualityScore = scan.qualityScore;
+      if (scan.scannerSerial) clockPayload.scannerSerial = scan.scannerSerial;
+
+      const res = await desktop.gate.clock(clockPayload);
 
       // 3. Handle Third Same-Day Scan Ignored Totally (Locked Decision L11)
       if (res.ignored || res.status === 'IGNORED_THIRD_SCAN') {
@@ -165,11 +272,26 @@ export function GateAttendancePage() {
         return;
       }
 
-      // 4. Handle Rejected Scans (Low quality, no match)
+      // 4. Handle Rejected / Unmatched Outcomes Distinctly
       if (!res.success) {
+        const resOutcome = res.outcome || res.status;
+        const failHeading =
+          resOutcome === 'SCANNER_UNAVAILABLE'
+            ? 'Scanner Unavailable'
+            : resOutcome === 'SCANNER_DISCONNECTED'
+              ? 'No Scanner Connected'
+              : resOutcome === 'CAPTURE_CANCELLED'
+                ? 'Capture Cancelled'
+                : resOutcome === 'CAPTURE_FAILED' || resOutcome === 'LOW_QUALITY'
+                  ? 'Capture Failed'
+                  : resOutcome === 'NOT_ENROLLED'
+                    ? 'Person Not Enrolled'
+                    : resOutcome === 'NO_MATCH'
+                      ? 'Finger Not Recognised'
+                      : 'Capture Refused';
         setLastScanResult({
           success: false,
-          staffName: 'Capture Refused',
+          staffName: failHeading,
           staffId: 'ERR',
           department: 'N/A',
           type: 'clock_in',
@@ -230,7 +352,7 @@ export function GateAttendancePage() {
     } finally {
       setIsScanning(false);
     }
-  }, [isScanning, refreshTerminalState]);
+  }, [isScanning, isKioskOperational, refreshTerminalState, scannerState, scannerStatusMessage]);
 
   // Presentation-only helpers
   const punctualityPill = (p: NonNullable<ScanFeedback['punctuality']>) =>
@@ -283,27 +405,13 @@ export function GateAttendancePage() {
         isOpen={isKioskExitOpen}
         onClose={() => setIsKioskExitOpen(false)}
         onSuccess={() => {
-          navigate('/login');
+          void handleReturnToSignIn();
         }}
       />
 
       {/* Top bar */}
       <header className="relative flex flex-wrap items-center justify-between gap-4 px-10 py-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-700">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#fff"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12a7 7 0 0 1 14 0M8 18c.8-1.5 1-3.5 1-6a3 3 0 0 1 6 0c0 2-.3 4-1 6" />
-            </svg>
-          </div>
           <div className="flex flex-col">
             <span className="text-[15px] font-semibold tracking-wider">BCAMS</span>
             <span className="text-xs text-slate-600">Staff gate terminal</span>
@@ -323,19 +431,54 @@ export function GateAttendancePage() {
           <StatusChip ok={!leaseExpired}>
             {leaseExpired ? 'Lease expired' : `Lease: ${leaseDays} day${leaseDays === 1 ? '' : 's'} left`}
           </StatusChip>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setIsKioskExitOpen(true)}
-            className="h-11 gap-2 rounded-[10px] px-3.5 text-[13px] font-semibold text-slate-600 hover:text-slate-900"
-          >
-            <Lock className="h-4 w-4" />
-            Exit kiosk
-          </Button>
+          {isKioskActiveOnScreen ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsKioskExitOpen(true)}
+              className="h-11 gap-2 rounded-[10px] px-3.5 text-[13px] font-semibold text-slate-600 hover:text-slate-900"
+            >
+              <Lock className="h-4 w-4" />
+              Exit kiosk
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleReturnToSignIn()}
+              className="h-11 gap-2 rounded-[10px] border-slate-300 px-3.5 text-[13px] font-semibold text-slate-700 hover:text-slate-900"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Return to Sign In
+            </Button>
+          )}
         </div>
       </header>
 
       <main className="relative flex flex-1 flex-col items-center gap-7 px-10 pb-10 pt-2">
+        {(isTerminalRevoked || isTerminalSuspended || terminalError) && (
+          <div
+            role="alert"
+            className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
+          >
+            <span>
+              {isTerminalRevoked ? (
+                <>
+                  <strong>Device revoked.</strong> This gate terminal has been revoked and cannot accept attendance scans.
+                </>
+              ) : isTerminalSuspended ? (
+                <>
+                  <strong>Device suspended.</strong> Gate attendance capture is paused until reinstated by an administrator.
+                </>
+              ) : (
+                <>
+                  <strong>Gate terminal error.</strong> {terminalError}
+                </>
+              )}
+            </span>
+          </div>
+        )}
+
         {/* Unconfigured Exit Code Block (F3) */}
         {!hasExitCode && (
           <div
@@ -343,7 +486,6 @@ export function GateAttendancePage() {
             className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
           >
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
               <span>
                 <strong>Exit code not configured.</strong> Contact your Super Administrator to set a
                 Gate Exit Code before operating this terminal.
@@ -356,7 +498,6 @@ export function GateAttendancePage() {
         {leaseExpired && (
           <div className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
                 <strong>Offline lease notice:</strong> this device's lease has expired. The terminal keeps
                 working offline, and scans are flagged for administrator review.
@@ -413,7 +554,7 @@ export function GateAttendancePage() {
           <Button
             size="lg"
             onClick={handleCaptureGateScan}
-            disabled={isScanning || !hasExitCode}
+            disabled={isScanning || !isKioskOperational}
             className="h-[52px] gap-2.5 rounded-[10px] bg-primary px-7 text-sm font-semibold text-white hover:bg-primary-600 disabled:bg-slate-200 disabled:text-slate-500"
           >
             <Fingerprint className="h-5 w-5" />

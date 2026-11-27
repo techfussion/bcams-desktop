@@ -253,6 +253,8 @@ class ZkAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -4,
+        outcome: 'SCANNER_UNAVAILABLE',
+        hardwareStatus: 'blocked',
         errorMessage: this.blockedReason,
         type: 'error',
       };
@@ -264,6 +266,7 @@ class ZkAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -23,
+        outcome: 'SCANNER_DISCONNECTED',
         errorMessage: 'ZKTeco scanner is disconnected. Please connect the sensor.',
         type: 'error',
       };
@@ -275,6 +278,7 @@ class ZkAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -12,
+        outcome: 'CAPTURE_FAILED',
         errorMessage: 'Capture already in progress',
         type: 'error',
       };
@@ -296,6 +300,16 @@ class ZkAdapter {
       this.isCapturing = false;
       this.emitStatus();
 
+      const mappedOutcome = result.success
+        ? 'CAPTURED'
+        : result.errorCode === -4
+          ? 'SCANNER_UNAVAILABLE'
+          : result.errorCode === -23
+            ? 'SCANNER_DISCONNECTED'
+            : result.errorCode === -18
+              ? 'CAPTURE_CANCELLED'
+              : 'CAPTURE_FAILED';
+
       return {
         success: !!result.success,
         qualityScore: result.qualityScore || 0,
@@ -304,6 +318,7 @@ class ZkAdapter {
         elapsedMs: result.elapsedMs || 0,
         errorCode: result.errorCode,
         errorMessage: result.errorMessage,
+        outcome: mappedOutcome,
         type: result.success ? 'success' : 'error',
         timestamp: new Date().toISOString(),
         sensorModel: this.model,
@@ -316,6 +331,7 @@ class ZkAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -17,
+        outcome: 'CAPTURE_FAILED',
         errorMessage: err.message || 'Capture failed unexpectedly',
         type: 'error',
       };

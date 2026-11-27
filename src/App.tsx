@@ -84,7 +84,7 @@ function CapturerDeviceRoute({ children }: { children: React.ReactNode }) {
 
 export function App() {
   const { checkSession } = useAuthStore();
-  const { status: deviceStatus, deviceRole, fetchStatus } = useDeviceStore();
+  const { status: deviceStatus, deviceRole, hasExitCode, kioskActive, fetchStatus } = useDeviceStore();
 
   useEffect(() => {
     // Check initial device enrollment and mode state
@@ -102,6 +102,8 @@ export function App() {
         assignedLocation: newStatus.assignedLocation,
         updateRequired: newStatus.updateRequired,
         registrationIssue: newStatus.registrationIssue || null,
+        ...(newStatus.hasExitCode !== undefined ? { hasExitCode: Boolean(newStatus.hasExitCode) } : {}),
+        ...(newStatus.kioskActive !== undefined ? { kioskActive: Boolean(newStatus.kioskActive) } : {}),
       });
     });
 
@@ -142,8 +144,14 @@ export function App() {
     );
   }
 
-  // Startup Order (a): Already-enrolled and approved gate terminal goes directly to kiosk mode
-  if (deviceRole === 'GATE_TERMINAL' && (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED')) {
+  // Startup Order (a): Already-enrolled and approved gate terminal with active kiosk goes directly to kiosk mode
+  const isKioskModeActive =
+    deviceRole === 'GATE_TERMINAL' &&
+    deviceStatus === 'ACTIVE' &&
+    kioskActive !== false &&
+    hasExitCode !== false;
+
+  if (isKioskModeActive) {
     return (
       <HashRouter>
         <DeviceSuspendedBanner />
@@ -156,7 +164,7 @@ export function App() {
     );
   }
 
-  // Startup Order (b): Everything else (unenrolled, pending, workstation, no-device) routes to login / public shell
+  // Startup Order (b): Everything else (unenrolled, pending, workstation, exited kiosk, no-device) routes to login / public shell
 
   return (
     <HashRouter>
@@ -171,11 +179,12 @@ export function App() {
         <Route path="/activate" element={<ActivatePage />} />
         <Route path="/redeem" element={<ActivatePage />} />
 
-        {/* Standalone Gate Terminal Route: Enrolled and approved Gate Terminal only */}
+        {/* Standalone Gate Terminal Route: Enrolled Gate Terminal (handles exited, no exit code, suspended, revoked) */}
         <Route
           path="/gate"
           element={
-            deviceRole === 'GATE_TERMINAL' && (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED') ? (
+            deviceRole === 'GATE_TERMINAL' &&
+            (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED' || deviceStatus === 'REVOKED') ? (
               <GateAttendancePage />
             ) : (
               <Navigate to="/device/enrollment" replace />

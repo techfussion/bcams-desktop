@@ -125,6 +125,7 @@ class SimulatedAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -23,
+        outcome: 'SCANNER_DISCONNECTED',
         errorMessage: 'Scanner is disconnected. Connect via USB or Bluetooth.',
         type: 'error',
       };
@@ -136,6 +137,7 @@ class SimulatedAdapter {
         qualityScore: 0,
         elapsedMs: 0,
         errorCode: -12,
+        outcome: 'CAPTURE_FAILED',
         errorMessage: 'Capture already in progress',
         type: 'error',
       };
@@ -161,6 +163,13 @@ class SimulatedAdapter {
         isLiveFinger: override.isLiveFinger !== false,
         elapsedMs: Date.now() - startTime,
         type: override.type || (override.success === false ? 'error' : 'success'),
+        outcome:
+          override.outcome ||
+          (override.success === false
+            ? override.errorCode === -18
+              ? 'CAPTURE_CANCELLED'
+              : 'CAPTURE_FAILED'
+            : 'CAPTURED'),
         errorMessage: override.errorMessage,
         errorCode: override.errorCode,
       };
@@ -178,6 +187,7 @@ class SimulatedAdapter {
         qualityScore: 0,
         elapsedMs: Date.now() - startTime,
         errorCode: -17,
+        outcome: 'CAPTURE_FAILED',
         errorMessage: 'Scanner was disconnected during active capture',
         type: 'error',
       };
@@ -191,6 +201,7 @@ class SimulatedAdapter {
         qualityScore: 0,
         elapsedMs: Date.now() - startTime,
         errorCode: -18,
+        outcome: 'CAPTURE_CANCELLED',
         errorMessage: 'Capture was cancelled',
         type: 'error',
       };

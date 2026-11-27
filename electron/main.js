@@ -34,6 +34,7 @@ const {
   },
 } = require('./storage');
 const { resolveApiOrigin, DEFAULT_DEV_API_ORIGIN } = require('./config/api-origin');
+const { BackendConnectivityMonitor } = require('./config/backend-connectivity');
 const { TokenManager } = require('./auth/token-manager');
 const { verifyStepUpToken } = require('./auth/step-up-verifier');
 const { DeviceKeyManager, canonicalJson } = require('./device/device-key-manager');
@@ -71,8 +72,119 @@ let gateWorkflow = null;
 let classCaptureWorkflow = null;
 let isDatabaseLocked = false;
 let databaseLockReason = null;
-let isNetworkOnline = true;
+let isNetworkOnline = false;
+const HEARTBEAT_INTERVAL_MS = 60000;
 let heartbeatInterval = null;
+let heartbeatInFlight = null;
+let connectivityMonitor = null;
+
+function collectLocalHeartbeatMetrics() {
+  const scannerSerial =
+    scannerState.connected && scannerState.serialNumber
+      ? scannerState.serialNumber
+      : undefined;
+
+  const defaults = {
+    pendingEventsCount: 0,
+    rejectedEventsCount: 0,
+    oldestUnsyncedEventAt: null,
+    leaseState: 'VALID',
+    localClockOffsetMs: 0,
+    scannerSerial,
+  };
+
+  if (!encDb) return defaults;
+
+  try {
+    const rawDb = encDb.getRawDb();
+    if (!rawDb) return defaults;
+
+    const diag = outboxRepo.getOutboxDiagnostics(rawDb);
+    defaults.pendingEventsCount = (diag.pending || 0) + (diag.sending || 0);
+    defaults.rejectedEventsCount = diag.rejected || 0;
+    defaults.oldestUnsyncedEventAt = defaults.pendingEventsCount > 0 ? (diag.oldestPendingAt || null) : null;
+
+    try {
+      const leaseRow = rawDb
+        .prepare('SELECT expires_at FROM offline_leases ORDER BY expires_at DESC LIMIT 1')
+        .get();
+      if (leaseRow && leaseRow.expires_at) {
+        const remainingMs = new Date(leaseRow.expires_at).getTime() - Date.now();
+        if (remainingMs <= 0) {
+          defaults.leaseState = 'EXPIRED';
+        } else if (remainingMs < 24 * 3600 * 1000) {
+          defaults.leaseState = 'WARNING';
+        }
+      }
+    } catch { }
+
+    try {
+      const anchorRow = rawDb
+        .prepare("SELECT value FROM trusted_time WHERE key = 'anchor' LIMIT 1")
+        .get();
+      if (anchorRow && anchorRow.value) {
+        const parsed = JSON.parse(anchorRow.value);
+        if (typeof parsed?.offsetMs === 'number') {
+          defaults.localClockOffsetMs = parsed.offsetMs;
+        }
+      }
+    } catch { }
+  } catch { }
+
+  return defaults;
+}
+
+async function executeDeviceHeartbeat({ triggerPoll = true } = {}) {
+  if (!deviceManager || !API_BASE_URL) return null;
+  if (heartbeatInFlight) {
+    return heartbeatInFlight;
+  }
+
+  heartbeatInFlight = (async () => {
+    try {
+      let state = deviceManager.getState();
+      if (triggerPoll && state.status === 'PENDING') {
+        try {
+          const polled = await deviceManager.pollStatus(API_BASE_URL);
+          if (polled?.status === 'ACTIVE' && mainWindow && !mainWindow.isDestroyed()) {
+            applyDeviceModeToWindow(mainWindow, polled.deviceRole);
+          }
+          state = deviceManager.getState();
+        } catch (err) {
+          logger.warn(`Pending device status poll error: ${err.message}`);
+        }
+      }
+
+      if (state.status !== 'ACTIVE' && state.status !== 'SUSPENDED') {
+        return null;
+      }
+
+      const hbRes = await deviceManager.sendHeartbeat(API_BASE_URL, collectLocalHeartbeatMetrics());
+      if (connectivityMonitor) {
+        connectivityMonitor.recordSuccess();
+        isNetworkOnline = connectivityMonitor.isOnline();
+      }
+      return hbRes;
+    } catch (err) {
+      if (connectivityMonitor) {
+        connectivityMonitor.recordFailure(err?.message || 'Heartbeat network error');
+        isNetworkOnline = connectivityMonitor.isOnline();
+      }
+      logger.warn(`Heartbeat sync error: ${err.message}`);
+      return null;
+    } finally {
+      heartbeatInFlight = null;
+    }
+  })();
+
+  return heartbeatInFlight;
+}
+function getBackendOnlineStatus() {
+  if (connectivityMonitor) {
+    isNetworkOnline = connectivityMonitor.isOnline();
+  }
+  return isNetworkOnline;
+}
 let scannerPort = null;
 let scannerState = { connected: false, transport: 'none', model: 'Unknown', serialNumber: undefined };
 let templateCacheManager = null;
@@ -115,9 +227,17 @@ function initScannerSubsystem() {
   });
 }
 
+function isKioskLockdownActive() {
+  if (!deviceManager) return false;
+  if (typeof deviceManager.isKioskActive === 'function') {
+    return deviceManager.isKioskActive();
+  }
+  return deviceManager.getMode() === 'GATE_TERMINAL';
+}
+
 function applyDeviceModeToWindow(win, mode) {
   if (!win || win.isDestroyed()) return;
-  if (mode === 'GATE_TERMINAL') {
+  if (mode === 'GATE_TERMINAL' && isKioskLockdownActive()) {
     win.setKiosk(true);
     win.setFullScreen(true);
     win.setAutoHideMenuBar(true);
@@ -126,6 +246,7 @@ function applyDeviceModeToWindow(win, mode) {
   } else {
     win.setKiosk(false);
     win.setFullScreen(false);
+    win.setAutoHideMenuBar(false);
   }
 }
 
@@ -206,6 +327,15 @@ function initEncryptedDatabase() {
           mainWindow.webContents.send(channel, data);
         }
       },
+      onReachabilityResult: (ok, detail) => {
+        if (!connectivityMonitor) return;
+        if (ok) {
+          connectivityMonitor.recordHttpStatus(detail);
+        } else {
+          connectivityMonitor.recordFailure(detail);
+        }
+        isNetworkOnline = connectivityMonitor.isOnline();
+      },
     });
 
     gateWorkflow = new GateWorkflow({
@@ -216,7 +346,7 @@ function initEncryptedDatabase() {
       keyStorePort,
       templateCacheManager,
       deviceManager,
-      isOnline: () => isNetworkOnline,
+      isOnline: () => getBackendOnlineStatus(),
     });
 
     classCaptureWorkflow = new ClassCaptureWorkflow({
@@ -378,19 +508,30 @@ function createWindow() {
     backgroundColor: '#FFFFFF',
   });
 
+let isAppQuitting = false;
+app.on('before-quit', () => {
+  isAppQuitting = true;
+});
+
   // Graceful window display
   mainWindow.once('ready-to-show', () => {
-    // Apply Kiosk mode if confirmed GATE_TERMINAL
-    if (deviceManager && deviceManager.getMode() === 'GATE_TERMINAL') {
+    // Apply Kiosk mode only if confirmed GATE_TERMINAL with active exit code & kiosk lock
+    if (isKioskLockdownActive()) {
       applyDeviceModeToWindow(mainWindow, 'GATE_TERMINAL');
     }
     mainWindow.show();
   });
 
-  // Intercept keyboard exit shortcuts in GATE_TERMINAL kiosk mode
+  // Block closing window while kiosk lockdown is active
+  mainWindow.on('close', (event) => {
+    if (!isAppQuitting && isKioskLockdownActive()) {
+      event.preventDefault();
+    }
+  });
+
+  // Intercept keyboard exit shortcuts while GATE_TERMINAL kiosk mode is active
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    const isGate = deviceManager && deviceManager.getMode() === 'GATE_TERMINAL';
-    if (isGate) {
+    if (isKioskLockdownActive()) {
       if (
         input.key === 'F11' ||
         input.key === 'Escape' ||
@@ -522,7 +663,16 @@ registerSecureIpcHandler(ipcMain, 'scanner:cancelCapture', async () => {
 
 registerSecureIpcHandler(ipcMain, 'scanner:startCapture', async (_, data) => {
   if (data && data.sessionId && classCaptureWorkflow) {
-    return await classCaptureWorkflow.captureClassAttendance(data);
+    const liveSerial =
+      scannerState.connected &&
+      typeof scannerState.serialNumber === 'string' &&
+      scannerState.serialNumber.trim() &&
+      scannerState.serialNumber.trim() !== NO_SCANNER_SENTINEL
+        ? scannerState.serialNumber.trim()
+        : undefined;
+    const captureReq =
+      data.scannerSerial || !liveSerial ? data : { ...data, scannerSerial: liveSerial };
+    return await classCaptureWorkflow.captureClassAttendance(captureReq);
   }
   return await scannerPort.capture(data);
 }, logger);
@@ -749,6 +899,8 @@ registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
       .all();
   } catch { }
 
+  const onlineNow = getBackendOnlineStatus();
+
   return {
     ...diag,
     queueSize: (diag.pending || 0) + (diag.sending || 0),
@@ -758,7 +910,10 @@ registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
     leaseStatus,
     syncErrors,
     serverFlags: [],
-    isOnline: isNetworkOnline,
+    isOnline: onlineNow,
+    lastSuccessfulContactAt: connectivityMonitor?.lastSuccessfulContactAtMs
+      ? new Date(connectivityMonitor.lastSuccessfulContactAtMs).toISOString()
+      : null,
   };
 }, logger);
 
@@ -953,9 +1108,18 @@ registerSecureIpcHandler(ipcMain, 'device:enroll', async (_, data) => {
 
 registerSecureIpcHandler(ipcMain, 'device:pollStatus', async () => {
   if (!deviceManager) throw new Error('Device manager not initialized');
+  const prevState = deviceManager.getState();
   const result = await deviceManager.pollStatus(API_BASE_URL);
-  if (result.status === 'ACTIVE' && mainWindow) {
-    applyDeviceModeToWindow(mainWindow, result.deviceRole);
+  if (result.status === 'ACTIVE') {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      applyDeviceModeToWindow(mainWindow, result.deviceRole);
+    }
+    if (prevState.status !== 'ACTIVE') {
+      await executeDeviceHeartbeat({ triggerPoll: false });
+      if (syncService) {
+        syncService.runFullCycle().catch(() => { });
+      }
+    }
   }
   return result;
 }, logger);
@@ -996,14 +1160,40 @@ registerSecureIpcHandler(ipcMain, 'device:signEvent', (_, payload) => {
     deviceId: state.deviceId,
   };
   const signature = deviceKeyManager.sign(canonicalJson(canonicalPayload));
+  const liveSerial =
+    scannerState.connected &&
+    typeof scannerState.serialNumber === 'string' &&
+    scannerState.serialNumber.trim() &&
+    scannerState.serialNumber.trim() !== NO_SCANNER_SENTINEL
+      ? scannerState.serialNumber.trim()
+      : null;
   return {
     signature,
     deviceId: state.deviceId,
-    scannerSerial:
-      (scannerState.connected && scannerState.serialNumber ? scannerState.serialNumber : null) ||
-      state.scannerSerial ||
-      null,
+    scannerSerial: liveSerial,
   };
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'kiosk:enter', async () => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  const state = deviceManager.getState();
+  if (state.status !== 'ACTIVE' || state.deviceRole !== 'GATE_TERMINAL') {
+    throw new Error('Kiosk mode requires an active Gate Terminal device.');
+  }
+  if (state.hasExitCode === false) {
+    throw new Error('Exit code not configured. Contact your Super Administrator to set a Gate Exit Code before entering kiosk mode.');
+  }
+  if (tokenManager && typeof tokenManager.clearTokens === 'function') {
+    try { tokenManager.clearTokens(); } catch { }
+  }
+  if (typeof deviceManager.setKioskActive === 'function') {
+    deviceManager.setKioskActive(true);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyDeviceModeToWindow(mainWindow, 'GATE_TERMINAL');
+  }
+  logger.info('Kiosk mode activated');
+  return { success: true, kioskActive: true };
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {
@@ -1014,12 +1204,30 @@ registerSecureIpcHandler(ipcMain, 'kiosk:exit', async (_, data) => {
   if (!res?.valid) {
     throw new Error(res?.reason || 'Invalid exit code');
   }
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setKiosk(false);
-    mainWindow.setFullScreen(false);
+
+  // Stop any active gate capture & unload scoped templates from memory
+  if (scannerPort && typeof scannerPort.cancelCapture === 'function') {
+    try { await scannerPort.cancelCapture(); } catch { }
   }
+  if (templateCacheManager && typeof templateCacheManager.unloadScopedRoster === 'function') {
+    try { await templateCacheManager.unloadScopedRoster(); } catch { }
+  }
+
+  // End any signed-in session in main process
+  if (tokenManager && typeof tokenManager.clearTokens === 'function') {
+    try { tokenManager.clearTokens(); } catch { }
+  }
+
+  // Leave kiosk mode and update unlocked state so startup/role guard does not bounce back to /gate
+  if (typeof deviceManager.setKioskActive === 'function') {
+    deviceManager.setKioskActive(false);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyDeviceModeToWindow(mainWindow, null);
+  }
+
   logger.info('Kiosk mode exited via authorized Gate Exit Code');
-  return { success: true };
+  return { success: true, kioskActive: false, redirectTo: '/login' };
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'gate:clock', async (_, data) => {
@@ -1029,7 +1237,19 @@ registerSecureIpcHandler(ipcMain, 'gate:clock', async (_, data) => {
   if (!gateWorkflow) {
     throw new Error('Gate workflow engine is not initialized');
   }
-  return await gateWorkflow.processGateScan(data.payload || data);
+  const rawPayload = data.payload || data || {};
+  const liveSerial =
+    scannerState.connected &&
+    typeof scannerState.serialNumber === 'string' &&
+    scannerState.serialNumber.trim() &&
+    scannerState.serialNumber.trim() !== NO_SCANNER_SENTINEL
+      ? scannerState.serialNumber.trim()
+      : undefined;
+  const gateReq =
+    rawPayload.scannerSerial || !liveSerial
+      ? rawPayload
+      : { ...rawPayload, scannerSerial: liveSerial };
+  return await gateWorkflow.processGateScan(gateReq);
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
@@ -1071,6 +1291,7 @@ registerSecureIpcHandler(ipcMain, 'gate:getTerminalState', () => {
     hasExitCode: Boolean(state.hasExitCode),
     exitCodeVersion: Number(state.exitCodeVersion ?? 0),
     exitCodeLockedUntil: state.exitCodeLockedUntil || null,
+    isOnline: getBackendOnlineStatus(),
     gatePolicy,
   };
 }, logger);
@@ -1228,29 +1449,48 @@ app.whenReady().then(() => {
 
   createWindow();
 
+  connectivityMonitor = new BackendConnectivityMonitor({
+    getApiBaseUrl: () => API_BASE_URL,
+    logger,
+    onStatusChanged: (online) => {
+      isNetworkOnline = online;
+      if (online) {
+        executeDeviceHeartbeat({ triggerPoll: true }).catch(() => { });
+        if (syncService) {
+          syncService
+            .runFullCycle()
+            .then((cycleRes) => {
+              if (cycleRes?.push?.acknowledgedCount > 0) {
+                return executeDeviceHeartbeat({ triggerPoll: false });
+              }
+            })
+            .catch(() => { });
+        }
+      }
+    },
+  });
+  connectivityMonitor.start();
+
+  // Send an immediate heartbeat on app startup if device is active (do not wait 60s)
+  setImmediate(() => {
+    executeDeviceHeartbeat({ triggerPoll: true }).catch(() => { });
+  });
+
   // Start continuous heartbeat & sync cycle scheduler
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   heartbeatInterval = setInterval(async () => {
-    if (deviceManager && isNetworkOnline) {
+    await executeDeviceHeartbeat({ triggerPoll: true });
+    if (syncService && getBackendOnlineStatus()) {
       try {
-        await deviceManager.sendHeartbeat(API_BASE_URL, {
-          scannerSerial:
-            scannerState.connected && scannerState.serialNumber
-              ? scannerState.serialNumber
-              : undefined,
-        });
-      } catch (err) {
-        logger.warn(`Heartbeat sync error: ${err.message}`);
-      }
-    }
-    if (syncService && isNetworkOnline) {
-      try {
-        await syncService.runFullCycle();
+        const cycleRes = await syncService.runFullCycle();
+        if (cycleRes?.push?.acknowledgedCount > 0) {
+          await executeDeviceHeartbeat({ triggerPoll: false });
+        }
       } catch (err) {
         logger.warn(`Background sync cycle notice: ${err.message}`);
       }
     }
-  }, 60000);
+  }, HEARTBEAT_INTERVAL_MS);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -1260,6 +1500,10 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (connectivityMonitor) {
+    connectivityMonitor.stop();
+    connectivityMonitor = null;
+  }
   if (heartbeatInterval) {
     clearInterval(heartbeatInterval);
     heartbeatInterval = null;

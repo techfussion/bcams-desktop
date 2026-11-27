@@ -14,6 +14,7 @@
  */
 
 const { appendOutboxEventTransaction } = require('../storage/repositories/outbox.repository');
+const { normalizeRealScannerSerial } = require('../device/device-manager');
 
 /**
  * Calculates Haversine distance in meters between two lat/lng coordinates.
@@ -407,6 +408,8 @@ class ClassCaptureWorkflow {
     const studentName = studentProfile?.fullName || studentProfile?.name || 'Student';
     const matricNumber = studentProfile?.matricNumber || studentProfile?.registrationNumber || 'MATRIC';
 
+    const realScannerSerial = normalizeRealScannerSerial(req.scannerSerial);
+
     // 9. Atomic Event Creation & Chaining
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
@@ -426,7 +429,7 @@ class ClassCaptureWorkflow {
         anchorId: req.anchorId || null,
         coordinates: req.coordinates || null,
         policyVersion: req.policyVersion || 1,
-        ...(req.scannerSerial ? { scannerSerial: req.scannerSerial } : {}),
+        ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
         matchScore,
       },
       signer: (canonicalStr) => this.keyStorePort.sign(canonicalStr),

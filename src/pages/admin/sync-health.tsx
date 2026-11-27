@@ -26,7 +26,7 @@ interface FleetOverview {
   totalDevices: number;
   onlineDevices: number;
   totalPendingEvents: number;
-  averageLatencyMs: number;
+  averageLatencyMs: number | null;
   anomalousDevicesCount: number;
   devices?: DeviceSyncMetric[];
 }
@@ -34,18 +34,20 @@ interface FleetOverview {
 interface DeviceSyncMetric {
   deviceId: string;
   humanDeviceId: string;
-  role: 'WORKSTATION' | 'GATE_TERMINAL';
+  role: 'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE';
   assignedLocation?: string;
   pendingOutboxCount: number;
   lastSyncAt?: string;
-  monotonicOffsetMs?: number;
-  status: 'HEALTHY' | 'LAGGING' | 'OFFLINE' | 'ANOMALOUS';
+  lastHeartbeatAt?: string;
+  neverReported?: boolean;
+  monotonicOffsetMs?: number | null;
+  status: 'HEALTHY' | 'LAGGING' | 'OFFLINE' | 'ANOMALOUS' | 'REVOKED' | 'PENDING' | 'EXPIRED' | 'SUSPENDED';
 }
 
 interface FleetAlert {
   id: string;
   type: 'SILENT_DEVICE' | 'REPEATED_CHAIN_BREAKS' | 'VERIFICATION_FAILURES';
-  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFO';
   deviceId: string;
   humanDeviceId?: string;
   title: string;
@@ -67,19 +69,13 @@ export function SyncHealthPage() {
     setError(null);
     try {
       const [overviewData, alertsData] = await Promise.all([
-        api.getSyncHealthOverview().catch(() => ({
-          totalDevices: 0,
-          onlineDevices: 0,
-          totalPendingEvents: 0,
-          averageLatencyMs: 0,
-          anomalousDevicesCount: 0,
-          devices: [],
-        })),
+        api.getSyncHealthOverview(),
         api.getAlerts().catch(() => []),
       ]);
 
       setOverview(overviewData);
-      setAlerts(alertsData || []);
+      const alertItems = Array.isArray(alertsData) ? alertsData : ((alertsData as any)?.alerts || []);
+      setAlerts(alertItems);
     } catch (err: any) {
       setError(err?.message || 'Failed to retrieve sync health telemetry from central server.');
     } finally {
@@ -174,7 +170,13 @@ export function SyncHealthPage() {
                     <Zap className="w-3.5 h-3.5 text-primary" /> Average Latency
                   </span>
                   <div className="text-2xl font-bold font-mono text-foreground">
-                    {overview?.averageLatencyMs ?? 0} <span className="text-xs font-normal">ms</span>
+                    {overview?.averageLatencyMs !== null && overview?.averageLatencyMs !== undefined ? (
+                      <>
+                        {overview.averageLatencyMs} <span className="text-xs font-normal">ms</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </div>
                   <p className="text-[10px] text-muted-foreground">End-to-end sync roundtrip</p>
                 </CardContent>
@@ -186,7 +188,7 @@ export function SyncHealthPage() {
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Anomaly Alerts
                   </span>
                   <div className="text-2xl font-bold font-mono text-rose-600">
-                    {overview?.anomalousDevicesCount ?? alerts.length}
+                    {overview?.anomalousDevicesCount ?? 0}
                   </div>
                   <p className="text-[10px] text-muted-foreground">Devices requiring review</p>
                 </CardContent>
@@ -286,7 +288,9 @@ export function SyncHealthPage() {
                               </span>
                             </td>
                             <td className="py-3.5 px-4 font-mono text-[11px] text-muted-foreground">
-                              {device.monotonicOffsetMs !== undefined ? `${device.monotonicOffsetMs} ms` : '—'}
+                              {device.monotonicOffsetMs !== null && device.monotonicOffsetMs !== undefined
+                                ? `${device.monotonicOffsetMs} ms`
+                                : '—'}
                             </td>
                             <td className="py-3.5 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
                               {device.lastSyncAt ? formatDateTime(device.lastSyncAt) : 'Never'}

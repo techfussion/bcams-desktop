@@ -327,6 +327,17 @@ export function LoginPage() {
                       setError('This device is registered as a Workstation. Gate Access requires a Gate Terminal.');
                       return;
                     }
+                    if (freshState.hasExitCode !== false && (window as any).bcamsDesktop?.kiosk?.enter) {
+                      try {
+                        await (window as any).bcamsDesktop.kiosk.enter();
+                        useDeviceStore.setState({ kioskActive: true });
+                      } catch (kioskErr: any) {
+                        setError(kioskErr?.message || 'Unable to enter kiosk mode.');
+                        return;
+                      }
+                    } else {
+                      useDeviceStore.setState({ kioskActive: freshState.hasExitCode !== false });
+                    }
                     navigate('/gate');
                   } catch {
                     navigate('/device/enrollment');

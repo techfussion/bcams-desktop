@@ -1,12 +1,10 @@
 /**
- * BCAMS Desktop — Gate Kiosk Exit Dialog
+ * BCAMS Desktop — Kiosk Exit Dialog
  *
- * Provides authorized administrator exit from Gate Terminal fullscreen kiosk mode
- * upon verification of Admin PIN (Argon2id offline verifier or system PIN).
+ * Administrator PIN gate for leaving fullscreen kiosk mode.
  */
-
 import React, { useState } from 'react';
-import { Lock, LogOut, Loader2, AlertCircle, KeyRound, X } from 'lucide-react';
+import { LogOut, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -22,9 +20,9 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
   const [error, setError] = useState<string | null>(null);
   const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
 
-  if (!isOpen) return null;
-
   const isLocked = Boolean(lockedUntilMs && lockedUntilMs > Date.now());
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,8 +42,8 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
           onClose();
           return;
         }
-        if (result?.locked && typeof result?.remainingLockMs === 'number') {
-          setLockedUntilMs(Date.now() + result.remainingLockMs);
+        if (result && (result.locked || (result.remainingLockMs && result.remainingLockMs > 0))) {
+          setLockedUntilMs(Date.now() + (result.remainingLockMs || 15 * 60_000));
         }
         throw new Error(result?.reason || 'Invalid Administrator PIN');
       }
@@ -53,46 +51,54 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
     } catch (err) {
       setIsVerifying(false);
       const msg = err instanceof Error ? err.message : 'Invalid Administrator PIN';
-      if (/locked/i.test(msg) && !lockedUntilMs) {
-        setLockedUntilMs(Date.now() + 15 * 60 * 1000);
+      if (/locked/i.test(msg)) {
+        setLockedUntilMs(Date.now() + 15 * 60_000);
       }
       setError(msg);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl text-slate-100 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-400/90 p-4 backdrop-blur-sm">
+      <div
+        role="dialog"
+        aria-labelledby="kiosk-exit-title"
+        className="relative w-full max-w-[400px] rounded-2xl bg-white p-7 shadow-2xl"
+      >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-200 transition-colors"
+          aria-label="Close"
+          className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100"
         >
-          <X className="w-5 h-5" />
+          <X className="h-[18px] w-[18px]" />
         </button>
 
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-3 text-slate-300">
-            <Lock className="w-6 h-6 text-amber-400" />
-          </div>
-          <h3 className="text-lg font-bold tracking-tight">Kiosk Maintenance Exit</h3>
-          <p className="text-xs text-slate-400 mt-1">
-            Enter the 6–8 digit Gate Terminal Exit Code to exit fullscreen kiosk mode.
+        <div className="mb-5 flex flex-col gap-1.5 pr-8">
+          <h3 id="kiosk-exit-title" className="text-xl font-semibold tracking-tight text-slate-900">
+            Exit kiosk mode
+          </h3>
+          <p className="text-[13px] leading-relaxed text-slate-600">
+            Enter the Administrator PIN to leave the full-screen gate terminal.
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center gap-2 text-xs text-rose-300">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div
+            role="alert"
+            className="mb-5 flex items-center gap-2.5 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] text-red-800"
+          >
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-[18px]">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-emerald-400" /> Gate Exit Code
+            <label htmlFor="kiosk-exit-pin" className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+              Administrator PIN
             </label>
             <Input
+              id="kiosk-exit-pin"
               type="password"
               inputMode="numeric"
               maxLength={8}
@@ -102,34 +108,35 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
                 setPin(e.target.value.replace(/[^0-9]/g, ''));
               }}
               placeholder="••••••"
-              className="font-mono text-center text-xl tracking-widest bg-slate-950 border-slate-800 focus:border-amber-500 h-11"
-              autoFocus
               disabled={isLocked}
+              className={`h-[52px] rounded-[10px] text-center font-mono text-[22px] tracking-[0.4em] ${error ? 'border-red-300' : 'border-slate-300'
+                }`}
+              autoFocus
               required
             />
           </div>
 
-          <div className="flex gap-2 pt-2">
+          <div className="flex gap-2.5">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              className="flex-1 border-slate-800 bg-slate-950/60 hover:bg-slate-800 text-slate-300"
+              className="h-11 flex-1 rounded-[10px] border-slate-300 text-[13px] font-semibold text-slate-700"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={isVerifying || isLocked || pin.length < 6}
-              className="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-medium flex items-center justify-center gap-1.5"
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary text-[13px] font-semibold text-white hover:bg-primary-600"
             >
               {isVerifying ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Verifying...
+                  <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
                 </>
               ) : (
                 <>
-                  <LogOut className="w-4 h-4" /> Exit Kiosk
+                  <LogOut className="h-4 w-4" /> Exit kiosk
                 </>
               )}
             </Button>
@@ -139,4 +146,3 @@ export const KioskExitDialog: React.FC<KioskExitDialogProps> = ({ isOpen, onClos
     </div>
   );
 };
-

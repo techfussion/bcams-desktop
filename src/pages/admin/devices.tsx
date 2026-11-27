@@ -42,11 +42,12 @@ import {
 interface DeviceRecord {
   id: string;
   humanDeviceId: string;
-  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL';
+  deviceRole: 'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE';
   assignedLocation?: string;
   scannerSerial?: string;
   appVersion?: string;
-  lastHeartbeat?: string;
+  lastHeartbeat?: string | null;
+  lastHeartbeatAt?: string | null;
   status: 'ENROLLED' | 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'REVOKED';
   publicKeyFingerprint?: string;
   createdAt?: string;
@@ -547,7 +548,9 @@ export function DeviceConsolePage() {
                           v{device.appVersion || '1.0.0'}
                         </td>
                         <td className="py-3.5 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                          {device.lastHeartbeat ? formatDateTime(device.lastHeartbeat) : 'Never'}
+                          {(device.lastHeartbeatAt ?? device.lastHeartbeat)
+                            ? formatDateTime((device.lastHeartbeatAt ?? device.lastHeartbeat) as string)
+                            : 'Never'}
                         </td>
                         <td className="py-3.5 px-4">
                           <span

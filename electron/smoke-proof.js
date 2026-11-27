@@ -316,6 +316,7 @@ async function runSmokeRuntimeProof(context) {
       'device:resetRegistration': [],
       'device:signRequest': ['POST', '/api/v1/test', '{}', Date.now(), 'nonce123'],
       'device:signEvent': [{ eventId: 'smoke-event-1', eventType: 'CLOCK_IN', probeHash: 'a'.repeat(64) }],
+      'kiosk:enter': [],
       'kiosk:exit': ['0000'],
       'gate:clock': [{ type: 'STUDENT_CLOCK', studentId: 'student-1' }],
       'gate:getTerminalState': [],
@@ -376,6 +377,8 @@ async function runSmokeRuntimeProof(context) {
         deviceRole: 'GATE_TERMINAL',
         deviceId: 'smoke-device-1',
         humanDeviceId: 'DEV-GATE-01',
+        hasExitCode: true,
+        kioskActive: true,
       });
       deviceManager.getMode = () => 'GATE_TERMINAL';
       deviceManager.assertChannelAllowed = (channel) => {

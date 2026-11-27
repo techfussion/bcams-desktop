@@ -14,6 +14,7 @@
  */
 
 const { appendOutboxEventTransaction } = require('../storage/repositories/outbox.repository');
+const { normalizeRealScannerSerial } = require('../device/device-manager');
 
 class GateWorkflow {
   /**
@@ -305,6 +306,39 @@ class GateWorkflow {
       }
     }
 
+    // 1b. Scanner Hardware / Connection Guard (fail closed before matching or creating events)
+    const scannerPort = this.templateCacheManager?.scannerPort;
+    if (scannerPort && typeof scannerPort.getStatus === 'function') {
+      const hwStatus = await scannerPort.getStatus();
+      if (hwStatus?.hardwareStatus === 'blocked' || hwStatus?.hardwareAvailable === false) {
+        return {
+          success: false,
+          status: 'SCANNER_UNAVAILABLE',
+          outcome: 'SCANNER_UNAVAILABLE',
+          message:
+            hwStatus.blockedReason ||
+            'Fingerprint scanner hardware or SDK is unavailable on this device.',
+        };
+      }
+      if (hwStatus && hwStatus.connected === false) {
+        return {
+          success: false,
+          status: 'SCANNER_DISCONNECTED',
+          outcome: 'SCANNER_DISCONNECTED',
+          message: 'No fingerprint scanner connected. Please connect the scanner and try again.',
+        };
+      }
+    }
+
+    if (scanRequest?.probeMinutiae === 'minutiae-probe-sample') {
+      return {
+        success: false,
+        status: 'CAPTURE_FAILED',
+        outcome: 'CAPTURE_FAILED',
+        message: 'Fingerprint capture failed or was cancelled. Please try again.',
+      };
+    }
+
     const claimedTime = this.clockPort.nowWallClock();
     // Resolve workDate, hours, minutes, seconds using institutional IANA timezone
     const { workDate, hours, minutes, seconds, timeZone } = this.getZonedDateAndTime(claimedTime);
@@ -316,6 +350,7 @@ class GateWorkflow {
       return {
         success: false,
         status: 'LOW_QUALITY',
+        outcome: 'CAPTURE_FAILED',
         qualityScore: quality,
         message: `Fingerprint quality insufficient (score ${quality} is below threshold ${qualityMin}). Please present finger firmly.`,
       };
@@ -328,10 +363,34 @@ class GateWorkflow {
     if (scanRequest.probeMinutiae) {
       const matchResult = await this.templateCacheManager.identify(scanRequest.probeMinutiae);
       if (!matchResult || !matchResult.matched || !matchResult.personId) {
+        let enrolledTemplateCount = Number(this.templateCacheManager?.loadedCount || 0);
+        if (typeof scannerPort?.getLoadedCount === 'function') {
+          enrolledTemplateCount = Math.max(enrolledTemplateCount, Number(scannerPort.getLoadedCount() || 0));
+        }
+        try {
+          const rawDb = this.encDb?.getRawDb ? this.encDb.getRawDb() : null;
+          if (rawDb) {
+            const tplCountRow = rawDb.prepare('SELECT COUNT(*) as cnt FROM encrypted_templates').get();
+            if (tplCountRow && typeof tplCountRow.cnt === 'number') {
+              enrolledTemplateCount = Math.max(enrolledTemplateCount, tplCountRow.cnt);
+            }
+          }
+        } catch { }
+
+        if (typeof scannerPort?.getStatus === 'function' && enrolledTemplateCount === 0) {
+          return {
+            success: false,
+            status: 'NOT_ENROLLED',
+            outcome: 'NOT_ENROLLED',
+            message: 'Person not enrolled. No enrolled staff biometric templates found on this terminal.',
+          };
+        }
+
         return {
           success: false,
           status: 'NO_MATCH',
-          message: 'Staff member not recognized. Please present finger again or enroll at the Enrollment Hub.',
+          outcome: 'NO_MATCH',
+          message: 'Finger not recognised. Please present finger again or enroll at the Enrollment Hub.',
         };
       }
       staffPersonId = matchResult.personId;
@@ -342,12 +401,21 @@ class GateWorkflow {
       return {
         success: false,
         status: 'IDENTIFICATION_FAILED',
+        outcome: 'CAPTURE_FAILED',
         message: 'No personnel identity resolved from biometric presentation.',
       };
     }
 
     // 4. Retrieve Staff Profile from local scoped reference data
     const staffProfile = this.getStaffProfile(staffPersonId);
+    if (staffProfile?.biometricStatus === 'not_enrolled') {
+      return {
+        success: false,
+        status: 'NOT_ENROLLED',
+        outcome: 'NOT_ENROLLED',
+        message: 'Person not enrolled for biometric verification. Please enroll at the Enrollment Hub.',
+      };
+    }
     const staffName = staffProfile?.fullName || staffProfile?.name || 'Staff Member';
     const staffRegNumber = staffProfile?.staffId || staffPersonId;
     const departmentName = staffProfile?.departmentName || 'Staff Directory';
@@ -429,6 +497,8 @@ class GateWorkflow {
       } catch { }
     }
 
+    const realScannerSerial = normalizeRealScannerSerial(scanRequest.scannerSerial);
+
     // 11. Atomic Event Creation & Chaining
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
@@ -448,7 +518,7 @@ class GateWorkflow {
         claimedTime,
         monotonicMs: this.clockPort.nowMonotonicMs(),
         bootId: this.clockPort.getBootId(),
-        ...(scanRequest.scannerSerial ? { scannerSerial: scanRequest.scannerSerial } : {}),
+        ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
         matchScore,
         leaseExpired: lease.isExpired,
       },

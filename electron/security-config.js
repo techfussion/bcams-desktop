@@ -152,6 +152,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'device:resetRegistration',
   'device:signRequest',
   'device:signEvent',
+  'kiosk:enter',
   'kiosk:exit',
   'gate:clock',
   'gate:getTerminalState',
@@ -219,6 +220,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'scanner:configure': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'gate:clock': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'gate:getTerminalState': CHANNEL_CLASSES.DEVICE_CAPABILITY,
+  'kiosk:enter': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'kiosk:exit': CHANNEL_CLASSES.DEVICE_CAPABILITY,
   'db:getOutboxStatus': CHANNEL_CLASSES.DEVICE_CAPABILITY,
 });
@@ -580,6 +582,7 @@ const IPC_SCHEMAS = {
   },
 
   // Kiosk & Gate
+  'kiosk:enter': NO_PAYLOAD_SCHEMA,
   'kiosk:exit': {
     validate: (args) => {
       const adminPin = args && args[0];

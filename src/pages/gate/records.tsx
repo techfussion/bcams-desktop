@@ -19,8 +19,8 @@ import { isSuperAdmin, isHOD } from '@/lib/permissions';
 import { generateCSV, downloadCSV } from '@/domain';
 import type { DailyClockRecord, Department } from '@/types';
 import {
-  DoorOpen, LogIn, LogOut, Download, Search,
-  Building2, Clock, AlertTriangle,
+  LogIn, LogOut, Download, Search,
+  Building2
 } from 'lucide-react';
 
 export function GateRecordsPage() {
