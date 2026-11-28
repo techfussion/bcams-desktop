@@ -245,10 +245,27 @@ class ClassCaptureWorkflow {
    * @returns {Promise<object>} Outcome response for the UI presentation layer
    */
   async captureClassAttendance(req) {
-    // 1. Device Mode Boundary Assertion
+    // 1. Device Mode & State Boundary Assertion
     if (this.deviceManager) {
-      const mode = this.deviceManager.getMode() || this.deviceManager.getState().deviceRole;
-      if (mode && mode !== 'WORKSTATION') {
+      const state = this.deviceManager.getState();
+      if (state.status === 'DEVICE_UNKNOWN') {
+        return {
+          success: false,
+          status: 'DEVICE_UNKNOWN',
+          reason: 'DEVICE_UNKNOWN',
+          message: 'This workstation is not recognised on the server. Reset device registration to continue session capture.',
+        };
+      }
+      if (state.status === 'REVOKED' || state.status === 'SUSPENDED') {
+        return {
+          success: false,
+          status: state.status,
+          reason: state.status,
+          message: `Device is ${state.status.toLowerCase()} and cannot capture attendance.`,
+        };
+      }
+      const mode = this.deviceManager.getMode() || state.deviceRole;
+      if (mode && mode !== 'WORKSTATION' && mode !== 'MOBILE_CAPTURE') {
         throw new Error(`DEVICE_MODE_VIOLATION: Class capture is prohibited on ${mode} devices.`);
       }
     }
@@ -410,27 +427,32 @@ class ClassCaptureWorkflow {
 
     const realScannerSerial = normalizeRealScannerSerial(req.scannerSerial);
 
-    // 9. Atomic Event Creation & Chaining
+    const wireFields = {
+      sessionId: req.sessionId,
+      studentId,
+      courseOfferingId: req.courseOfferingId,
+      monotonicMs: this.clockPort.nowMonotonicMs(),
+      bootId: this.clockPort.getBootId(),
+      anchorId: req.anchorId || null,
+      coordinates: req.coordinates || null,
+      policyVersion: req.policyVersion || 1,
+      ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
+      matchScore,
+    };
+
+    // 9. Atomic Event Creation & Chaining (DTO-aligned envelope)
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
       deviceId,
       eventType: 'ATTENDANCE_CAPTURE',
       aggregateId: req.sessionId,
       createdAt: claimedTime,
+      wireEnvelope: wireFields,
       payload: {
-        sessionId: req.sessionId,
-        studentId,
+        ...wireFields,
         studentName,
         matricNumber,
-        courseOfferingId: req.courseOfferingId,
         claimedTime,
-        monotonicMs: this.clockPort.nowMonotonicMs(),
-        bootId: this.clockPort.getBootId(),
-        anchorId: req.anchorId || null,
-        coordinates: req.coordinates || null,
-        policyVersion: req.policyVersion || 1,
-        ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
-        matchScore,
       },
       signer: (canonicalStr) => this.keyStorePort.sign(canonicalStr),
     });

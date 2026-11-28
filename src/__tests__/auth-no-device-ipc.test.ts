@@ -139,6 +139,7 @@ describe('Auth & IPC Channels Without Enrolled Device (C2.5 / L4 / Auth Hardenin
       'db:exportUnsyncedEvents': [{ passkey: 'ExportPasskey123!', adminPin: '1234' }],
       'db:wipeAndReset': [{ confirmation: 'RESET DATABASE' }],
       'device:enroll': ['ENROLL-CODE-123'],
+      'device:reportUnknown': [{ code: 'DEVICE_NOT_FOUND', message: 'Removed from server' }],
       'device:signRequest': ['POST', '/test', {}, '2026-01-01T00:00:00Z', 'nonce'],
       'device:signEvent': [{ eventId: 'evt-1', eventType: 'SESSION_AUTHORIZE', lecturerId: 'lec-1', challengeId: 'chal-1', claimedTime: '2026-01-01T00:00:00Z', probeHash: 'a'.repeat(64) }],
       'gate:clock': [{ payload: { type: 'IN' } }],

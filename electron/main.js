@@ -99,7 +99,8 @@ function collectLocalHeartbeatMetrics() {
     const rawDb = encDb.getRawDb();
     if (!rawDb) return defaults;
 
-    const diag = outboxRepo.getOutboxDiagnostics(rawDb);
+    const activeDevId = deviceManager ? deviceManager.getState()?.deviceId || null : null;
+    const diag = outboxRepo.getOutboxDiagnostics(rawDb, activeDevId);
     defaults.pendingEventsCount = (diag.pending || 0) + (diag.sending || 0);
     defaults.rejectedEventsCount = diag.rejected || 0;
     defaults.oldestUnsyncedEventAt = defaults.pendingEventsCount > 0 ? (diag.oldestPendingAt || null) : null;
@@ -318,6 +319,34 @@ function initEncryptedDatabase() {
       },
       keyManager: deviceKeyManager,
       tokenManager,
+      getDeviceToken: () => (deviceManager && typeof deviceManager.getDeviceToken === 'function' ? deviceManager.getDeviceToken() : null),
+      refreshDeviceToken: async () => {
+        if (!deviceManager) return null;
+        const st = deviceManager.getState();
+        if (!st?.deviceId || st.status !== 'ACTIVE') return null;
+        const apiUrl = (() => {
+          let origin = null;
+          try {
+            origin = resolveApiOrigin({ isPackaged: app.isPackaged });
+          } catch { }
+          return origin || (!app.isPackaged ? DEFAULT_DEV_API_ORIGIN : '');
+        })();
+        if (!apiUrl) return null;
+        const refreshed = await deviceManager.issueDeviceToken(apiUrl, st.deviceId, st.scannerSerial || undefined);
+        deviceManager._persistRefreshedToken(st.deviceId, refreshed);
+        if (refreshed?.exitCode) {
+          deviceManager.applySyncedExitCode(refreshed.exitCode);
+        }
+        return refreshed;
+      },
+      onDeviceNotFound: (info) => {
+        if (deviceManager && typeof deviceManager.markDeviceUnknown === 'function') {
+          deviceManager.markDeviceUnknown(info?.message);
+        }
+        if (syncService && typeof syncService.stop === 'function') {
+          syncService.stop();
+        }
+      },
       getDeviceId: () => {
         const state = deviceManager ? deviceManager.getState() : null;
         return state?.deviceId || '00000000-0000-0000-0000-000000000000';
@@ -346,6 +375,11 @@ function initEncryptedDatabase() {
       keyStorePort,
       templateCacheManager,
       deviceManager,
+      onEventQueued: () => {
+        if (syncService && getBackendOnlineStatus()) {
+          syncService.triggerImmediateSync().catch(() => { });
+        }
+      },
       isOnline: () => getBackendOnlineStatus(),
     });
 
@@ -375,6 +409,9 @@ function initEncryptedDatabase() {
       clockPort,
       cryptoPort,
       deviceManager,
+      templateCacheManager,
+      decryptBiometricPackage: (pkg) => deviceKeyManager.decryptEcdhPackage(pkg),
+      isOnline: () => getBackendOnlineStatus(),
       getApiBaseUrl: () => API_BASE_URL,
       logger,
       notifyUi: (channel, data) => {
@@ -662,6 +699,17 @@ registerSecureIpcHandler(ipcMain, 'scanner:cancelCapture', async () => {
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'scanner:startCapture', async (_, data) => {
+  if (scannerPort && typeof scannerPort.capture === 'function') {
+    const devState = deviceManager ? deviceManager.getState() : null;
+    if (devState && devState.status === 'DEVICE_UNKNOWN') {
+      return {
+        success: false,
+        status: 'DEVICE_UNKNOWN',
+        reason: 'DEVICE_UNKNOWN',
+        errorMessage: 'This device is not recognised on the server. Reset device registration to continue.',
+      };
+    }
+  }
   if (data && data.sessionId && classCaptureWorkflow) {
     const liveSerial =
       scannerState.connected &&
@@ -857,13 +905,20 @@ registerSecureIpcHandler(ipcMain, 'auth:getLeaseStatus', () => {
 registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
   if (!encDb) throw new Error('Database not initialized');
   const rawDb = encDb.getRawDb();
-  const diag = outboxRepo.getOutboxDiagnostics(rawDb);
+  const activeDevId = deviceManager ? deviceManager.getState()?.deviceId || null : null;
+  const diag = outboxRepo.getOutboxDiagnostics(rawDb, activeDevId);
 
   let oldestUnsyncedAgeMs = 0;
   try {
-    const oldestRow = rawDb
-      .prepare("SELECT created_at FROM outbox_events WHERE state = 'pending' ORDER BY sequence_number ASC LIMIT 1")
-      .get();
+    const oldestRow = activeDevId
+      ? rawDb
+          .prepare(
+            "SELECT created_at FROM outbox_events WHERE state IN ('pending', 'sending') AND (source_device_id IS NULL OR source_device_id = ?) ORDER BY sequence_number ASC LIMIT 1",
+          )
+          .get(activeDevId)
+      : rawDb
+          .prepare("SELECT created_at FROM outbox_events WHERE state IN ('pending', 'sending') ORDER BY sequence_number ASC LIMIT 1")
+          .get();
     if (oldestRow && oldestRow.created_at) {
       oldestUnsyncedAgeMs = Math.max(0, Date.now() - new Date(oldestRow.created_at).getTime());
     }
@@ -886,11 +941,15 @@ registerSecureIpcHandler(ipcMain, 'db:getOutboxStatus', () => {
     }
   } catch { }
 
-  let lastSyncAt = null;
-  try {
-    const cursorRow = rawDb.prepare('SELECT last_sync_at FROM sync_cursor LIMIT 1').get();
-    if (cursorRow) lastSyncAt = cursorRow.last_sync_at;
-  } catch { }
+  let lastSyncAt = syncService?.lastSyncAt || null;
+  if (!lastSyncAt) {
+    try {
+      const cursorRow = rawDb
+        .prepare("SELECT last_synced_at FROM sync_cursor WHERE entity_name = 'last_successful_sync' LIMIT 1")
+        .get();
+      if (cursorRow?.last_synced_at) lastSyncAt = cursorRow.last_synced_at;
+    } catch { }
+  }
 
   let syncErrors = [];
   try {
@@ -1126,11 +1185,29 @@ registerSecureIpcHandler(ipcMain, 'device:pollStatus', async () => {
 
 registerSecureIpcHandler(ipcMain, 'device:resetRegistration', async () => {
   if (!deviceManager) throw new Error('Device manager not initialized');
+  if (syncService && typeof syncService.stop === 'function') {
+    syncService.stop();
+  }
   const result = await deviceManager.resetRegistration();
   if (mainWindow && !mainWindow.isDestroyed()) {
     applyDeviceModeToWindow(mainWindow, null);
+    mainWindow.webContents.send('device:statusChanged', result);
   }
   return result;
+}, logger);
+
+registerSecureIpcHandler(ipcMain, 'device:reportUnknown', async (_, data) => {
+  if (!deviceManager) throw new Error('Device manager not initialized');
+  if (!data || data.code !== 'DEVICE_NOT_FOUND') {
+    return deviceManager.getState();
+  }
+  const nextState = deviceManager.markDeviceUnknown(
+    data.message || 'This device is not recognised on the server. Reset device registration to re-enrol.',
+  );
+  if (syncService && typeof syncService.stop === 'function') {
+    syncService.stop();
+  }
+  return nextState;
 }, logger);
 
 registerSecureIpcHandler(ipcMain, 'device:signRequest', (_, data) => {
@@ -1155,6 +1232,9 @@ registerSecureIpcHandler(ipcMain, 'device:signEvent', (_, payload) => {
   if (!deviceKeyManager || !deviceManager) throw new Error('Device key manager not initialized');
   const state = deviceManager.getState();
   if (!state.deviceId) throw new Error('Device is not enrolled');
+  if (state.status === 'DEVICE_UNKNOWN') {
+    throw new Error('DEVICE_UNKNOWN: This device is not recognised on the server.');
+  }
   const canonicalPayload = {
     ...payload,
     deviceId: state.deviceId,
@@ -1458,9 +1538,9 @@ app.whenReady().then(() => {
         executeDeviceHeartbeat({ triggerPoll: true }).catch(() => { });
         if (syncService) {
           syncService
-            .runFullCycle()
+            .handleReconnect()
             .then((cycleRes) => {
-              if (cycleRes?.push?.acknowledgedCount > 0) {
+              if (cycleRes?.pushRes?.acknowledgedCount > 0 || cycleRes?.push?.acknowledgedCount > 0) {
                 return executeDeviceHeartbeat({ triggerPoll: false });
               }
             })
@@ -1471,9 +1551,12 @@ app.whenReady().then(() => {
   });
   connectivityMonitor.start();
 
-  // Send an immediate heartbeat on app startup if device is active (do not wait 60s)
+  // Send an immediate heartbeat & sync on app startup if device is active and reachable
   setImmediate(() => {
     executeDeviceHeartbeat({ triggerPoll: true }).catch(() => { });
+    if (syncService && getBackendOnlineStatus()) {
+      syncService.runFullCycle().catch(() => { });
+    }
   });
 
   // Start continuous heartbeat & sync cycle scheduler
@@ -1483,7 +1566,7 @@ app.whenReady().then(() => {
     if (syncService && getBackendOnlineStatus()) {
       try {
         const cycleRes = await syncService.runFullCycle();
-        if (cycleRes?.push?.acknowledgedCount > 0) {
+        if (cycleRes?.pushRes?.acknowledgedCount > 0 || cycleRes?.push?.acknowledgedCount > 0) {
           await executeDeviceHeartbeat({ triggerPoll: false });
         }
       } catch (err) {
@@ -1500,6 +1583,9 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (syncService && typeof syncService.stop === 'function') {
+    syncService.stop();
+  }
   if (connectivityMonitor) {
     connectivityMonitor.stop();
     connectivityMonitor = null;

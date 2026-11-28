@@ -1,4 +1,4 @@
-export * from './push-engine';
-export * from './pull-engine';
-export * from './sync-orchestrator';
+export * from './push-engine.js';
+export * from './pull-engine.js';
+export * from './sync-orchestrator.js';
 

@@ -4,21 +4,21 @@
  * Reusable offline and network failure injection testing harness
  * uniting fake clock, storage, network, crypto, and keystore.
  */
-import { FakeClock } from './fake-clock';
-import { FakeStorage } from './fake-storage';
-import { FakeNetwork } from './fake-network';
-import { FakeCrypto } from './fake-crypto';
-import { FakeKeyStore } from './fake-keystore';
-import { OutboxStateMachine } from '../outbox/state-machine';
-import { PushEngine } from '../sync/push-engine';
-import { PullEngine } from '../sync/pull-engine';
-import { SyncOrchestrator } from '../sync/sync-orchestrator';
-import { LeaseVerifier } from '../lease/lease-verifier';
-import { PolicyCache } from '../lease/policy-cache';
-import type { SignedLease } from '../lease/lease-verifier';
-import type { TimeAnchor } from '../clock/anchor';
-import { createAndSignEvent, type CreateEventParams } from '../events/chain';
-import type { EventEnvelope } from '../events/types';
+import { FakeClock } from './fake-clock.js';
+import { FakeStorage } from './fake-storage.js';
+import { FakeNetwork } from './fake-network.js';
+import { FakeCrypto } from './fake-crypto.js';
+import { FakeKeyStore } from './fake-keystore.js';
+import { OutboxStateMachine } from '../outbox/state-machine.js';
+import { PushEngine } from '../sync/push-engine.js';
+import { PullEngine } from '../sync/pull-engine.js';
+import { SyncOrchestrator } from '../sync/sync-orchestrator.js';
+import { LeaseVerifier } from '../lease/lease-verifier.js';
+import { PolicyCache } from '../lease/policy-cache.js';
+import type { SignedLease } from '../lease/lease-verifier.js';
+import type { TimeAnchor } from '../clock/anchor.js';
+import { createAndSignEvent, type CreateEventParams } from '../events/chain.js';
+import type { EventEnvelope } from '../events/types.js';
 
 export interface SimulationOptions {
   initialWallTime?: string;

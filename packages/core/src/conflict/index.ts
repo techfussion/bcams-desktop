@@ -1,2 +1,2 @@
-export * from './conflict-policy';
+export * from './conflict-policy.js';
 

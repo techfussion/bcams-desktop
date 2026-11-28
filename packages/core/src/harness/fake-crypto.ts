@@ -4,7 +4,7 @@
  * Provides standard FIPS 180-4 / RFC 6234 SHA-256 and deterministic ECDSA P-256
  * signatures in pure TypeScript with zero Node or DOM imports.
  */
-import type { CryptoPort } from '../ports/crypto.port';
+import type { CryptoPort } from '../ports/crypto.port.js';
 
 /**
  * Pure TypeScript SHA-256 implementation (FIPS 180-4).

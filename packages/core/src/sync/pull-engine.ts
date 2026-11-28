@@ -4,9 +4,9 @@
  * Fetches incremental delta updates using a monotonic sequence cursor
  * and applies changes (including tombstones) inside an atomic storage transaction.
  */
-import type { StoragePort } from '../ports/storage.port';
-import type { NetworkPort } from '../ports/network.port';
-import type { KeyStorePort } from '../ports/keystore.port';
+import type { StoragePort } from '../ports/storage.port.js';
+import type { NetworkPort } from '../ports/network.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
 
 export interface ChangeLogEntry {
   id: string;

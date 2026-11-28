@@ -4,7 +4,7 @@
  * Provides discrete control over wall-clock time, monotonic increments,
  * and system reboots for repeatable test scenarios.
  */
-import type { ClockPort } from '../ports/clock.port';
+import type { ClockPort } from '../ports/clock.port.js';
 
 export class FakeClock implements ClockPort {
   private wallTimeMs: number;

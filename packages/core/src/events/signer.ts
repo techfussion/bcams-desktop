@@ -4,10 +4,10 @@
  * Enforces canonical byte extraction excluding signature and probe containers
  * to match central server C1.6 verification rules.
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import { canonicalJson } from '../canonical/canonical-json';
-import type { EventEnvelope } from './types';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import { canonicalJson } from '../canonical/canonical-json.js';
+import type { EventEnvelope } from './types.js';
 
 /**
  * Extracts canonical event payload by omitting wire signature and probe container.

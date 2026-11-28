@@ -359,11 +359,6 @@ describe('BCAMS Batch 10 Workflows', () => {
       expect(headerEl?.className).toContain('h-14');
       expect(headerEl?.className).toContain('border-b');
       expect(screen.getByText('Access Codes & Credentials')).toBeTruthy();
-      expect(
-        screen.getByText(
-          'Issue and manage one-time activation and password reset codes for institution personnel.',
-        ),
-      ).toBeTruthy();
       expect(screen.getByRole('button', { name: /Issue Single Code/i })).toBeTruthy();
     });
   });

@@ -3,9 +3,9 @@
  * 
  * Coordinates push and pull sync cycles, handling crash recovery and network checks.
  */
-import { PushEngine, type PushResult } from './push-engine';
-import { PullEngine } from './pull-engine';
-import { OutboxStateMachine } from '../outbox/state-machine';
+import { PushEngine, type PushResult } from './push-engine.js';
+import { PullEngine } from './pull-engine.js';
+import { OutboxStateMachine } from '../outbox/state-machine.js';
 
 export interface FullSyncResult {
   push: PushResult;

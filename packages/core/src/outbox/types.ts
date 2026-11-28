@@ -3,7 +3,7 @@
  * 
  * Tracks lifecycle of queued outgoing event envelopes.
  */
-import type { EventEnvelope } from '../events/types';
+import type { EventEnvelope } from '../events/types.js';
 
 export enum OutboxStatus {
   PENDING = 'PENDING',

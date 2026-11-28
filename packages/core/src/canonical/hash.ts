@@ -1,8 +1,8 @@
 /**
  * Canonical Hashing Utilities
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import { canonicalJson } from './canonical-json';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import { canonicalJson } from './canonical-json.js';
 
 export const GENESIS_HASH = '0'.repeat(64);
 

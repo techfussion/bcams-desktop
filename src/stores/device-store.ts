@@ -7,7 +7,7 @@
 
 import { create } from 'zustand';
 
-export type DeviceLifecycleStatus = 'UNENROLLED' | 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DATABASE_LOCKED';
+export type DeviceLifecycleStatus = 'UNENROLLED' | 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DEVICE_UNKNOWN' | 'DATABASE_LOCKED';
 export type DeviceRole = 'WORKSTATION' | 'GATE_TERMINAL' | 'MOBILE_CAPTURE';
 
 export interface RegistrationIssue {
@@ -76,6 +76,8 @@ export interface DeviceState {
   registrationIssue: RegistrationIssue | null;
   hasExitCode?: boolean;
   kioskActive?: boolean | null;
+  unsyncedEventsCount?: number;
+  preservedUnsyncedCount?: number | null;
   isLoading: boolean;
   error: string | null;
 
@@ -105,6 +107,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   registrationIssue: null,
   hasExitCode: true,
   kioskActive: null,
+  unsyncedEventsCount: 0,
+  preservedUnsyncedCount: null,
   isLoading: false,
   error: null,
 
@@ -130,6 +134,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           registrationIssue: state.registrationIssue || null,
           ...(state.hasExitCode !== undefined ? { hasExitCode: Boolean(state.hasExitCode) } : {}),
           ...(state.kioskActive !== undefined ? { kioskActive: Boolean(state.kioskActive) } : {}),
+          ...(state.unsyncedEventsCount !== undefined ? { unsyncedEventsCount: Number(state.unsyncedEventsCount) } : {}),
           error: state.error || null,
           isLoading: false,
         });
@@ -202,6 +207,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           registrationIssue: state.registrationIssue || null,
           ...(state.hasExitCode !== undefined ? { hasExitCode: Boolean(state.hasExitCode) } : {}),
           ...(state.kioskActive !== undefined ? { kioskActive: Boolean(state.kioskActive) } : {}),
+          ...(state.unsyncedEventsCount !== undefined ? { unsyncedEventsCount: Number(state.unsyncedEventsCount) } : {}),
         });
       } catch {
         // Polling failure is non-fatal; will retry next interval
@@ -226,6 +232,9 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           scannerSerial: state?.scannerSerial || null,
           assignedLocation: state?.assignedLocation || null,
           registrationIssue: null,
+          unsyncedEventsCount: 0,
+          preservedUnsyncedCount:
+            typeof state?.preservedUnsyncedCount === 'number' ? state.preservedUnsyncedCount : null,
           error: null,
           isLoading: false,
         });
@@ -263,6 +272,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
           scannerSerial: null,
           assignedLocation: null,
           registrationIssue: null,
+          unsyncedEventsCount: 0,
+          preservedUnsyncedCount: null,
           error: null,
           isLoading: false,
         });

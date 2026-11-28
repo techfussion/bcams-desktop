@@ -25,22 +25,39 @@ class StorageTransactionImpl {
    * @param {string} key
    * @returns {Promise<any | null>}
    */
-  async get(table, key) {
-    if (table === 'outbox') {
-      const row = this.db
-        .prepare('SELECT * FROM outbox_events WHERE id = ?')
-        .get(key);
+  _mapOutboxRow(row) {
+    let payloadObj = {};
+    try {
+      payloadObj = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+    } catch {
+      payloadObj = {};
+    }
 
-      if (!row) return null;
+    const isDirectEnvelope =
+      payloadObj &&
+      typeof payloadObj === 'object' &&
+      typeof payloadObj.eventId === 'string' &&
+      payloadObj.deviceSequenceNumber !== undefined &&
+      typeof payloadObj.previousEventHash === 'string';
 
-      let payloadObj = {};
-      try {
-        payloadObj = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
-      } catch {
-        payloadObj = {};
-      }
-
-      const envelope = {
+    let envelope;
+    if (
+      payloadObj &&
+      typeof payloadObj === 'object' &&
+      payloadObj.wireEnvelope &&
+      typeof payloadObj.wireEnvelope === 'object'
+    ) {
+      envelope = {
+        ...payloadObj.wireEnvelope,
+        signature: payloadObj.wireEnvelope.signature || row.signature,
+      };
+    } else if (isDirectEnvelope) {
+      envelope = {
+        ...payloadObj,
+        signature: payloadObj.signature || row.signature,
+      };
+    } else {
+      envelope = {
         eventId: row.id,
         eventType: row.event_type,
         deviceSequenceNumber: Number(row.sequence_number),
@@ -49,26 +66,41 @@ class StorageTransactionImpl {
         monotonicMs: payloadObj.monotonicMs || 0,
         bootId: payloadObj.bootId || '',
         signature: row.signature,
-        payload: payloadObj.payload !== undefined ? payloadObj.payload : payloadObj,
+        ...(payloadObj.payload !== undefined ? { payload: payloadObj.payload } : {}),
         ...payloadObj,
       };
-
-      if (row.aggregate_id && !envelope.aggregateId) {
+      if (row.aggregate_id && !envelope.aggregateId && envelope.payload !== undefined) {
         envelope.aggregateId = row.aggregate_id;
       }
       if (row.aggregate_id && !envelope.sessionId && !envelope.staffId) {
         envelope.sessionId = row.aggregate_id;
       }
+    }
 
-      return {
-        id: row.id,
-        envelope,
-        status: row.state.toUpperCase(),
-        attempts: Number(row.retry_count || 0),
-        error: row.error_message || null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
+    return {
+      id: row.id,
+      envelope,
+      status: row.state.toUpperCase(),
+      attempts: Number(row.retry_count || 0),
+      error: row.error_message || null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {string} table
+   * @param {string} key
+   * @returns {Promise<any | null>}
+   */
+  async get(table, key) {
+    if (table === 'outbox') {
+      const row = this.db
+        .prepare('SELECT * FROM outbox_events WHERE id = ?')
+        .get(key);
+
+      if (!row) return null;
+      return this._mapOutboxRow(row);
     }
 
     if (table === 'hash_chain_state') {
@@ -210,48 +242,18 @@ class StorageTransactionImpl {
    */
   async list(table, filter) {
     if (table === 'outbox') {
+      let activeDeviceId = null;
+      try {
+        const devRow = this.db.prepare('SELECT device_id FROM device_identity LIMIT 1').get();
+        activeDeviceId = devRow?.device_id || null;
+      } catch { }
       const rows = this.db
         .prepare('SELECT * FROM outbox_events ORDER BY sequence_number ASC')
         .all();
 
-      const items = rows.map((row) => {
-        let payloadObj = {};
-        try {
-          payloadObj = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
-        } catch {
-          payloadObj = {};
-        }
-
-        const envelope = {
-          eventId: row.id,
-          eventType: row.event_type,
-          deviceSequenceNumber: Number(row.sequence_number),
-          previousEventHash: row.previous_hash,
-          claimedTime: row.created_at,
-          monotonicMs: payloadObj.monotonicMs || 0,
-          bootId: payloadObj.bootId || '',
-          signature: row.signature,
-          payload: payloadObj.payload !== undefined ? payloadObj.payload : payloadObj,
-          ...payloadObj,
-        };
-
-        if (row.aggregate_id && !envelope.aggregateId) {
-          envelope.aggregateId = row.aggregate_id;
-        }
-        if (row.aggregate_id && !envelope.sessionId && !envelope.staffId) {
-          envelope.sessionId = row.aggregate_id;
-        }
-
-        return {
-          id: row.id,
-          envelope,
-          status: row.state.toUpperCase(),
-          attempts: Number(row.retry_count || 0),
-          error: row.error_message || null,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        };
-      });
+      const items = rows
+        .filter((row) => !(activeDeviceId && row.source_device_id && row.source_device_id !== activeDeviceId))
+        .map((row) => this._mapOutboxRow(row));
 
       if (typeof filter === 'function') {
         return items.filter(filter);

@@ -201,6 +201,31 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    version: 4,
+    description: 'Add device_unknown metadata on device_identity and source_device_id partitioning on outbox_events',
+    up: (db) => {
+      const devCols = db.prepare(`PRAGMA table_info('device_identity')`).all();
+      const devExisting = new Set((devCols || []).map((c) => c.name));
+      if (!devExisting.has('unknown_reason')) {
+        db.prepare(`ALTER TABLE device_identity ADD COLUMN unknown_reason TEXT`).run();
+      }
+      if (!devExisting.has('unknown_detected_at')) {
+        db.prepare(`ALTER TABLE device_identity ADD COLUMN unknown_detected_at TEXT`).run();
+      }
+
+      const outCols = db.prepare(`PRAGMA table_info('outbox_events')`).all();
+      const outExisting = new Set((outCols || []).map((c) => c.name));
+      if (!outExisting.has('source_device_id')) {
+        db.prepare(`ALTER TABLE outbox_events ADD COLUMN source_device_id TEXT`).run();
+      }
+      db.prepare(`
+        UPDATE outbox_events
+        SET source_device_id = (SELECT device_id FROM device_identity LIMIT 1)
+        WHERE source_device_id IS NULL
+      `).run();
+    },
+  },
 ];
 
 /**

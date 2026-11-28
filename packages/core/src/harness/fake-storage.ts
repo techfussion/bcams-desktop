@@ -4,7 +4,7 @@
  * In-memory transactional storage supporting isolation, rollbacks,
  * and crash simulation without SQLite/IndexedDB dependencies.
  */
-import type { StoragePort, StorageTransaction } from '../ports/storage.port';
+import type { StoragePort, StorageTransaction } from '../ports/storage.port.js';
 
 export class FakeStorage implements StoragePort {
   // table -> key -> JSON string

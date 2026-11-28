@@ -4,7 +4,7 @@
  * Simulates real-world network anomalies: offline disconnection, drops,
  * delays, duplicates, reordering, and partial server batch failures.
  */
-import type { NetworkPort, NetworkRequest, NetworkResponse } from '../ports/network.port';
+import type { NetworkPort, NetworkRequest, NetworkResponse } from '../ports/network.port.js';
 
 export interface PartialFailurePolicy {
   rejectEventIds?: Set<string>;

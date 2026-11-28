@@ -334,7 +334,7 @@ describe('D3 — Desktop Sync, Class Capture & Offline, Biometrics & Gate Suite'
       expect(lecturersSpy).not.toHaveBeenCalled();
 
       // Must contain ZERO offline banners, queued badges, or fake telemetry/names
-      expect(screen.queryByText(/Online operational station/i)).toBeTruthy();
+      expect(screen.queryByText(/Student Capturer:/i)).toBeTruthy();
       expect(screen.queryByText(/offline/i)).toBeNull();
       expect(screen.queryByText(/Sync Queue/i)).toBeNull();
       expect(screen.queryByText(/Inside Venue Geofence/i)).toBeNull();

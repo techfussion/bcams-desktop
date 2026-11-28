@@ -311,7 +311,7 @@ export function LoginPage() {
                       await fetchStatus();
                     }
                     const freshState = useDeviceStore.getState();
-                    if (!freshState.isEnrolled || freshState.status === 'UNENROLLED' || freshState.status === 'PENDING') {
+                    if (!freshState.isEnrolled || freshState.status === 'UNENROLLED' || freshState.status === 'PENDING' || freshState.status === 'DEVICE_UNKNOWN') {
                       navigate('/device/enrollment');
                       return;
                     }

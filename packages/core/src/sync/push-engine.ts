@@ -4,10 +4,10 @@
  * Manages outbound batch dispatching to POST /sync/events with exponential backoff,
  * jitter, per-event acknowledgement, and resumability.
  */
-import type { NetworkPort } from '../ports/network.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import type { ClockPort } from '../ports/clock.port';
-import { OutboxStateMachine } from '../outbox/state-machine';
+import type { NetworkPort } from '../ports/network.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import type { ClockPort } from '../ports/clock.port.js';
+import { OutboxStateMachine } from '../outbox/state-machine.js';
 
 export interface BackoffConfig {
   baseDelayMs: number;
@@ -136,9 +136,27 @@ export class PushEngine {
           resultMap.set(res.id, res);
         }
 
+        const hasResultsArray = Array.isArray(response.data?.results);
+        const ackIdSet = new Set(
+          Array.isArray(response.data?.acknowledgedEventIds) ? response.data.acknowledgedEventIds : []
+        );
+        const rejIdSet = new Set(
+          Array.isArray(response.data?.rejectedEventIds) ? response.data.rejectedEventIds : []
+        );
+        let omittedCount = 0;
         for (const item of items) {
           const res = resultMap.get(item.id);
-          const status = res?.status || 'accepted';
+          if (hasResultsArray && !res) {
+            omittedCount++;
+            continue;
+          }
+          const status = res
+            ? (typeof res.status === 'string' ? res.status.toLowerCase() : 'rejected')
+            : ackIdSet.has(item.id)
+              ? 'accepted'
+              : rejIdSet.has(item.id)
+                ? 'rejected'
+                : 'accepted';
 
           if (status === 'accepted' || status === 'duplicate' || status === 'ignored') {
             await this.outbox.markAcknowledged(item.id);
@@ -150,6 +168,9 @@ export class PushEngine {
             await this.outbox.markRejected(item.id, (res?.reasons || ['Rejected by server']).join('; '));
             rejectedCount++;
           }
+        }
+        if (omittedCount > 0) {
+          await this.outbox.recoverFromCrash();
         }
 
         return {

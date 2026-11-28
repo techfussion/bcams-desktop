@@ -324,6 +324,50 @@ class DeviceKeyManager {
   }
 
   /**
+   * Decrypts a biometric template package encrypted to this device's ECDSA P-256 public key
+   * using ECDH + HKDF-SHA256 ("bcams-biometric-package-v1") + AES-256-GCM without exposing
+   * the private key PEM outside DeviceKeyManager.
+   *
+   * @param {{ ephemeralPublicKeyPem: string, salt: string, iv: string, authTag: string, encryptedPayload: string }} pkg
+   * @returns {any}
+   */
+  decryptEcdhPackage(pkg) {
+    if (!this.privateKeyPem) {
+      this.loadKey();
+    }
+    if (!pkg || !pkg.ephemeralPublicKeyPem || !pkg.salt || !pkg.iv || !pkg.authTag || !pkg.encryptedPayload) {
+      throw new Error('Incomplete ECDH encrypted package');
+    }
+
+    const privKey = crypto.createPrivateKey(this.privateKeyPem);
+    const ephemeralPub = crypto.createPublicKey(pkg.ephemeralPublicKeyPem);
+    const sharedSecret = crypto.diffieHellman({
+      privateKey: privKey,
+      publicKey: ephemeralPub,
+    });
+
+    const salt = Buffer.from(pkg.salt, 'base64');
+    const aesKey = Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        sharedSecret,
+        salt,
+        Buffer.from('bcams-biometric-package-v1'),
+        32,
+      ),
+    );
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, Buffer.from(pkg.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(pkg.authTag, 'base64'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(pkg.encryptedPayload, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+
+    return JSON.parse(decrypted);
+  }
+
+  /**
    * Permanently and securely wipes the device key from disk and memory.
    */
   wipeKey() {

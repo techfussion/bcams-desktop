@@ -91,6 +91,7 @@ contextBridge.exposeInMainWorld('bcamsDesktop', {
     enroll: (enrollmentCode, scannerSerial) => ipcRenderer.invoke('device:enroll', enrollmentCode, scannerSerial),
     pollStatus: () => ipcRenderer.invoke('device:pollStatus'),
     resetRegistration: () => ipcRenderer.invoke('device:resetRegistration'),
+    reportUnknown: (payload) => ipcRenderer.invoke('device:reportUnknown', payload),
     signRequest: (method, path, body, timestamp, nonce) =>
       ipcRenderer.invoke('device:signRequest', method, path, body, timestamp, nonce),
     signEvent: (payload) => ipcRenderer.invoke('device:signEvent', payload),

@@ -270,6 +270,20 @@ export class RealApiClient implements BcamsApi {
         errorBody = await cloned.json();
       } catch { }
 
+      if (errorBody?.code === 'DEVICE_NOT_FOUND') {
+        if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.device?.reportUnknown) {
+          try {
+            await (window as any).bcamsDesktop.device.reportUnknown({
+              code: 'DEVICE_NOT_FOUND',
+              message: errorBody?.message || 'Device not found on server',
+            });
+          } catch {
+            // Ignore IPC error if bridge unavailable
+          }
+        }
+        throw new ApiError(401, 'DEVICE_NOT_FOUND', errorBody?.message || 'Device not found on server', errorBody);
+      }
+
       const isSuperseded =
         errorBody?.code === 'SESSION_SUPERSEDED' ||
         errorBody?.message === 'This account was signed in on another device' ||
@@ -358,6 +372,19 @@ export class RealApiClient implements BcamsApi {
               stepUpErr?.message || 'Step-up authentication cancelled',
               errorBody,
             );
+          }
+        }
+      }
+
+      if (errorBody?.code === 'DEVICE_NOT_FOUND') {
+        if (typeof window !== 'undefined' && (window as any).bcamsDesktop?.device?.reportUnknown) {
+          try {
+            await (window as any).bcamsDesktop.device.reportUnknown({
+              code: 'DEVICE_NOT_FOUND',
+              message: typeof message === 'string' ? message : 'Device not found on server',
+            });
+          } catch {
+            // Ignore IPC error if bridge unavailable
           }
         }
       }

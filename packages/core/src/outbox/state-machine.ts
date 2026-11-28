@@ -5,10 +5,10 @@
  * PENDING -> SENDING -> ACKNOWLEDGED / REJECTED / QUARANTINED.
  * Deletion is permitted strictly after per-event server acknowledgement.
  */
-import type { StoragePort } from '../ports/storage.port';
-import type { ClockPort } from '../ports/clock.port';
-import type { EventEnvelope } from '../events/types';
-import { OutboxStatus, type OutboxItem } from './types';
+import type { StoragePort } from '../ports/storage.port.js';
+import type { ClockPort } from '../ports/clock.port.js';
+import type { EventEnvelope } from '../events/types.js';
+import { OutboxStatus, type OutboxItem } from './types.js';
 
 export const OUTBOX_TABLE = 'outbox';
 

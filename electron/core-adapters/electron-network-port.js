@@ -23,9 +23,12 @@ class ElectronNetworkPort {
     getApiBaseUrl,
     keyManager,
     tokenManager = null,
+    getDeviceToken = null,
+    refreshDeviceToken = null,
     getDeviceId = null,
     notifyUi = null,
     onReachabilityResult = null,
+    onDeviceNotFound = null,
     fetchFn = global.fetch,
   }) {
     if (typeof getApiBaseUrl !== 'function') {
@@ -34,9 +37,12 @@ class ElectronNetworkPort {
     this.getApiBaseUrl = getApiBaseUrl;
     this.keyManager = keyManager;
     this.tokenManager = tokenManager;
+    this.getDeviceToken = typeof getDeviceToken === 'function' ? getDeviceToken : null;
+    this.refreshDeviceToken = typeof refreshDeviceToken === 'function' ? refreshDeviceToken : null;
     this.getDeviceId = getDeviceId || (() => '00000000-0000-0000-0000-000000000000');
     this.notifyUi = notifyUi || (() => { });
     this.onReachabilityResult = typeof onReachabilityResult === 'function' ? onReachabilityResult : null;
+    this.onDeviceNotFound = typeof onDeviceNotFound === 'function' ? onDeviceNotFound : null;
     this.fetch = fetchFn || global.fetch;
 
     // Mutex for single-flight token refresh across concurrent requests
@@ -66,12 +72,24 @@ class ElectronNetworkPort {
     const pathname = parsedUrl.pathname + parsedUrl.search;
     const method = request.method.toUpperCase();
 
-    // Prepare headers
+    // Prepare headers (normalize incoming custom x-* headers to avoid duplicate casing in fetch Headers)
     const headers = {
       'Content-Type': 'application/json',
       'X-Client-Platform': 'bcams-desktop',
-      ...(request.headers || {}),
     };
+    if (request.headers && typeof request.headers === 'object') {
+      for (const [k, v] of Object.entries(request.headers)) {
+        if (k.toLowerCase() === 'content-type' || k.toLowerCase() === 'x-client-platform') {
+          headers[k.toLowerCase() === 'content-type' ? 'Content-Type' : 'X-Client-Platform'] = v;
+        } else if (k.toLowerCase() === 'authorization') {
+          headers['Authorization'] = v;
+        } else if (k.toLowerCase().startsWith('x-device-') || k.toLowerCase().startsWith('x-bcams-') || k.toLowerCase() === 'x-signature') {
+          headers[k.toLowerCase()] = v;
+        } else {
+          headers[k] = v;
+        }
+      }
+    }
 
     // Serialize body
     let bodyString = null;
@@ -105,11 +123,20 @@ class ElectronNetworkPort {
       headers['x-signature'] = signature;
     }
 
-    // Attach Bearer token if present
-    if (this.tokenManager && typeof this.tokenManager.getAccessToken === 'function') {
+    // Attach Bearer token if present (user token unless deviceAuthOnly, or device token when available)
+    const useDeviceAuthOnly = Boolean(request.deviceAuthOnly);
+    let usedDeviceBearer = false;
+    if (!useDeviceAuthOnly && this.tokenManager && typeof this.tokenManager.getAccessToken === 'function') {
       const accessToken = this.tokenManager.getAccessToken();
       if (accessToken && !headers['Authorization'] && !headers['authorization']) {
         headers['Authorization'] = `Bearer ${accessToken}`;
+      }
+    }
+    if (!headers['Authorization'] && !headers['authorization'] && this.getDeviceToken) {
+      const deviceToken = this.getDeviceToken();
+      if (deviceToken) {
+        headers['Authorization'] = `Bearer ${deviceToken}`;
+        usedDeviceBearer = true;
       }
     }
 
@@ -143,14 +170,50 @@ class ElectronNetworkPort {
         resData = text;
       }
 
-      // Handle 401 Unauthorized: Single-flight token refresh
-      if (res.status === 401 && allowRefresh && this.tokenManager && !pathname.includes('/auth/refresh') && !pathname.includes('/auth/login')) {
-        try {
-          await this._executeSingleFlightRefresh(baseUrl);
-          // Retry the request once with fresh token
-          return await this._sendWithRetry(request, false);
-        } catch {
-          // Token refresh failed; proceed with original 401 response
+      // Strictly detect server-confirmed DEVICE_NOT_FOUND (never generic 404 or network errors)
+      if (
+        (res.status === 401 || res.status === 404 || res.status === 403) &&
+        resData &&
+        typeof resData === 'object' &&
+        resData.code === 'DEVICE_NOT_FOUND'
+      ) {
+        if (this.onDeviceNotFound) {
+          try {
+            this.onDeviceNotFound({
+              status: res.status,
+              code: resData.code,
+              message: resData.message || 'Device not found on server',
+            });
+          } catch { }
+        }
+        return {
+          status: res.status,
+          headers: resHeaders,
+          data: resData,
+        };
+      }
+
+      // Handle 401 Unauthorized: Single-flight token refresh (user or device token)
+      if (res.status === 401 && allowRefresh && !pathname.includes('/auth/refresh') && !pathname.includes('/auth/login')) {
+        if ((usedDeviceBearer || useDeviceAuthOnly) && this.refreshDeviceToken) {
+          try {
+            await this.refreshDeviceToken();
+            return await this._sendWithRetry(request, false);
+          } catch (devErr) {
+            if (devErr?.code === 'DEVICE_NOT_FOUND' && this.onDeviceNotFound) {
+              try {
+                this.onDeviceNotFound({ status: 401, code: 'DEVICE_NOT_FOUND', message: devErr.message });
+              } catch { }
+            }
+          }
+        } else if (!useDeviceAuthOnly && this.tokenManager) {
+          try {
+            await this._executeSingleFlightRefresh(baseUrl);
+            // Retry the request once with fresh token
+            return await this._sendWithRetry(request, false);
+          } catch {
+            // Token refresh failed; proceed with original 401 response
+          }
         }
       }
 

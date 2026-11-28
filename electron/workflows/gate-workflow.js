@@ -36,6 +36,7 @@ class GateWorkflow {
     templateCacheManager,
     deviceManager = null,
     pushEngine = null,
+    onEventQueued = null,
     isOnline = () => true,
     timezone = null,
     policy = null,
@@ -52,6 +53,7 @@ class GateWorkflow {
     this.templateCacheManager = templateCacheManager;
     this.deviceManager = deviceManager;
     this.pushEngine = pushEngine;
+    this.onEventQueued = typeof onEventQueued === 'function' ? onEventQueued : null;
     this.isOnline = isOnline;
     this.timezone = timezone || policy?.timezone || null;
     this.policy = policy || null;
@@ -293,6 +295,30 @@ class GateWorkflow {
     // 1. Device Mode Boundary Assertion (Locked Decision L4)
     if (this.deviceManager) {
       const state = this.deviceManager.getState();
+      if (state.status === 'DEVICE_UNKNOWN') {
+        return {
+          success: false,
+          status: 'DEVICE_UNKNOWN',
+          outcome: 'DEVICE_UNKNOWN',
+          message: 'This device is not recognised on the server. Exit kiosk mode with your exit code, sign in, and reset device registration.',
+        };
+      }
+      if (state.status === 'REVOKED') {
+        return {
+          success: false,
+          status: 'REVOKED',
+          outcome: 'REVOKED',
+          message: 'Device has been revoked and cannot accept attendance scans.',
+        };
+      }
+      if (state.status === 'SUSPENDED') {
+        return {
+          success: false,
+          status: 'SUSPENDED',
+          outcome: 'SUSPENDED',
+          message: 'Device is suspended and cannot accept attendance scans.',
+        };
+      }
       const mode = this.deviceManager.getMode() || state.deviceRole;
       if (mode && mode !== 'GATE_TERMINAL') {
         throw new Error(`DEVICE_MODE_VIOLATION: Gate scan is prohibited on ${mode} devices.`);
@@ -499,34 +525,43 @@ class GateWorkflow {
 
     const realScannerSerial = normalizeRealScannerSerial(scanRequest.scannerSerial);
 
-    // 11. Atomic Event Creation & Chaining
+    const wireFields = {
+      staffId: staffPersonId,
+      workDate,
+      clockType,
+      monotonicMs: this.clockPort.nowMonotonicMs(),
+      bootId: this.clockPort.getBootId(),
+      ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
+      matchScore,
+    };
+
+    // 11. Atomic Event Creation & Chaining (DTO-aligned envelope)
     const deviceId = await this.keyStorePort.getDeviceId();
     const eventRecord = await appendOutboxEventTransaction(this.encDb, {
       deviceId,
       eventType,
       aggregateId: staffPersonId,
       createdAt: claimedTime,
+      wireEnvelope: wireFields,
       payload: {
-        staffId: staffPersonId,
+        ...wireFields,
         staffRegistrationNumber: staffRegNumber,
         staffName,
         departmentName,
-        workDate,
         timeZone,
-        clockType,
         provisionalPunctuality,
         claimedTime,
-        monotonicMs: this.clockPort.nowMonotonicMs(),
-        bootId: this.clockPort.getBootId(),
-        ...(realScannerSerial ? { scannerSerial: realScannerSerial } : {}),
-        matchScore,
         leaseExpired: lease.isExpired,
       },
       signer: (canonicalStr) => this.keyStorePort.sign(canonicalStr),
     });
 
-    // 12. Optional non-blocking background push if online
-    if (this.pushEngine && this.isOnline()) {
+    // 12. Automatic background sync trigger on capture
+    if (this.onEventQueued) {
+      Promise.resolve()
+        .then(() => this.onEventQueued(eventRecord))
+        .catch(() => { });
+    } else if (this.pushEngine && this.isOnline()) {
       Promise.resolve()
         .then(() => this.pushEngine.pushBatch(50))
         .catch(() => { });

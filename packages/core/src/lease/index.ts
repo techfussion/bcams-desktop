@@ -1,3 +1,3 @@
-export * from './lease-verifier';
-export * from './policy-cache';
-export * from './key-rotation';
+export * from './lease-verifier.js';
+export * from './policy-cache.js';
+export * from './key-rotation.js';

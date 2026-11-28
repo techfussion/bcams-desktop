@@ -3,9 +3,9 @@
  * 
  * Cryptographically verified calibration point received from server time endpoints.
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import { canonicalJson } from '../canonical';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import { canonicalJson } from '../canonical/index.js';
 
 export interface TimeAnchor {
   anchorId: string;

@@ -7,7 +7,7 @@
  * 3. Monotonic consistency check (Check a)
  * 4. Wall-clock drift check (Check b)
  */
-import type { TimeAnchor } from './anchor';
+import type { TimeAnchor } from './anchor.js';
 
 export const DEFAULT_DRIFT_THRESHOLD_MS = 5 * 60 * 1000; // 300 seconds (5 minutes per O5)
 

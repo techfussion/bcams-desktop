@@ -1,7 +1,7 @@
-export * from './fake-clock';
-export * from './fake-storage';
-export * from './fake-network';
-export * from './fake-crypto';
-export * from './fake-keystore';
-export * from './simulation-harness';
+export * from './fake-clock.js';
+export * from './fake-storage.js';
+export * from './fake-network.js';
+export * from './fake-crypto.js';
+export * from './fake-keystore.js';
+export * from './simulation-harness.js';
 

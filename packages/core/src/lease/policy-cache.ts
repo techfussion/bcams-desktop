@@ -3,7 +3,7 @@
  * 
  * Manages institutional and departmental attendance policies with monotonic versions.
  */
-import type { StoragePort } from '../ports/storage.port';
+import type { StoragePort } from '../ports/storage.port.js';
 
 export interface PolicyRecord {
   id: string;

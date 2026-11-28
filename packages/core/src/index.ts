@@ -7,13 +7,13 @@
  * are mediated strictly via Port interfaces.
  */
 
-export * from './ports';
-export * from './canonical';
-export * from './events';
-export * from './clock';
-export * from './outbox';
-export * from './sync';
-export * from './lease';
-export * from './conflict';
-export * from './harness';
+export * from './ports/index.js';
+export * from './canonical/index.js';
+export * from './events/index.js';
+export * from './clock/index.js';
+export * from './outbox/index.js';
+export * from './sync/index.js';
+export * from './lease/index.js';
+export * from './conflict/index.js';
+export * from './harness/index.js';
 

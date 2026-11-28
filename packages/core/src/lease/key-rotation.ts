@@ -4,9 +4,9 @@
  * Implements client-side verification and atomic adoption of dual-signed
  * central server key rotation notices.
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import { canonicalJson } from '../canonical';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import { canonicalJson } from '../canonical/index.js';
 
 export interface KeyRotationNotice {
   previousPublicKey: string;

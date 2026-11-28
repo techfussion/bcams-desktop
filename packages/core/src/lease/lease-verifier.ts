@@ -4,11 +4,11 @@
  * Verifies server-signed 7-day offline leases (Decision O2) using the pinned
  * server public key and evaluates terminal operational behavior on expiry.
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import type { ClockPort } from '../ports/clock.port';
-import type { StoragePort } from '../ports/storage.port';
-import { canonicalJson } from '../canonical';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import type { ClockPort } from '../ports/clock.port.js';
+import type { StoragePort } from '../ports/storage.port.js';
+import { canonicalJson } from '../canonical/index.js';
 
 export type DeviceRole = 'GATE_TERMINAL' | 'WORKSTATION' | string;
 

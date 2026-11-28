@@ -77,8 +77,14 @@ const ENROLLMENT_AND_INFRA_CHANNELS = new Set([
   'device:getInfo',
   'device:enroll',
   'device:pollStatus',
+  'device:reportUnknown',
   'device:signRequest',
 ]);
+
+function isConfirmedDeviceNotFoundResponse(status, body) {
+  if (status !== 404 && status !== 401 && status !== 403) return false;
+  return Boolean(body && typeof body === 'object' && body.code === 'DEVICE_NOT_FOUND');
+}
 
 class ApiOriginNotConfiguredError extends Error {
   constructor(message = 'API origin not configured') {
@@ -168,11 +174,37 @@ class DeviceManager {
     }
 
     const kioskActive = Boolean(
-      record.status === 'ACTIVE' &&
+      (record.status === 'ACTIVE' || record.status === 'DEVICE_UNKNOWN') &&
       record.device_role === 'GATE_TERMINAL' &&
       !this.kioskExited &&
       record.exit_code_hash,
     );
+
+    const registrationIssue =
+      this.registrationIssue ||
+      (record.status === 'DEVICE_UNKNOWN'
+        ? {
+            code: 'DEVICE_NOT_FOUND',
+            message:
+              record.unknown_reason ||
+              'This device is not recognised on the server. Reset device registration to re-enrol.',
+          }
+        : null);
+
+    let unsyncedEventsCount = 0;
+    const db = this.getRawDb();
+    if (db) {
+      try {
+        const cntRow = db
+          .prepare(
+            "SELECT COUNT(*) AS cnt FROM outbox_events WHERE state IN ('pending', 'sending') AND (source_device_id IS NULL OR source_device_id = ?)",
+          )
+          .get(record.device_id);
+        if (cntRow && typeof cntRow.cnt === 'number') {
+          unsyncedEventsCount = cntRow.cnt;
+        }
+      } catch { }
+    }
 
     return {
       isEnrolled: record.status !== 'UNENROLLED' && record.is_wiped === 0,
@@ -187,7 +219,8 @@ class DeviceManager {
       updateRequired: this.updateRequired,
       minVersion: this.minVersion,
       appVersion: this.appVersion,
-      registrationIssue: this.registrationIssue,
+      registrationIssue,
+      unsyncedEventsCount,
       hasExitCode: Boolean(record.exit_code_hash),
       exitCodeVersion: Number(record.exit_code_version ?? 0),
       exitCodeLockedUntil: record.exit_code_locked_until || null,
@@ -239,14 +272,22 @@ class DeviceManager {
     const role = state.deviceRole;
 
     // 1. Gate Terminal mode prohibits Workstation/User Auth channels while kiosk is active
-    if (role === 'GATE_TERMINAL' && state.status === 'ACTIVE' && !this.kioskExited) {
+    if (role === 'GATE_TERMINAL' && (state.status === 'ACTIVE' || state.status === 'DEVICE_UNKNOWN') && !this.kioskExited) {
       if (WORKSTATION_ONLY_CHANNELS.has(channel) || channelClass === CHANNEL_CLASSES.USER) {
         throw new Error(`DEVICE_MODE_VIOLATION: Channel '${channel}' is prohibited on Gate Terminal devices.`);
       }
     }
 
+    const isGateExitAllowed =
+      channel === 'kiosk:exit' &&
+      role === 'GATE_TERMINAL' &&
+      (state.status === 'ACTIVE' ||
+        state.status === 'DEVICE_UNKNOWN' ||
+        state.status === 'SUSPENDED' ||
+        state.status === 'REVOKED');
+
     // 2. Workstation mode prohibits Gate channels
-    if (GATE_ONLY_CHANNELS.has(channel)) {
+    if (GATE_ONLY_CHANNELS.has(channel) && !isGateExitAllowed) {
       if (state.status !== 'ACTIVE') {
         throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
       }
@@ -255,8 +296,8 @@ class DeviceManager {
       }
     }
 
-    // 3. Device capability channels require an ACTIVE device
-    if (channelClass === CHANNEL_CLASSES.DEVICE_CAPABILITY) {
+    // 3. Device capability channels require an ACTIVE device (except Gate Terminal kiosk exit)
+    if (channelClass === CHANNEL_CLASSES.DEVICE_CAPABILITY && !isGateExitAllowed) {
       if (state.status !== 'ACTIVE') {
         throw new Error(`DEVICE_NOT_ACTIVE: Device status is '${state.status}'. Channel '${channel}' requires ACTIVE device.`);
       }
@@ -445,16 +486,30 @@ class DeviceManager {
         errBody = await res.json();
       } catch {}
 
-      if (res.status === 404 || errBody?.code === 'DEVICE_NOT_FOUND') {
+      if (isConfirmedDeviceNotFoundResponse(res.status, errBody)) {
         const localDeviceName = record.device_name || null;
+        const msg = localDeviceName
+          ? `Device ${localDeviceName} not found`
+          : errBody?.message ||
+            'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.';
+        if (record.status === 'PENDING') {
+          this.registrationIssue = {
+            code: 'DEVICE_NOT_FOUND',
+            message: msg,
+          };
+          this._notifyRendererStatusChanged();
+          return this.getState();
+        }
+        return this.markDeviceUnknown(msg);
+      }
+
+      if (record.status === 'DEVICE_UNKNOWN') {
         this.registrationIssue = {
           code: 'DEVICE_NOT_FOUND',
-          message: localDeviceName
-            ? `Device ${localDeviceName} not found`
-            : errBody?.message ||
-              'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.',
+          message:
+            record.unknown_reason ||
+            'This device is not recognised on the server. Reset device registration to re-enrol.',
         };
-        this._notifyRendererStatusChanged();
         return this.getState();
       }
 
@@ -569,8 +624,16 @@ class DeviceManager {
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Device token issue rejected: ${res.status} ${err}`);
+      const errText = await res.text();
+      let errJson = null;
+      try {
+        errJson = JSON.parse(errText);
+      } catch { }
+      const err = new Error(`Device token issue rejected: ${res.status} ${errText}`);
+      if (isConfirmedDeviceNotFoundResponse(res.status, errJson)) {
+        err.code = 'DEVICE_NOT_FOUND';
+      }
+      throw err;
     }
 
     return await res.json();
@@ -651,7 +714,7 @@ class DeviceManager {
     }
 
     let record = this.getDeviceRecord();
-    if (!record || (record.status !== 'ACTIVE' && record.status !== 'SUSPENDED')) {
+    if (!record || record.status === 'DEVICE_UNKNOWN' || (record.status !== 'ACTIVE' && record.status !== 'SUSPENDED')) {
       return null;
     }
 
@@ -679,7 +742,11 @@ class DeviceManager {
           this.applySyncedExitCode(refreshed.exitCode);
         }
         record = this.getDeviceRecord() || { ...record, token: refreshed.deviceToken };
-      } catch {
+      } catch (tokenErr) {
+        if (tokenErr?.code === 'DEVICE_NOT_FOUND') {
+          this.markDeviceUnknown('This device is not recognised on the server. Reset device registration to re-enrol.');
+          return null;
+        }
         // Proceed with signed headers if available, or handle response below
       }
     }
@@ -727,6 +794,15 @@ class DeviceManager {
     let res = await sendSignedHeartbeatRequest(record);
 
     if (!res.ok) {
+      let errJson = null;
+      try {
+        errJson = await res.clone().json();
+      } catch { }
+      if (isConfirmedDeviceNotFoundResponse(res.status, errJson)) {
+        this.markDeviceUnknown(errJson?.message || 'This device is not recognised on the server.');
+        return null;
+      }
+
       if (res.status === 401) {
         // Server rejected expired/rotated token: re-issue token and retry once if still ACTIVE
         if (this.keyManager?.hasKey()) {
@@ -742,7 +818,11 @@ class DeviceManager {
             }
             const updatedRecord = this.getDeviceRecord() || { ...record, token: refreshed.deviceToken };
             res = await sendSignedHeartbeatRequest(updatedRecord);
-          } catch {
+          } catch (retryErr) {
+            if (retryErr?.code === 'DEVICE_NOT_FOUND') {
+              this.markDeviceUnknown('This device is not recognised on the server.');
+              return null;
+            }
             await this.pollStatus(apiBaseUrl);
           }
         } else {
@@ -754,6 +834,12 @@ class DeviceManager {
       }
 
       if (!res.ok) {
+        try {
+          const finalErr = await res.clone().json();
+          if (isConfirmedDeviceNotFoundResponse(res.status, finalErr)) {
+            this.markDeviceUnknown(finalErr?.message || 'This device is not recognised on the server.');
+          }
+        } catch { }
         return null;
       }
     }
@@ -866,41 +952,115 @@ class DeviceManager {
     return this.getState();
   }
 
-  /**
-   * Cancels and resets a local pending or invalid device registration so the workstation
-   * can cleanly restart enrollment with a fresh enrollment code.
-   */
-  async resetRegistration() {
+  getDeviceToken() {
     const record = this.getDeviceRecord();
-    const state = this.getState();
-    const isPending = state.status === 'PENDING' || record?.status === 'PENDING';
-    const isFailed =
-      state.status === 'FAILED' ||
-      record?.status === 'FAILED' ||
-      Boolean(this.registrationIssue);
-
-    if (!isPending && !isFailed) {
-      throw new Error(
-        `Cannot reset device registration: device is not in a pending or failed state (current status: ${state.status}).`
-      );
+    if (!record || record.status !== 'ACTIVE' || this._isDeviceTokenExpiringOrExpired(record)) {
+      return null;
     }
+    return record.token || null;
+  }
 
-    this.logger.warn('[DeviceManager] Resetting local pending/invalid device registration.');
-    this.keyManager.wipeKey();
-    try {
-      const db = this.getRawDb();
-      if (db) {
-        db.prepare('DELETE FROM device_identity').run();
+  /**
+   * Transitions an existing enrolled device into persistent DEVICE_UNKNOWN state
+   * strictly upon server-confirmed DEVICE_NOT_FOUND. Preserves all outbox events and local DB.
+   */
+  markDeviceUnknown(
+    reason = 'This device is not recognised on the server. Reset device registration to re-enrol.',
+  ) {
+    const record = this.getDeviceRecord();
+    if (!record || record.status === 'REVOKED') {
+      return this.getState();
+    }
+    const nowIso = new Date().toISOString();
+    const db = this.getRawDb();
+    if (db) {
+      if (typeof this._ensureExitCodeColumns === 'function') {
+        this._ensureExitCodeColumns(db);
       }
-    } catch {}
-    this.cachedRecord = null;
-    this.registrationIssue = null;
+      try {
+        db.prepare(`
+          UPDATE device_identity SET
+            status = 'DEVICE_UNKNOWN',
+            unknown_reason = ?,
+            unknown_detected_at = COALESCE(unknown_detected_at, ?),
+            updated_at = ?
+          WHERE device_id = ?
+        `).run(reason, nowIso, nowIso, record.device_id);
+      } catch {
+        try {
+          db.prepare(`UPDATE device_identity SET status = 'DEVICE_UNKNOWN', updated_at = ? WHERE device_id = ?`).run(
+            nowIso,
+            record.device_id,
+          );
+        } catch { }
+      }
+      this.cachedRecord = null;
+    }
+    this.registrationIssue = {
+      code: 'DEVICE_NOT_FOUND',
+      message: reason,
+    };
     this._notifyRendererStatusChanged();
     return this.getState();
   }
 
   /**
-   * Ensures exit code columns exist on device_identity (backward compatibility if DB wasn't opened via Migrator).
+   * Cancels and resets a local pending, failed, or unknown device registration so the device
+   * can cleanly restart enrollment with a fresh enrollment code, preserving any queued outbox events.
+   */
+  async resetRegistration() {
+    const record = this.getDeviceRecord();
+    const state = this.getState();
+    const isPending = state.status === 'PENDING' || record?.status === 'PENDING';
+    const isUnknown = state.status === 'DEVICE_UNKNOWN' || record?.status === 'DEVICE_UNKNOWN';
+    const isFailed =
+      state.status === 'FAILED' ||
+      record?.status === 'FAILED' ||
+      Boolean(this.registrationIssue);
+
+    if (!isPending && !isFailed && !isUnknown) {
+      throw new Error(
+        `Cannot reset device registration: device is not in a pending or failed state (current status: ${state.status}).`
+      );
+    }
+
+    this.logger.warn('[DeviceManager] Resetting local device registration (preserving outbox events).');
+    this.keyManager.wipeKey();
+    let preservedUnsyncedCount = 0;
+    try {
+      const db = this.getRawDb();
+      if (db) {
+        if (record?.device_id) {
+          try {
+            db.prepare(`
+              UPDATE outbox_events
+              SET source_device_id = COALESCE(source_device_id, ?)
+              WHERE state IN ('pending', 'sending')
+            `).run(record.device_id);
+          } catch { }
+        }
+        try {
+          const cntRow = db
+            .prepare("SELECT COUNT(*) AS cnt FROM outbox_events WHERE state IN ('pending', 'sending')")
+            .get();
+          preservedUnsyncedCount = Number(cntRow?.cnt || 0);
+        } catch { }
+        db.prepare('DELETE FROM device_identity').run();
+      }
+    } catch {}
+    this.cachedRecord = null;
+    this.registrationIssue = null;
+    this.kioskExited = false;
+    this._notifyRendererStatusChanged();
+    return {
+      success: true,
+      ...this.getState(),
+      preservedUnsyncedCount,
+    };
+  }
+
+  /**
+   * Ensures exit code and unknown-device metadata columns exist on device_identity (backward compatibility if DB wasn't opened via Migrator).
    * @private
    */
   _ensureExitCodeColumns(db) {
@@ -919,6 +1079,8 @@ class DeviceManager {
       addCol('exit_code_failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
       addCol('exit_code_locked_until', 'TEXT');
       addCol('device_name', 'TEXT');
+      addCol('unknown_reason', 'TEXT');
+      addCol('unknown_detected_at', 'TEXT');
     } catch { }
   }
 
@@ -999,7 +1161,13 @@ class DeviceManager {
         deviceId: record.device_id,
         eventType,
         aggregateId: record.device_id,
-        claimedTime,
+        createdAt: claimedTime,
+        wireEnvelope: {
+          claimedTime,
+          monotonicMs: 0,
+          bootId: `kiosk-${os.hostname()}`,
+          metadata,
+        },
         payload: {
           claimedTime,
           bootId: `kiosk-${os.hostname()}`,
@@ -1174,6 +1342,7 @@ class DeviceManager {
 module.exports = {
   DeviceManager,
   ApiOriginNotConfiguredError,
+  isConfirmedDeviceNotFoundResponse,
   WORKSTATION_ONLY_CHANNELS,
   GATE_ONLY_CHANNELS,
   ENROLLMENT_AND_INFRA_CHANNELS,

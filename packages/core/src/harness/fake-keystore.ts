@@ -3,8 +3,8 @@
  * 
  * Provides mock device identity, keys, and pinned server public key.
  */
-import type { KeyStorePort } from '../ports/keystore.port';
-import { sha256Pure } from './fake-crypto';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import { sha256Pure } from './fake-crypto.js';
 
 export class FakeKeyStore implements KeyStorePort {
   constructor(

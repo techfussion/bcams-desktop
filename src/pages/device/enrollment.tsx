@@ -34,6 +34,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
     publicKeyFingerprint,
     scannerSerial: boundScannerSerial,
     registrationIssue,
+    unsyncedEventsCount = 0,
     error,
     enroll,
     pollStatus,
@@ -52,6 +53,7 @@ export const DeviceEnrollmentPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [confirmingUnsyncedReset, setConfirmingUnsyncedReset] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const handleCodeChange = (
@@ -200,25 +202,32 @@ export const DeviceEnrollmentPage: React.FC = () => {
             </div>
           )}
 
-          {status === 'PENDING' ? (
+          {status === 'PENDING' || status === 'DEVICE_UNKNOWN' ? (
             <div className="space-y-6">
-              {registrationIssue ? (
+              {registrationIssue || status === 'DEVICE_UNKNOWN' ? (
                 <div
                   role="alert"
                   className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 space-y-1.5 text-sm text-destructive"
                 >
                   <p className="font-semibold">
-                    {registrationIssue.code === 'DEVICE_NOT_FOUND'
-                      ? 'Pending Registration Not Found on Server'
-                      : registrationIssue.code === 'PENDING_EXPIRED'
-                        ? 'Pending Registration Expired'
-                        : 'Unable to Confirm Approval Status'}
+                    {status === 'DEVICE_UNKNOWN'
+                      ? 'Device Not Recognised on Server'
+                      : registrationIssue?.code === 'DEVICE_NOT_FOUND'
+                        ? 'Pending Registration Not Found on Server'
+                        : registrationIssue?.code === 'PENDING_EXPIRED'
+                          ? 'Pending Registration Expired'
+                          : 'Unable to Confirm Approval Status'}
                   </p>
                   <p className="text-xs leading-relaxed">
-                    {registrationIssue.code === 'DEVICE_NOT_FOUND' && deviceName
+                    {(status === 'DEVICE_UNKNOWN' || registrationIssue?.code === 'DEVICE_NOT_FOUND') && deviceName
                       ? `Device ${deviceName} not found`
-                      : registrationIssue.message}
+                      : registrationIssue?.message || 'This device is not recognised on the server.'}
                   </p>
+                  {unsyncedEventsCount > 0 && (
+                    <p className="text-xs font-medium leading-relaxed">
+                      Warning: {unsyncedEventsCount} unsynced local event{unsyncedEventsCount === 1 ? '' : 's'} exist on this device. Resetting registration preserves them locally and will not resubmit them under the new device identity.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-lg border bg-muted/40 p-4 space-y-2">
@@ -266,25 +275,48 @@ export const DeviceEnrollmentPage: React.FC = () => {
               </div>
 
               <div className="space-y-2.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={handleCheckStatus}
-                  disabled={isChecking || isResetting}
-                >
-                  {isChecking ? 'Checking...' : 'Check Approval Status'}
-                </Button>
+                {status !== 'DEVICE_UNKNOWN' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={handleCheckStatus}
+                    disabled={isChecking || isResetting}
+                  >
+                    {isChecking ? 'Checking...' : 'Check Approval Status'}
+                  </Button>
+                )}
 
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="w-full"
-                  onClick={handleResetRegistration}
-                  disabled={isResetting || isChecking}
-                >
-                  {isResetting ? 'Resetting Registration...' : 'Cancel & Restart Registration'}
-                </Button>
+                {unsyncedEventsCount > 0 && !confirmingUnsyncedReset ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="w-full"
+                    onClick={() => setConfirmingUnsyncedReset(true)}
+                    disabled={isResetting || isChecking}
+                  >
+                    Reset Device Registration
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="w-full"
+                    onClick={async () => {
+                      setConfirmingUnsyncedReset(false);
+                      await handleResetRegistration();
+                    }}
+                    disabled={isResetting || isChecking}
+                  >
+                    {isResetting
+                      ? 'Resetting Registration...'
+                      : confirmingUnsyncedReset
+                        ? `Confirm Reset (${unsyncedEventsCount} Unsynced Kept Locally)`
+                        : status === 'DEVICE_UNKNOWN'
+                          ? 'Reset Device Registration'
+                          : 'Cancel & Restart Registration'}
+                  </Button>
+                )}
               </div>
 
               <p className="text-xs text-center text-muted-foreground">

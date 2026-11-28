@@ -3,12 +3,12 @@
  * 
  * Guarantees tamper-evident, append-only ordering of client events.
  */
-import type { CryptoPort } from '../ports/crypto.port';
-import type { KeyStorePort } from '../ports/keystore.port';
-import type { ClockPort } from '../ports/clock.port';
-import { GENESIS_HASH, computeCanonicalHash } from '../canonical';
-import { getCanonicalEventPayload, signEventEnvelope } from './signer';
-import type { EventEnvelope } from './types';
+import type { CryptoPort } from '../ports/crypto.port.js';
+import type { KeyStorePort } from '../ports/keystore.port.js';
+import type { ClockPort } from '../ports/clock.port.js';
+import { GENESIS_HASH, computeCanonicalHash } from '../canonical/index.js';
+import { getCanonicalEventPayload, signEventEnvelope } from './signer.js';
+import type { EventEnvelope } from './types.js';
 
 /**
  * Computes the authoritative canonical hash of an event for previous-hash chaining.

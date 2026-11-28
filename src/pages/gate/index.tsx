@@ -68,8 +68,8 @@ export function GateAttendancePage() {
   const [isScanning, setIsScanning] = useState(false);
   const [lastScanResult, setLastScanResult] = useState<ScanFeedback | null>(null);
   const [isKioskExitOpen, setIsKioskExitOpen] = useState(false);
-  const [terminalStatus, setTerminalStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DATABASE_LOCKED'>(
-    deviceStatus === 'REVOKED' || deviceStatus === 'SUSPENDED' || deviceStatus === 'DATABASE_LOCKED'
+  const [terminalStatus, setTerminalStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'DEVICE_UNKNOWN' | 'DATABASE_LOCKED'>(
+    deviceStatus === 'REVOKED' || deviceStatus === 'SUSPENDED' || deviceStatus === 'DEVICE_UNKNOWN' || deviceStatus === 'DATABASE_LOCKED'
       ? deviceStatus
       : 'ACTIVE'
   );
@@ -125,6 +125,7 @@ export function GateAttendancePage() {
           storeStatus === 'ACTIVE' ||
           storeStatus === 'SUSPENDED' ||
           storeStatus === 'REVOKED' ||
+          storeStatus === 'DEVICE_UNKNOWN' ||
           storeStatus === 'DATABASE_LOCKED'
         ) {
           setTerminalStatus(storeStatus);
@@ -150,8 +151,9 @@ export function GateAttendancePage() {
 
   const isTerminalRevoked = terminalStatus === 'REVOKED' || deviceStatus === 'REVOKED';
   const isTerminalSuspended = terminalStatus === 'SUSPENDED' || deviceStatus === 'SUSPENDED';
-  const isKioskOperational = hasExitCode && !isTerminalRevoked && !isTerminalSuspended && !terminalError;
-  const isKioskActiveOnScreen = kioskActive !== false && isKioskOperational;
+  const isTerminalUnknown = terminalStatus === 'DEVICE_UNKNOWN' || deviceStatus === 'DEVICE_UNKNOWN';
+  const isKioskOperational = hasExitCode && !isTerminalRevoked && !isTerminalSuspended && !isTerminalUnknown && !terminalError;
+  const isKioskActiveOnScreen = kioskActive !== false && (isKioskOperational || isTerminalUnknown);
 
   const handleReturnToSignIn = useCallback(async () => {
     try {
@@ -456,7 +458,7 @@ export function GateAttendancePage() {
       </header>
 
       <main className="relative flex flex-1 flex-col items-center gap-7 px-10 pb-10 pt-2">
-        {(isTerminalRevoked || isTerminalSuspended || terminalError) && (
+        {(isTerminalRevoked || isTerminalSuspended || isTerminalUnknown || terminalError) && (
           <div
             role="alert"
             className="flex w-full max-w-[880px] items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"
@@ -469,6 +471,10 @@ export function GateAttendancePage() {
               ) : isTerminalSuspended ? (
                 <>
                   <strong>Device suspended.</strong> Gate attendance capture is paused until reinstated by an administrator.
+                </>
+              ) : isTerminalUnknown ? (
+                <>
+                  <strong>Device not recognised.</strong> This gate terminal is not registered on the server. Exit kiosk mode with your exit code, sign in, and reset device registration.
                 </>
               ) : (
                 <>

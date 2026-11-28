@@ -1,3 +1,3 @@
-export * from './canonical-json';
-export * from './hash';
-export * from './der-utils';
+export * from './canonical-json.js';
+export * from './hash.js';
+export * from './der-utils.js';

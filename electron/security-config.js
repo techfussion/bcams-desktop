@@ -150,6 +150,7 @@ const ALLOWED_IPC_CHANNELS = new Set([
   'device:enroll',
   'device:pollStatus',
   'device:resetRegistration',
+  'device:reportUnknown',
   'device:signRequest',
   'device:signEvent',
   'kiosk:enter',
@@ -185,6 +186,7 @@ const IPC_CHANNEL_CLASSES = Object.freeze({
   'device:enroll': CHANNEL_CLASSES.PUBLIC,
   'device:pollStatus': CHANNEL_CLASSES.PUBLIC,
   'device:resetRegistration': CHANNEL_CLASSES.PUBLIC,
+  'device:reportUnknown': CHANNEL_CLASSES.PUBLIC,
   'db:wipeAndReset': CHANNEL_CLASSES.PUBLIC,
   'auth:getDeepLinkPayload': CHANNEL_CLASSES.PUBLIC,
   'auth:storeTokens': CHANNEL_CLASSES.PUBLIC,
@@ -550,6 +552,24 @@ const IPC_SCHEMAS = {
         return { valid: false, error: 'Unexpected extra arguments for device:enroll.' };
       }
       return { valid: true, data: { enrollmentCode, scannerSerial } };
+    },
+  },
+  'device:reportUnknown': {
+    validate: (args) => {
+      const payload = args && args[0];
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { valid: false, error: 'Invalid payload for device:reportUnknown: must be object.' };
+      }
+      if (payload.code !== 'DEVICE_NOT_FOUND') {
+        return { valid: false, error: 'Only confirmed DEVICE_NOT_FOUND errors may report device unknown state.' };
+      }
+      return {
+        valid: true,
+        data: {
+          code: 'DEVICE_NOT_FOUND',
+          message: typeof payload.message === 'string' ? payload.message : undefined,
+        },
+      };
     },
   },
   'device:signRequest': {

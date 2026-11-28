@@ -144,10 +144,10 @@ export function App() {
     );
   }
 
-  // Startup Order (a): Already-enrolled and approved gate terminal with active kiosk goes directly to kiosk mode
+  // Startup Order (a): Already-enrolled and approved gate terminal (or DEVICE_UNKNOWN waiting clean exit) with active kiosk goes directly to kiosk mode
   const isKioskModeActive =
     deviceRole === 'GATE_TERMINAL' &&
-    deviceStatus === 'ACTIVE' &&
+    (deviceStatus === 'ACTIVE' || deviceStatus === 'DEVICE_UNKNOWN') &&
     kioskActive !== false &&
     hasExitCode !== false;
 
@@ -184,7 +184,7 @@ export function App() {
           path="/gate"
           element={
             deviceRole === 'GATE_TERMINAL' &&
-            (deviceStatus === 'ACTIVE' || deviceStatus === 'SUSPENDED' || deviceStatus === 'REVOKED') ? (
+            (deviceStatus === 'ACTIVE' || deviceStatus === 'DEVICE_UNKNOWN' || deviceStatus === 'SUSPENDED' || deviceStatus === 'REVOKED') ? (
               <GateAttendancePage />
             ) : (
               <Navigate to="/device/enrollment" replace />

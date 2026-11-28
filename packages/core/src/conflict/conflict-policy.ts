@@ -20,7 +20,7 @@
  *    that originated the SESSION_CREATE event. Other devices are strictly forbidden from emitting
  *    lifecycle transitions or capturing student attendance for a foreign device session.
  */
-import type { EventEnvelope } from '../events/types';
+import type { EventEnvelope } from '../events/types.js';
 
 export enum DerivedSessionStatus {
   DRAFT = 'DRAFT',
