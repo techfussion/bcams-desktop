@@ -184,11 +184,11 @@ class DeviceManager {
       this.registrationIssue ||
       (record.status === 'DEVICE_UNKNOWN'
         ? {
-            code: 'DEVICE_NOT_FOUND',
-            message:
-              record.unknown_reason ||
-              'This device is not recognised on the server. Reset device registration to re-enrol.',
-          }
+          code: 'DEVICE_NOT_FOUND',
+          message:
+            record.unknown_reason ||
+            'This device is not recognised on the server. Reset device registration to re-enrol.',
+        }
         : null);
 
     let unsyncedEventsCount = 0;
@@ -484,14 +484,14 @@ class DeviceManager {
       let errBody = null;
       try {
         errBody = await res.json();
-      } catch {}
+      } catch { }
 
       if (isConfirmedDeviceNotFoundResponse(res.status, errBody)) {
         const localDeviceName = record.device_name || null;
         const msg = localDeviceName
           ? `Device ${localDeviceName} not found`
           : errBody?.message ||
-            'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.';
+          'Pending device record was not found on the server. Cancel and restart registration with a fresh enrollment code.';
         if (record.status === 'PENDING') {
           this.registrationIssue = {
             code: 'DEVICE_NOT_FOUND',
@@ -1047,7 +1047,7 @@ class DeviceManager {
         } catch { }
         db.prepare('DELETE FROM device_identity').run();
       }
-    } catch {}
+    } catch { }
     this.cachedRecord = null;
     this.registrationIssue = null;
     this.kioskExited = false;

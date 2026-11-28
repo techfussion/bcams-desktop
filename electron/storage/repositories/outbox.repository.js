@@ -142,13 +142,13 @@ function getOutboxDiagnostics(db, activeDeviceId = null) {
 
   const oldestRow = activeDeviceId
     ? db
-        .prepare(
-          "SELECT MIN(created_at) AS oldest_pending_at FROM outbox_events WHERE state IN ('pending', 'sending') AND (source_device_id IS NULL OR source_device_id = ?)",
-        )
-        .get(activeDeviceId)
+      .prepare(
+        "SELECT MIN(created_at) AS oldest_pending_at FROM outbox_events WHERE state IN ('pending', 'sending') AND (source_device_id IS NULL OR source_device_id = ?)",
+      )
+      .get(activeDeviceId)
     : db
-        .prepare("SELECT MIN(created_at) AS oldest_pending_at FROM outbox_events WHERE state IN ('pending', 'sending')")
-        .get();
+      .prepare("SELECT MIN(created_at) AS oldest_pending_at FROM outbox_events WHERE state IN ('pending', 'sending')")
+      .get();
   result.oldestPendingAt = oldestRow?.oldest_pending_at || null;
 
   if (activeDeviceId) {

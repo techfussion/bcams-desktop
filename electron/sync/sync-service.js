@@ -149,14 +149,14 @@ class SyncService {
             }));
             const mappedTombstones = Array.isArray(res.data.tombstones)
               ? res.data.tombstones.map((t) => ({
-                  id: `tomb-${t.sequenceNumber || t.entityId}`,
-                  sequenceNumber: String(t.sequenceNumber ?? '0'),
-                  entityType: t.entityType,
-                  entityId: t.entityId,
-                  operation: 'DELETE',
-                  deletedAt: t.createdAt || new Date().toISOString(),
-                  payload: {},
-                }))
+                id: `tomb-${t.sequenceNumber || t.entityId}`,
+                sequenceNumber: String(t.sequenceNumber ?? '0'),
+                entityType: t.entityType,
+                entityId: t.entityId,
+                operation: 'DELETE',
+                deletedAt: t.createdAt || new Date().toISOString(),
+                payload: {},
+              }))
               : [];
             return {
               ...res,
@@ -628,17 +628,9 @@ class SyncService {
       this._clearRetryTimer();
       return { skipped: true, reason: devState.status };
     }
-    while (this.isSyncing) {
-      this._hasDirectAwaiter = true;
-      this._syncQueued = false;
-      if (this._activeCyclePromise) {
-        await this._activeCyclePromise.catch(() => {});
-      } else {
-        break;
-      }
-      if (this._stopped || !this.isOnline()) {
-        return { skipped: true };
-      }
+    if (this.isSyncing) {
+      this._syncQueued = true;
+      return this._activeCyclePromise || { inProgress: true };
     }
 
     this.isSyncing = true;
@@ -728,13 +720,12 @@ class SyncService {
       } finally {
         this.isSyncing = false;
         this._activeCyclePromise = null;
-        if (this._syncQueued && !this._hasDirectAwaiter && !this._stopped && this.isOnline()) {
+        if (this._syncQueued && !this._stopped && this.isOnline()) {
           this._syncQueued = false;
           setImmediate(() => {
             this.runFullCycle().catch(() => { });
           });
         }
-        this._hasDirectAwaiter = false;
       }
     })();
 
