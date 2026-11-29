@@ -24,7 +24,7 @@ const path = require('path');
 const { DEFAULT_DEV_API_ORIGIN } = require('./api-origin.constants');
 
 // Optional build-time constant injected during packaging
-const BUILD_TIME_API_ORIGIN = null;
+const BUILD_TIME_API_ORIGIN = 'https://bcams-be-production.up.railway.app';
 
 /**
  * Returns the standard machine-level admin-writable config path for the current OS.
