@@ -24,6 +24,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
       - run: npm ci
       - run: npm run electron:build -- --win --x64 --publish never
       - name: Check the production address was built in
